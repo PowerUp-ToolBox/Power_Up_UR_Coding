@@ -77,6 +77,68 @@ final class ACPAdapterUnitTests: XCTestCase {
     }
 }
 
+// MARK: - A write to an agent that stopped reading (#209)
+
+/// The adapter writes a line to an agent whose stdin has no reader left,
+/// with SIGPIPE at its default action, as in a run that never spawned the
+/// Claude adapter (which ignores SIGPIPE for the whole process). The write
+/// must fail quietly and the exit be reported; before #209 the signal
+/// terminated the app, and here it would end the whole test run.
+@MainActor
+final class ACPAdapterSIGPIPETests: XCTestCase {
+
+    private static let python = "/usr/bin/python3"
+
+    /// Reads `initialize`, closes its only read end of stdin, answers, and
+    /// lives on for a moment: the adapter's next line, `session/new`, goes
+    /// to a pipe with no reader. No network and no real agent.
+    private static let deafAgent = """
+    import json, os, sys, time
+    request = json.loads(sys.stdin.readline())
+    os.close(0)
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {
+        "protocolVersion": 1, "agentInfo": {"name": "DeafAgent", "version": "1.0"}}}) + "\\n")
+    sys.stdout.flush()
+    time.sleep(1.5)
+    """
+
+    func testWritingToAnAgentWithNoReaderDoesNotKillTheApp() async throws {
+        try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: Self.python),
+                          "python3 unavailable")
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("deaf-acp-agent-\(UUID().uuidString).py")
+        try Self.deafAgent.write(to: scriptURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        // An earlier test may have spawned the Claude adapter, which ignores
+        // SIGPIPE for the process; put the default back for this test only.
+        var saved = sigaction()
+        sigaction(SIGPIPE, nil, &saved)
+        signal(SIGPIPE, SIG_DFL)
+        defer { sigaction(SIGPIPE, &saved, nil) }
+
+        var events: [HarnessEvent] = []
+        let adapter = ACPAdapter()
+        adapter.onHarnessEvent = { events.append($0) }
+        defer { adapter.stop() }
+        adapter.start(HarnessConfiguration(
+            projectDir: URL(fileURLWithPath: "/tmp", isDirectory: true),
+            model: "default", permissionMode: "default", effort: "default",
+            resumeSessionID: nil, binaryPathOverride: nil,
+            agentCommand: [Self.python, scriptURL.path]))
+
+        var elapsed: TimeInterval = 0
+        while elapsed < 10, !events.contains(where: { if case .ended = $0 { return true }; return false }) {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            elapsed += 0.1
+        }
+        XCTAssertTrue(events.contains { if case .ended = $0 { return true }; return false },
+                      "the agent's exit was never reported; events: \(events)")
+        XCTAssertFalse(events.contains { if case .sessionReady = $0 { return true }; return false },
+                       "session/new never reached the agent, so no session can be ready")
+    }
+}
+
 // MARK: - Integration against a scripted mock agent
 
 /// Runs the real adapter against a python mock speaking ACP over stdio —
