@@ -92,13 +92,17 @@ final class SummaryService: ObservableObject {
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
 
+        SummaryService.ignoreSIGPIPE()
         do {
             try process.run()
         } catch {
             return nil
         }
 
-        inPipe.fileHandleForWriting.write(Data(stdin.utf8))
+        // A summarizer that stops reading makes the write fail: quietly, so
+        // the empty answer falls back to the full reply. The legacy
+        // `write(_:)` would raise an uncatchable exception instead (#213).
+        try? inPipe.fileHandleForWriting.write(contentsOf: Data(stdin.utf8))
         try? inPipe.fileHandleForWriting.close()
 
         // Drain stdout concurrently so a chatty process can't fill the pipe
@@ -122,5 +126,12 @@ final class SummaryService: ObservableObject {
         guard process.terminationStatus == 0 else { return nil }
 
         return String(decoding: box.data, as: UTF8.self)
+    }
+
+    /// SIGPIPE would otherwise kill the app when the prompt reaches a
+    /// summarizer that stopped reading. Set on every run: it is idempotent,
+    /// and in remote mode no adapter may have spawned to set it (#213).
+    private nonisolated static func ignoreSIGPIPE() {
+        signal(SIGPIPE, SIG_IGN)
     }
 }

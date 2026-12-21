@@ -4129,3 +4129,25 @@ rest of that paragraph's description of the gap.
   the adapter writes `session/new` to an agent that closed its stdin
   after `initialize`, and the test process must survive and see `ended`.
   Before the fix that test process died of signal 13.
+
+# v2.17 addendum — the summarizer ignores SIGPIPE (#213)
+
+Recorded 2026-12-21 for issue #213, the same gap as v2.16 in
+`SummaryService`, which v2.16 does not cover: in remote mode a Stop hook's
+reply is spoken, and with summaries on summarized, without either adapter
+having spawned.
+
+- `SummaryService.run` ignores SIGPIPE before it starts the one-shot
+  `claude -p`, on every run, privately in `SummaryService.swift`, and
+  writes the prompt with `try? write(contentsOf:)` in place of the legacy
+  `FileHandle.write(_:)`. Both are needed: with SIGPIPE ignored, the
+  legacy write turns EPIPE into an `NSFileHandleOperationException` that
+  Swift cannot catch, and the app still terminates (measured).
+- A summarizer that stops reading now yields no summary, and the caller
+  speaks the full reply, as every other summary failure does (HK-170,
+  HK-283). Nothing else changes; the core is not involved (HK-282).
+- `SummaryServiceSIGPIPETests` pins it with a fake `claude` that closes
+  its stdin at once, a prompt larger than a pipe buffer (so the write is
+  still waiting and must meet EPIPE) and SIGPIPE at its default action.
+  It failed with signal 13 before the fix, and with the exception when
+  only SIGPIPE was ignored.
