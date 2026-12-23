@@ -388,7 +388,7 @@ function picture(profile, rows, selected) {
 }
 
 /** One control's action menu and, for Send Prompt, its prompt box,
- * starters, Try it and warning. The list rows and the picture's detail
+ * starters, Send now and warning. The list rows and the picture's detail
  * pane share it, so both send the same `setAction` messages. */
 function actionEditor(profile, control, values) {
   const menu = element('select');
@@ -430,21 +430,21 @@ function actionEditor(profile, control, values) {
   starters.addEventListener('change', () => {
     if (starters.value) setAction({ kind: 'sendPrompt', text: starters.value });
   });
-  const tryIt = button('Try it', () => send({ type: 'intent', name: 'sendPrompt', text: input.value }), 'secondary');
+  const sendNow = button('Send now', () => send({ type: 'intent', name: 'sendPrompt', text: input.value }), 'secondary');
   const warning = note('', 'prompt-warning');
   // The box is never redrawn while typed in, so its tools follow the text
   // in place.
   const follow = () => {
     const view = promptEditor({ text: input.value, canAcceptInput: accepts });
-    tryIt.disabled = !view.canTry;
-    tryIt.title = view.tryHelp;
+    sendNow.disabled = !view.canSend;
+    sendNow.title = view.sendHelp;
     warning.textContent = view.warning ?? '';
     warning.hidden = !view.warning;
   };
   input.addEventListener('input', follow);
   follow();
   const tools = element('div', 'settings-inline prompt-tools');
-  tools.append(starters, tryIt);
+  tools.append(starters, sendNow);
   prompt.append(input, tools, warning);
   return { menu, prompt };
 }

@@ -213,7 +213,7 @@ test('the Buttons editor shows the slot profile and keeps a prompt text', () => 
   ]);
   assert.equal(mappingRows(profiles[1])[0].kind, 'none', 'unbound reads as None');
   assert.deepEqual(actionFor('sendPrompt', { kind: 'sendPrompt', text: 'Continue' }), { kind: 'sendPrompt', text: 'Continue' });
-  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: '' });
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: 'Continue' }, 'no earlier text starts from Continue, as on macOS');
   assert.deepEqual(actionFor('approve', { kind: 'sendPrompt', text: 'x' }), { kind: 'approve' });
   const kinds = ACTION_GROUPS.flatMap(([, rows]) => rows.map(([kind]) => kind));
   assert.equal(new Set(kinds).size, 19, 'every action the config stores, once');
@@ -310,5 +310,5 @@ test('the Buttons picture shows only the profile’s own controls (DESIGN v2.54)
   assert.equal(editor.mode, 'list', 'a profile with picture: null reads as the list');
   assert.equal(PROFILE_TABS['media-keys'], 'Media Keys', 'a future Media Keys tab is named');
   assert.equal(PROMPT_STARTERS.length, 5);
-  assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canTry, false, 'no text is empty');
+  assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });

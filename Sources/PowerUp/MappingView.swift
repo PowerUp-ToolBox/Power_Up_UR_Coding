@@ -93,7 +93,7 @@ struct MappingView: View {
                 List {
                     ForEach(shownControls) { control in
                         MappingRow(control: control, profileID: profile.id, configStore: configStore,
-                                   canAcceptInput: appState.canAcceptInput, tryPrompt: tryPrompt)
+                                   canAcceptInput: appState.canAcceptInput, sendNow: sendNow)
                             .listRowBackground(SettingsPalette.card)
                             .listRowSeparatorTint(SettingsPalette.border)
                     }
@@ -141,7 +141,7 @@ struct MappingView: View {
                                 .font(.headline)
                         }
                         ControlActionEditor(control: control, profileID: profile.id, configStore: configStore,
-                                            canAcceptInput: appState.canAcceptInput, tryPrompt: tryPrompt)
+                                            canAcceptInput: appState.canAcceptInput, sendNow: sendNow)
                     }
                 }
                 .padding(12)
@@ -153,8 +153,8 @@ struct MappingView: View {
         .background(SettingsPalette.background)
     }
 
-    /// Try it: a real send into the session, as pressing the button would.
-    private func tryPrompt(_ text: String) {
+    /// Send now: a real send into the session, as pressing the button would.
+    private func sendNow(_ text: String) {
         appState.handle(.sendPrompt(text))
     }
 
@@ -174,13 +174,13 @@ private struct MappingRow: View {
     let profileID: String
     @ObservedObject var configStore: ConfigStore
     let canAcceptInput: Bool
-    let tryPrompt: (String) -> Void
+    let sendNow: (String) -> Void
     /// Drawn as an outline while the control is held; for a later test mode.
     var isHeld = false
 
     var body: some View {
         ControlActionEditor(control: control, profileID: profileID, configStore: configStore,
-                            canAcceptInput: canAcceptInput, tryPrompt: tryPrompt, promptIndent: 40) {
+                            canAcceptInput: canAcceptInput, sendNow: sendNow, promptIndent: 40) {
             Image(systemName: Theme.symbol(for: control, profileID: profileID))
                 .font(.title3)
                 .foregroundStyle(SettingsPalette.accent)
@@ -201,7 +201,7 @@ private struct MappingRow: View {
 // MARK: - The shared editor
 
 /// A control's action menu and, for Send Prompt, its prompt box, starters,
-/// Try it and warning. The list rows and the picture's detail pane both use
+/// Send now and warning. The list rows and the picture's detail pane both use
 /// it, so every edit saves through `setAction(_:onProfile:control:)` as
 /// before (DESIGN v2.54).
 private struct ControlActionEditor<Header: View>: View {
@@ -209,7 +209,7 @@ private struct ControlActionEditor<Header: View>: View {
     let profileID: String
     @ObservedObject var configStore: ConfigStore
     let canAcceptInput: Bool
-    let tryPrompt: (String) -> Void
+    let sendNow: (String) -> Void
     var promptIndent: CGFloat = 0
     @ViewBuilder var header: () -> Header
 
@@ -287,7 +287,7 @@ private struct ControlActionEditor<Header: View>: View {
         }
     }
 
-    /// The prompt box, Start from…, Try it and the empty-prompt warning.
+    /// The prompt box, Start from…, Send now and the empty-prompt warning.
     private var promptTools: some View {
         let text = promptTextBinding.wrappedValue
         let view = ViewLogic.promptEditor(text: text, canAcceptInput: canAcceptInput)
@@ -301,9 +301,9 @@ private struct ControlActionEditor<Header: View>: View {
                     }
                 }
                 .fixedSize()
-                Button("Try it") { tryPrompt(text) }
-                    .disabled(!view.canTry)
-                    .help(view.tryHelp)
+                Button("Send now") { sendNow(text) }
+                    .disabled(!view.canSend)
+                    .help(view.sendHelp)
             }
             .controlSize(.small)
             if let warning = view.warning {
@@ -322,9 +322,9 @@ private struct ControlActionEditor<Header: View>: View {
 
 extension ControlActionEditor where Header == EmptyView {
     init(control: ControlDescriptor, profileID: String, configStore: ConfigStore,
-         canAcceptInput: Bool, tryPrompt: @escaping (String) -> Void) {
+         canAcceptInput: Bool, sendNow: @escaping (String) -> Void) {
         self.init(control: control, profileID: profileID, configStore: configStore,
-                  canAcceptInput: canAcceptInput, tryPrompt: tryPrompt, header: { EmptyView() })
+                  canAcceptInput: canAcceptInput, sendNow: sendNow, header: { EmptyView() })
     }
 }
 

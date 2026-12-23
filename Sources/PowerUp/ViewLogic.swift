@@ -381,17 +381,17 @@ enum ViewLogic {
         "Commit the current changes with a good message",
     ]
 
-    /// The Send Prompt editor's warning and Try it button (Tauri:
-    /// `promptEditor`, pinned by view/prompt-editor.json). Try it sends for
+    /// The Send Prompt editor's warning and Send now button (Tauri:
+    /// `promptEditor`, pinned by view/prompt-editor.json). Send now sends for
     /// real, as a press would, so it needs a prompt and somewhere for input
     /// to go.
-    static func promptEditor(text: String, canAcceptInput: Bool) -> (warning: String?, canTry: Bool, tryHelp: String) {
+    static func promptEditor(text: String, canAcceptInput: Bool) -> (warning: String?, canSend: Bool, sendHelp: String) {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let help: String
         if empty {
-            help = "Write a prompt to try it."
+            help = "Write a prompt to send it."
         } else if !canAcceptInput {
-            help = "Choose a project folder to try it."
+            help = "Choose a project folder to send it."
         } else {
             help = "Sends this prompt now, as pressing the button would."
         }
