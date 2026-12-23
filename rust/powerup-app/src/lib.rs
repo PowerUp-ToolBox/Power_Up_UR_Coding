@@ -7,3 +7,4 @@
 pub mod ipc;
 pub mod runtime;
 pub mod store;
+pub mod voice;

@@ -35,17 +35,20 @@
   </section>
 
   <main id="transcript" class="transcript" aria-label="Transcript" aria-live="polite" tabindex="0">
-    <div id="empty" class="empty">
-      <p>No controller? No problem — everything works from the keyboard.</p>
-      <p>Type a prompt below and press Enter.</p>
-    </div>
+    <div id="empty" class="empty"><p id="empty-prompt"></p></div>
     <ol id="entries" class="entries"></ol>
     <div id="live" class="bubble assistant live" hidden aria-label="Claude is replying"></div>
   </main>
 
   <footer class="composer" aria-label="Prompt">
-    <textarea id="prompt" rows="2" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
-              aria-label="Prompt"></textarea>
+    <div id="voice-banner" class="voice-banner" hidden role="status" aria-live="polite">
+      <span class="wave" aria-hidden="true">〰</span><span id="voice-banner-text"></span>
+    </div>
+    <div class="composer-row">
+      <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
+      <textarea id="prompt" rows="2" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
+                aria-label="Prompt"></textarea>
+    </div>
     <div class="composer-actions">
       <button id="interrupt" type="button" class="secondary" title="Stop the reply">Stop</button>
       <button id="new-session" type="button" class="secondary" title="Start a new session">New Session</button>

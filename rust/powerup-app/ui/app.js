@@ -4,7 +4,8 @@
 // IPC only.
 import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, headerChips,
-  canSend, permissionAllowLabel, isSendKey,
+  canSend, permissionAllowLabel, isSendKey, micEnabled, micHelp, voiceBanner,
+  mergeDictation, emptyTranscriptPrompt, shortcutFor,
 } from './view.js';
 
 const tauri = window.__TAURI__;
@@ -72,6 +73,26 @@ function renderPermission() {
   $('permission-allow').textContent = permissionAllowLabel(pending);
 }
 
+function renderVoice() {
+  const mic = $('mic');
+  const active = Boolean(state.voice?.mode);
+  mic.disabled = !micEnabled(state.status, state.voice);
+  mic.classList.toggle('active', active);
+  mic.classList.toggle('busy', Boolean(state.voice?.transcribing));
+  mic.title = micHelp(state.voice, state.status);
+  mic.setAttribute('aria-label', active ? 'Stop recording' : 'Start dictation');
+  const text = voiceBanner(state.voice, state.status);
+  $('voice-banner').hidden = text === null;
+  $('voice-banner-text').textContent = text ?? '';
+  if (state.dictated !== null) {
+    const prompt = $('prompt');
+    prompt.value = mergeDictation(prompt.value, state.dictated);
+    state = { ...state, dictated: null };
+    prompt.focus();
+    prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+  }
+}
+
 function render() {
   const transcript = $('transcript');
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
@@ -79,6 +100,7 @@ function render() {
   renderLive();
   renderStatus();
   renderPermission();
+  renderVoice();
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
@@ -99,6 +121,18 @@ function wire() {
     }
   });
   $('prompt').addEventListener('input', renderStatus);
+  $('mic').addEventListener('click', () => send({ type: 'toggleVoice', mode: 'draft' }));
+  document.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    const shortcut = shortcutFor(event);
+    if (!shortcut) return;
+    event.preventDefault();
+    if (shortcut === 'dictateToggle') send({ type: 'toggleVoice', mode: 'draft' });
+    else if (shortcut === 'talkToggle') send({ type: 'toggleVoice', mode: 'send' });
+    else if (shortcut === 'newSession') intent('newSession');
+    else if (shortcut === 'sendDraft') submitPrompt();
+    // openSettings: the Settings window comes with #174.
+  });
   $('interrupt').addEventListener('click', () => intent('interrupt'));
   $('new-session').addEventListener('click', () => intent('newSession'));
   $('permission-allow').addEventListener('click', () => send({ type: 'answerPermission', allow: true }));
@@ -114,6 +148,7 @@ function wire() {
 }
 
 async function start() {
+  $('empty-prompt').textContent = emptyTranscriptPrompt();
   wire();
   await tauri.event.listen('ui-event', ({ payload }) => {
     state = reduce(state, payload);

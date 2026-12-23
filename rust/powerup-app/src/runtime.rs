@@ -10,8 +10,10 @@
 
 use powerup_core::config::AppConfig;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
+use powerup_core::intent::Intent;
 use powerup_core::platform::claude_driver::ClaudeDriver;
-use powerup_core::platform::ProcessHost;
+use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE};
+use powerup_core::platform::{AudioDevice, AudioInput, PlatformError, PlatformResult, ProcessHost};
 use powerup_core::session::{
     ConfigChange, HarnessSnapshot, PendingPermission, SessionContext, SessionEffect,
     SessionMachine, SessionSettings, TranscriptKind,
@@ -20,7 +22,8 @@ use powerup_core::status::{derived_is_working, derived_status, model_chip_label}
 use powerup_core::transcript::TranscriptEntry;
 
 use crate::ipc::{
-    intent_from_command, Snapshot, UiCommand, UiEntry, UiEvent, UiPermission, UiStatus,
+    intent_from_command, Snapshot, UiCommand, UiEntry, UiEvent, UiPermission, UiStatus, UiVoice,
+    VoiceMode,
 };
 use crate::store::{new_uuid, Store};
 
@@ -93,9 +96,42 @@ fn harness_state_name(state: HarnessState) -> &'static str {
     }
 }
 
-/// The session, the Claude driver and what the window shows.
-pub struct Runtime<P: ProcessHost> {
+/// A finished capture for the recognizer, which runs off the runtime's
+/// lock (it takes seconds); its answer comes back through
+/// [`Runtime::transcribed`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranscribeJob {
+    pub mode: VoiceMode,
+    pub samples: Vec<f32>,
+    pub sample_rate: u32,
+    /// The Voice setting's locale, as the recognizer takes it.
+    pub locale: String,
+}
+
+/// No microphone: every start says so.
+#[derive(Debug, Default)]
+pub struct NoAudio;
+
+impl AudioInput for NoAudio {
+    fn devices(&self) -> PlatformResult<Vec<AudioDevice>> {
+        Ok(Vec::new())
+    }
+    fn start(&mut self, _device_uid: Option<&str>, _sample_rate: u32) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported(String::from(
+            "there is no microphone support on this system yet",
+        )))
+    }
+    fn stop(&mut self) -> Vec<f32> {
+        Vec::new()
+    }
+}
+
+/// The session, the Claude driver, the microphone and what the window shows.
+pub struct Runtime<P: ProcessHost, A: AudioInput = NoAudio> {
     pub host: P,
+    pub audio: A,
+    voice: UiVoice,
+    job: Option<TranscribeJob>,
     config: AppConfig,
     /// `None`: nothing is read or written on disk (tests).
     store: Option<Store>,
@@ -111,11 +147,21 @@ pub struct Runtime<P: ProcessHost> {
     last_status: Option<UiStatus>,
 }
 
-impl<P: ProcessHost> Runtime<P> {
+impl<P: ProcessHost> Runtime<P, NoAudio> {
+    /// A runtime without a microphone.
     pub fn new(host: P, config: AppConfig, store: Option<Store>) -> Self {
+        Runtime::with_audio(host, NoAudio, config, store)
+    }
+}
+
+impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
+    pub fn with_audio(host: P, audio: A, config: AppConfig, store: Option<Store>) -> Self {
         let session = SessionMachine::new(&session_settings(&config));
         Runtime {
             host,
+            audio,
+            voice: UiVoice::default(),
+            job: None,
             config,
             store,
             session,
@@ -178,6 +224,7 @@ impl<P: ProcessHost> Runtime<P> {
             UiCommand::AnswerPermission { allow } => self
                 .session
                 .answer_pending_permission(&self.context(), allow),
+            UiCommand::ToggleVoice { mode } => self.toggle_voice(mode, &mut out),
             UiCommand::AdoptProject { path } => match placed_folder(&path) {
                 Some(path) => self.session.adopt_project(&self.context(), &path, true),
                 None => {
@@ -191,6 +238,92 @@ impl<P: ProcessHost> Runtime<P> {
             },
         };
         self.carry_out(effects, &mut out);
+        self.finish(&mut out);
+        out
+    }
+
+    /// The capture that just ended, for the recognizer; taken once.
+    pub fn take_job(&mut self) -> Option<TranscribeJob> {
+        self.job.take()
+    }
+
+    /// Where input can go: a project folder, or remote mode (macOS
+    /// `canAcceptInput`).
+    pub fn can_accept_input(&self) -> bool {
+        self.config.project_dir.is_some() || self.config.control_mode == "remote"
+    }
+
+    /// Start a capture, or stop the running one whatever its mode. The
+    /// session sees the begin and end intents (they disarm a pending
+    /// Confirm); the capture itself is the platform's.
+    fn toggle_voice(&mut self, mode: VoiceMode, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
+        if let Some(running) = self.voice.mode {
+            let effects = self
+                .session
+                .handle_intent(&self.context(), &Intent::EndVoiceCapture);
+            let samples = self.audio.stop();
+            self.voice = UiVoice {
+                mode: None,
+                transcribing: true,
+            };
+            self.job = Some(TranscribeJob {
+                mode: running,
+                samples,
+                sample_rate: CAPTURE_RATE,
+                locale: self.config.locale_id.clone(),
+            });
+            out.push(UiEvent::Voice { voice: self.voice });
+            return effects;
+        }
+        if !self.can_accept_input() || self.voice.transcribing {
+            return Vec::new();
+        }
+        let effects = self
+            .session
+            .handle_intent(&self.context(), &Intent::BeginVoiceCapture(mode.core()));
+        match self
+            .audio
+            .start(self.config.audio_input_uid.as_deref(), CAPTURE_RATE)
+        {
+            Ok(()) => {
+                self.voice = UiVoice {
+                    mode: Some(mode),
+                    transcribing: false,
+                };
+                out.push(UiEvent::Voice { voice: self.voice });
+            }
+            Err(error) => {
+                let message = format!("Couldn't start the microphone: {error}");
+                self.append(TranscriptKind::Error, &message, out);
+            }
+        }
+        effects
+    }
+
+    /// The recognizer's answer for a capture. Words in draft mode go to
+    /// the prompt box, in send mode to the session; nothing heard is the
+    /// error haptic and nothing else (DESIGN v2.35).
+    pub fn transcribed(&mut self, mode: VoiceMode, result: Result<String, String>) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        self.voice.transcribing = false;
+        out.push(UiEvent::Voice { voice: self.voice });
+        match result {
+            Err(error) => self.append(TranscriptKind::Error, &error, &mut out),
+            Ok(text) => match (capture_outcome(Some(&text)), mode) {
+                (CaptureOutcome::Send(text), VoiceMode::Draft) => {
+                    out.push(UiEvent::Dictated { text })
+                }
+                (CaptureOutcome::Send(text), VoiceMode::Send) => {
+                    let effects = self
+                        .session
+                        .handle_intent(&self.context(), &Intent::SendPrompt(text));
+                    self.carry_out(effects, &mut out);
+                }
+                (CaptureOutcome::NothingHeard, _) => {
+                    self.carry_out(vec![SessionEffect::ErrorHaptic], &mut out)
+                }
+            },
+        }
         self.finish(&mut out);
         out
     }
@@ -217,6 +350,7 @@ impl<P: ProcessHost> Runtime<P> {
             live: self.live.clone(),
             status: self.status(),
             permission: self.pending.as_ref().map(UiPermission::from),
+            voice: self.voice,
         }
     }
 
@@ -225,7 +359,7 @@ impl<P: ProcessHost> Runtime<P> {
         let remote = self.config.control_mode == "remote";
         let working = derived_is_working(claude.state, remote, false);
         UiStatus {
-            status: derived_status(false, false, false, working).name(),
+            status: derived_status(false, self.voice.mode.is_some(), false, working).name(),
             harness_state: harness_state_name(claude.state),
             model: model_chip_label(&self.config.model, claude.model_name.as_deref()),
             effort: self.config.effort.clone(),
