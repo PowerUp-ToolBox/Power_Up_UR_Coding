@@ -47,7 +47,7 @@ mod imp {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::Arc;
     use std::thread::JoinHandle;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use powerup_core::platform::voice::{rms, samples_from_pcm16, CAPTURE_RATE};
     use powerup_core::platform::{PlatformError, PlatformResult};
@@ -62,6 +62,9 @@ mod imp {
     /// moves with speech.
     const CAPTURE_BUFFER_SECONDS: f64 = 0.1;
     const METER_BUFFER_SECONDS: f64 = 0.05;
+    /// No buffer done for this long means the device went away (a buffer
+    /// is done every 100 ms at most): the recording ends.
+    const STALL: Duration = Duration::from_secs(2);
 
     struct Device(HWAVEIN);
     // SAFETY: a waveIn handle may be used from any thread; this one is
@@ -167,7 +170,10 @@ mod imp {
     }
 
     /// Records until `stop`, handing each done buffer's bytes to `sink`
-    /// in order; the device is closed before it returns.
+    /// in order; the device is closed before it returns. It ends early
+    /// when the device fails (waveIn refuses to start or to take a buffer
+    /// back, or no buffer is done for [`STALL`], as when the microphone is
+    /// unplugged), so a meter's `level()` says the microphone stopped.
     fn record(device: Device, buffer_bytes: usize, stop: &AtomicBool, sink: &mut dyn FnMut(&[u8])) {
         let handle = device.0;
         let header_size = size_of::<WAVEHDR>() as u32;
@@ -191,41 +197,57 @@ mod imp {
         // SAFETY: every header points into a buffer that outlives the
         // device; headers are unprepared before the buffers drop.
         unsafe {
+            let mut healthy = true;
             for header in &mut headers {
                 waveInPrepareHeader(handle, header.as_mut(), header_size);
-                waveInAddBuffer(handle, header.as_mut(), header_size);
+                healthy &= waveInAddBuffer(handle, header.as_mut(), header_size) == 0;
             }
-            waveInStart(handle);
+            healthy &= waveInStart(handle) == 0;
             let mut next = 0usize;
+            // Hands on the done buffers in order: how many, and whether one
+            // couldn't be queued again.
             let mut take_done =
-                |headers: &mut Vec<Box<WAVEHDR>>, requeue: bool, next: &mut usize| loop {
-                    let header = &mut headers[*next];
-                    let flags = header.dwFlags;
-                    if flags & WHDR_DONE == 0 {
-                        break;
+                |headers: &mut Vec<Box<WAVEHDR>>, requeue: bool, next: &mut usize| {
+                    let mut taken = 0usize;
+                    let mut refused = false;
+                    loop {
+                        let header = &mut headers[*next];
+                        let flags = header.dwFlags;
+                        if flags & WHDR_DONE == 0 {
+                            break;
+                        }
+                        let length = (header.dwBytesRecorded as usize).min(buffer_bytes);
+                        sink(std::slice::from_raw_parts(header.lpData, length));
+                        taken += 1;
+                        header.dwBytesRecorded = 0;
+                        header.dwFlags = flags & !WHDR_DONE;
+                        if requeue {
+                            refused |= waveInAddBuffer(handle, header.as_mut(), header_size) != 0;
+                        } else {
+                            header.dwFlags = 0;
+                        }
+                        *next = (*next + 1) % BUFFERS;
+                        if !requeue
+                            && headers.iter().all(|header| {
+                                let flags = header.dwFlags;
+                                flags & WHDR_DONE == 0
+                            })
+                        {
+                            break;
+                        }
                     }
-                    let length = (header.dwBytesRecorded as usize).min(buffer_bytes);
-                    sink(std::slice::from_raw_parts(header.lpData, length));
-                    header.dwBytesRecorded = 0;
-                    header.dwFlags = flags & !WHDR_DONE;
-                    if requeue {
-                        waveInAddBuffer(handle, header.as_mut(), header_size);
-                    } else {
-                        header.dwFlags = 0;
-                    }
-                    *next = (*next + 1) % BUFFERS;
-                    if !requeue
-                        && headers.iter().all(|header| {
-                            let flags = header.dwFlags;
-                            flags & WHDR_DONE == 0
-                        })
-                    {
-                        break;
-                    }
+                    (taken, refused)
                 };
-            while !stop.load(Ordering::Relaxed) {
-                take_done(&mut headers, true, &mut next);
-                std::thread::sleep(Duration::from_millis(10));
+            let mut last_done = Instant::now();
+            while healthy && !stop.load(Ordering::Relaxed) {
+                let (taken, refused) = take_done(&mut headers, true, &mut next);
+                if taken > 0 {
+                    last_done = Instant::now();
+                }
+                healthy = !refused && last_done.elapsed() < STALL;
+                if healthy {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
             }
             waveInStop(handle);
             // Reset hands back every queued buffer, marked done.

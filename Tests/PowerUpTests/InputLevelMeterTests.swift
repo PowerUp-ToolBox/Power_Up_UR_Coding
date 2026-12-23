@@ -97,6 +97,52 @@ final class InputLevelMeterTests: XCTestCase {
         XCTAssertEqual(source.stops, 1)
     }
 
+    /// System Default resolves to the default's id, so a new default (a
+    /// mic plugged in, unplugged, or picked in System Settings) moves the
+    /// meter to the microphone dictation would use.
+    func testANewSystemDefaultMovesAMeterOnTheDefault() {
+        let usbMic = AudioDevice(id: 5, uid: "usb-mic", name: "USB Mic",
+                                 inputChannels: 1, outputChannels: 0)
+        let builtIn = AudioDevice(id: 6, uid: "built-in", name: "MacBook Microphone",
+                                  inputChannels: 1, outputChannels: 0)
+        let devices = AudioDeviceStore()
+        devices.simulateDevices([usbMic, builtIn], defaultInputID: 5)
+        let source = ScriptedSource()
+        let meter = InputLevelMeter(source: source)
+
+        meter.start(inputDeviceID: devices.resolvedInputDeviceID(forUID: nil))
+        XCTAssertEqual(source.starts, [5], "System Default: the default's id")
+
+        devices.simulateDefaultInputChange(to: 6)
+        meter.start(inputDeviceID: devices.resolvedInputDeviceID(forUID: nil))
+        XCTAssertEqual(source.starts, [5, 6], "a new default moves it")
+        XCTAssertEqual(source.stops, 1)
+
+        // A pinned mic that unplugs falls back to the default, as dictation.
+        meter.start(inputDeviceID: devices.resolvedInputDeviceID(forUID: "usb-mic"))
+        XCTAssertEqual(source.starts, [5, 6, 5])
+        devices.simulateHotPlug([builtIn], defaultInputID: 6)
+        meter.start(inputDeviceID: devices.resolvedInputDeviceID(forUID: "usb-mic"))
+        XCTAssertEqual(source.starts, [5, 6, 5, 6])
+    }
+
+    /// A minimized Settings window or a hidden app fires no onDisappear:
+    /// the window's visibility stops the meter and showing it resumes.
+    func testAHiddenWindowStopsTheMeterUntilItShowsAgain() {
+        let source = ScriptedSource()
+        let meter = InputLevelMeter(source: source)
+        meter.start(inputDeviceID: 4)
+        meter.setWindowVisible(false)
+        XCTAssertFalse(meter.isRunning)
+        XCTAssertEqual(source.stops, 1)
+        XCTAssertNil(meter.level)
+        meter.start(inputDeviceID: 4)
+        XCTAssertEqual(source.starts, [4], "hidden: a restart waits")
+        meter.setWindowVisible(true)
+        XCTAssertEqual(source.starts, [4, 4])
+        XCTAssertTrue(meter.isRunning)
+    }
+
     func testAFailingSourceSaysWhy() {
         let source = ScriptedSource()
         source.failsStart = true

@@ -28,6 +28,10 @@ struct AudioDevice: Identifiable, Equatable {
 final class AudioDeviceStore: ObservableObject {
     @Published private(set) var inputDevices: [AudioDevice] = []
     @Published private(set) var outputDevices: [AudioDevice] = []
+    /// The system's default input device now: what an Input pick of System
+    /// Default (or a pick that is unplugged) listens on. Followed live, so
+    /// the input level meter moves with it (DESIGN v2.53).
+    @Published private(set) var defaultInputDeviceID: AudioDeviceID?
 
     /// Fired after the device lists change (hot-plug), lists already updated.
     var onDevicesChanged: (() -> Void)?
@@ -35,6 +39,7 @@ final class AudioDeviceStore: ObservableObject {
     /// True once `start()` has run (readable so tests can prove it never did).
     private(set) var didStart = false
     private var listenerBlock: AudioObjectPropertyListenerBlock?
+    private var defaultInputListenerBlock: AudioObjectPropertyListenerBlock?
 
     func start() {
         guard !didStart else { return }
@@ -46,12 +51,26 @@ final class AudioDeviceStore: ObservableObject {
         var address = Self.address(kAudioHardwarePropertyDevices)
         let block: AudioObjectPropertyListenerBlock = { _, _ in
             Task { @MainActor [weak self] in
-                self?.devicesChanged(to: Self.allDevices())
+                self?.devicesChanged(to: Self.allDevices(),
+                                     defaultInputID: Self.systemDefaultInputDeviceID())
             }
         }
         listenerBlock = block
         AudioObjectAddPropertyListenerBlock(
             AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, block)
+
+        // A new default input (picked in System Settings, or a mic plugged
+        // in that macOS makes the default) changes no device list.
+        var defaultAddress = Self.address(kAudioHardwarePropertyDefaultInputDevice)
+        let defaultBlock: AudioObjectPropertyListenerBlock = { _, _ in
+            Task { @MainActor [weak self] in
+                self?.defaultInputDeviceID = Self.systemDefaultInputDeviceID()
+            }
+        }
+        defaultInputListenerBlock = defaultBlock
+        AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &defaultAddress, DispatchQueue.main,
+            defaultBlock)
     }
 
     /// Live id for a remembered input UID; nil when unset or not connected.
@@ -64,6 +83,13 @@ final class AudioDeviceStore: ObservableObject {
     func outputDeviceID(forUID uid: String?) -> AudioDeviceID? {
         guard let uid else { return nil }
         return outputDevices.first { $0.uid == uid }?.id
+    }
+
+    /// The input device a pick of `uid` listens on now: the picked device
+    /// while it is connected, else the system default (as dictation falls
+    /// back). The input level meter runs on it, so a new default moves it.
+    func resolvedInputDeviceID(forUID uid: String?) -> AudioDeviceID? {
+        inputDeviceID(forUID: uid) ?? defaultInputDeviceID
     }
 
     func inputDevice(forUID uid: String?) -> AudioDevice? {
@@ -81,31 +107,37 @@ final class AudioDeviceStore: ObservableObject {
     /// Test hook: what `start()`'s first enumeration would find. Replaces the
     /// lists without firing `onDevicesChanged` (start fires none) and without
     /// starting the CoreAudio listener, so `didStart` stays false.
-    func simulateDevices(_ devices: [AudioDevice]) {
-        apply(devices)
+    func simulateDevices(_ devices: [AudioDevice], defaultInputID: AudioDeviceID? = nil) {
+        apply(devices, defaultInputID: defaultInputID)
     }
 
     /// Test hook: a hot-plug. Runs the exact path the CoreAudio listener
     /// runs — the lists are replaced, then `onDevicesChanged` fires.
-    func simulateHotPlug(_ devices: [AudioDevice]) {
-        devicesChanged(to: devices)
+    func simulateHotPlug(_ devices: [AudioDevice], defaultInputID: AudioDeviceID? = nil) {
+        devicesChanged(to: devices, defaultInputID: defaultInputID)
+    }
+
+    /// Test hook: the system's default input changed, with no hot-plug.
+    func simulateDefaultInputChange(to deviceID: AudioDeviceID?) {
+        defaultInputDeviceID = deviceID
     }
 
     // MARK: - Enumeration
 
     private func refresh() {
-        apply(Self.allDevices())
+        apply(Self.allDevices(), defaultInputID: Self.systemDefaultInputDeviceID())
     }
 
     /// The hot-plug path: lists first, then the change callback.
-    private func devicesChanged(to devices: [AudioDevice]) {
-        apply(devices)
+    private func devicesChanged(to devices: [AudioDevice], defaultInputID: AudioDeviceID?) {
+        apply(devices, defaultInputID: defaultInputID)
         onDevicesChanged?()
     }
 
-    private func apply(_ devices: [AudioDevice]) {
+    private func apply(_ devices: [AudioDevice], defaultInputID: AudioDeviceID?) {
         inputDevices = devices.filter(\.hasInput)
         outputDevices = devices.filter(\.hasOutput)
+        defaultInputDeviceID = defaultInputID
     }
 
     /// The system's current default input device id (what the engine uses
@@ -240,9 +272,11 @@ protocol InputLevelSource: AnyObject {
 }
 
 /// Settings → Devices' input level meter (DESIGN v2.53). The view owns it:
-/// it runs while the Devices tab is on screen (`start` / `stop`), pauses
-/// while a dictation capture runs (`setPaused`), and follows the Input
-/// pick (`start` again with the new device). Each buffer becomes one RMS
+/// it runs while the Devices tab is on screen (`start` / `stop`) and its
+/// window shows (`setWindowVisible`), pauses while a dictation capture runs
+/// (`setPaused`), and follows the Input pick (`start` again with the new
+/// device, the system default resolved to its id so a new default moves
+/// it). Each buffer becomes one RMS
 /// level and is dropped: nothing is kept, transcribed or sent. It starts on
 /// its own only when microphone access is already granted, so opening
 /// Settings never pops the permission prompt; `requestAccess` (a button)
@@ -265,6 +299,7 @@ final class InputLevelMeter: ObservableObject {
     private var timer: Timer?
     private var wanted = false
     private var paused = false
+    private var windowVisible = true
     private var deviceID: AudioDeviceID?
     /// The device the source runs on now (`.some(nil)`: the default).
     private var runningOn: AudioDeviceID??
@@ -298,6 +333,13 @@ final class InputLevelMeter: ObservableObject {
         apply()
     }
 
+    /// The Settings window was minimized, covered or its app hidden
+    /// (false), or is on screen again: the meter runs only while it shows.
+    func setWindowVisible(_ visible: Bool) {
+        windowVisible = visible
+        apply()
+    }
+
     /// The Check Microphone button: asks for access, then runs if granted.
     func requestAccess() async {
         _ = await source.requestAccess()
@@ -316,7 +358,7 @@ final class InputLevelMeter: ObservableObject {
 
     private func apply() {
         access = source.access
-        let shouldRun = wanted && !paused && access == .authorized
+        let shouldRun = wanted && !paused && windowVisible && access == .authorized
         if access == .denied {
             problem = Self.deniedProblem
         } else if problem == Self.deniedProblem {

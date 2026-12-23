@@ -175,13 +175,14 @@ Under the Input picker, a **level meter** moves as you speak, so you can
 see that PowerUp hears the microphone you picked before you dictate.
 
 - It runs only while **Settings → Devices** is on screen. Switch tabs,
-  close Settings or hide the window and it stops. While it runs, your
+  close Settings, or minimize or hide the window and it stops. While it runs, your
   system's microphone-in-use indicator shows (the orange dot on a Mac).
 - It only measures how loud the sound is. Each moment of audio becomes
   one number for the bar and is then dropped: nothing is recorded,
   transcribed, kept or sent.
 - It pauses while you dictate, and follows your Input pick and devices
-  that come and go.
+  that come and go. On a Mac with Input on System Default, it moves to a
+  new default microphone.
 - On a Mac, it starts on its own only once PowerUp may use the
   microphone. Before you've answered that question, press **Check
   Microphone** to see the system's prompt; if you said no, **Open Privacy

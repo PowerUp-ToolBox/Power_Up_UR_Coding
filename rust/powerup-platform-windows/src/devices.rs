@@ -294,17 +294,14 @@ pub fn game_controllers() -> PlatformResult<Vec<GameController>> {
 /// Settings → Devices' Open Bluetooth Settings (DESIGN v2.53): the
 /// Settings app's Bluetooth & devices page. Explorer opens the
 /// `ms-settings:` link and exits; its exit code means nothing, so it is
-/// reaped on a thread and not read.
+/// reaped on a thread and not read. A failure holds only the system's
+/// words: the runtime adds what failed.
 #[cfg(windows)]
 pub fn open_bluetooth_settings() -> PlatformResult<()> {
     let mut child = std::process::Command::new("explorer.exe")
         .arg("ms-settings:bluetooth")
         .spawn()
-        .map_err(|error| {
-            powerup_core::platform::PlatformError::Failed(format!(
-                "Couldn't open Bluetooth settings: {error}"
-            ))
-        })?;
+        .map_err(|error| powerup_core::platform::PlatformError::Failed(error.to_string()))?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

@@ -331,9 +331,9 @@ pub struct Runtime<
     meter_failed: Option<Option<String>>,
     /// When the meter's level is read next.
     meter_due: Option<Instant>,
-    /// [`METER_LEASE`] and [`METER_INTERVAL`]; tests shorten them.
-    meter_lease: Duration,
-    meter_interval: Duration,
+    /// How far a test moved the meter's clock past the real one
+    /// ([`Runtime::advance_meter_clock`]); zero in the app.
+    meter_clock: Duration,
     /// The window is on screen (hidden to the tray: false). The meter runs
     /// only while it is.
     window_shown: bool,
@@ -424,8 +424,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             meter_on: None,
             meter_failed: None,
             meter_due: None,
-            meter_lease: METER_LEASE,
-            meter_interval: METER_INTERVAL,
+            meter_clock: Duration::ZERO,
             window_shown: true,
             bluetooth_settings: false,
             bluetooth_due: false,
@@ -570,13 +569,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 Vec::new()
             }
             UiCommand::MeterInput { on } => {
-                let now = Instant::now();
+                let now = self.meter_now();
                 if on {
                     // A new lease (not a renewal) tries a failed device again.
                     if !self.meter_until.is_some_and(|until| now < until) {
                         self.meter_failed = None;
                     }
-                    self.meter_until = Some(now + self.meter_lease);
+                    self.meter_until = Some(now + METER_LEASE);
                 } else {
                     self.meter_until = None;
                 }
@@ -879,7 +878,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// capture running. It follows the Input pick; a device whose meter
     /// failed isn't tried again until a new lease.
     fn sync_meter(&mut self, out: &mut Vec<UiEvent>) {
-        let now = Instant::now();
+        let now = self.meter_now();
         if self.meter_until.is_some_and(|until| now >= until) {
             self.meter_until = None;
         }
@@ -925,13 +924,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// The meter's level, at most every [`METER_INTERVAL`]. A meter whose
     /// microphone stopped is stopped and says why.
     fn read_meter(&mut self, out: &mut Vec<UiEvent>) {
-        let now = Instant::now();
+        let now = self.meter_now();
         if self.meter_on.is_none() || self.meter_due.is_some_and(|due| now < due) {
             return;
         }
         match self.meter.level() {
             Ok(level) => {
-                self.meter_due = Some(now + self.meter_interval);
+                self.meter_due = Some(now + METER_INTERVAL);
                 out.push(UiEvent::InputLevel {
                     level: Some(level),
                     problem: None,
@@ -950,12 +949,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
     }
 
-    /// How long a meter lease lasts and how often its level is read
-    /// ([`METER_LEASE`], [`METER_INTERVAL`] unless changed): a test seam,
-    /// so a test of the lease waits milliseconds, not seconds.
-    pub fn set_meter_timing(&mut self, lease: Duration, interval: Duration) {
-        self.meter_lease = lease;
-        self.meter_interval = interval;
+    /// The meter's clock: the real one, plus what a test advanced it by.
+    fn meter_now(&self) -> Instant {
+        Instant::now() + self.meter_clock
+    }
+
+    /// Moves the meter's clock (its lease and its reads) forward by `by`:
+    /// a test seam, so a test of the lease neither sleeps nor races a busy
+    /// machine.
+    pub fn advance_meter_clock(&mut self, by: Duration) {
+        self.meter_clock += by;
     }
 
     /// The window was hidden to the tray (`false`) or shown again: the

@@ -7,7 +7,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use powerup_app::devices::NoSpeech;
 use powerup_app::ipc::{Setting, UiCommand, UiEvent};
@@ -808,14 +807,18 @@ fn the_input_meter_runs_only_on_a_lease() {
 #[test]
 fn the_input_meter_stops_when_its_lease_runs_out() {
     let mut runtime = runtime("meter-expiry", |_| {});
-    runtime.set_meter_timing(Duration::from_millis(250), Duration::ZERO);
+    let lease = powerup_app::runtime::METER_LEASE;
     command(&mut runtime, json!({"type": "meterInput", "on": true}));
-    std::thread::sleep(Duration::from_millis(150));
+    runtime.advance_meter_clock(lease * 2 / 3);
     command(&mut runtime, json!({"type": "meterInput", "on": true}));
-    std::thread::sleep(Duration::from_millis(150));
+    runtime.advance_meter_clock(lease * 2 / 3);
     runtime.poll();
-    assert_eq!(meter_stops(&runtime), 0, "renewed in time: still running");
-    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        meter_stops(&runtime),
+        0,
+        "renewed in time: still running past the first lease"
+    );
+    runtime.advance_meter_clock(lease / 2);
     let expired = wire(&runtime.poll());
     assert_eq!(meter_stops(&runtime), 1, "a view that went away stops it");
     assert_eq!(

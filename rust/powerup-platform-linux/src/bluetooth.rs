@@ -67,7 +67,8 @@ pub fn session_command() -> Option<(String, Vec<String>)> {
 }
 
 /// Opens this desktop's Bluetooth settings. The panel runs on its own; it
-/// is reaped on a thread so it never lingers as a zombie.
+/// is reaped on a thread so it never lingers as a zombie. A failure holds
+/// only the system's words: the runtime adds what failed.
 pub fn open_settings() -> PlatformResult<()> {
     let (program, arguments) = session_command().ok_or_else(|| {
         PlatformError::Unsupported(String::from(
@@ -80,9 +81,7 @@ pub fn open_settings() -> PlatformResult<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|error| {
-            PlatformError::Failed(format!("Couldn't open Bluetooth settings: {error}"))
-        })?;
+        .map_err(|error| PlatformError::Failed(error.to_string()))?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

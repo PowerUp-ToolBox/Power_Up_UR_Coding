@@ -6497,7 +6497,7 @@ existing cross-module API changes shape.
 - Settings → Devices shows an **input level meter** under the Input
   picker. It runs only while the Devices tab is on screen and the window is
   visible, pauses while a capture runs, and follows the Input pick (and, on
-  macOS, devices that come and go).
+  macOS, devices that come and go and a new system default).
 - "Never records" means: the microphone is open while the tab shows (the
   OS's mic-in-use indicator shows too), and each buffer becomes one RMS
   level (0 to 1) and is dropped. No samples are kept, transcribed or sent.
@@ -6523,7 +6523,16 @@ existing cross-module API changes shape.
 - `AudioDeviceStore.swift` gains (no new file):
   - `enum MicrophoneAccess { case notDetermined, authorized, denied }`
   - `protocol InputLevelSource: AnyObject { var access: MicrophoneAccess { get }; func requestAccess() async -> Bool; func start(inputDeviceID: AudioDeviceID?, onRMS: @escaping @Sendable (Float) -> Void) throws; func stop() }`
-  - `@MainActor final class InputLevelMeter: ObservableObject { @Published private(set) var level: Float?; @Published private(set) var problem: String?; @Published private(set) var access: MicrophoneAccess; var isRunning: Bool; init(source: InputLevelSource? = nil); func start(inputDeviceID: AudioDeviceID?); func stop(); func setPaused(_ paused: Bool); func requestAccess() async; func publishPeak() }`
+  - `@MainActor final class InputLevelMeter: ObservableObject { @Published private(set) var level: Float?; @Published private(set) var problem: String?; @Published private(set) var access: MicrophoneAccess; var isRunning: Bool; init(source: InputLevelSource? = nil); func start(inputDeviceID: AudioDeviceID?); func stop(); func setPaused(_ paused: Bool); func setWindowVisible(_ visible: Bool); func requestAccess() async; func publishPeak() }`
+  - `AudioDeviceStore` gains `@Published private(set) var defaultInputDeviceID: AudioDeviceID?`
+    (set on refresh and hot-plug, and by a CoreAudio listener on
+    `kAudioHardwarePropertyDefaultInputDevice`, since a new default changes
+    no device list), `func resolvedInputDeviceID(forUID:) -> AudioDeviceID?`
+    (the pick while connected, else the default, as dictation falls back),
+    and the test hooks `simulateDevices(_:defaultInputID:)`,
+    `simulateHotPlug(_:defaultInputID:)` and
+    `simulateDefaultInputChange(to:)` (the new parameter defaults to nil,
+    so existing callers don't change).
 - The meter folds each `onRMS` into a peak under an
   `OSAllocatedUnfairLock<Float>`; a 15 Hz main-run-loop timer (common
   modes, so it moves while a picker's menu is open) calls `publishPeak()`,
@@ -6544,9 +6553,17 @@ existing cross-module API changes shape.
   `speakerTestPhrase`, `inputMeterCaption` and `pairingLine`, appended at
   the end so cited line numbers don't move.
 - `DevicesSettingsTab` owns the meter (`@StateObject`): `onAppear` starts
-  it on `audioDevices.inputDeviceID(forUID: audioInputUID)`,
-  `onDisappear` stops it, and `onChange` of the Input UID and of
-  `inputDevices` start it again. It pauses on
+  it on `audioDevices.resolvedInputDeviceID(forUID: audioInputUID)`,
+  `onDisappear` stops it, and `onChange` of the Input UID, of
+  `inputDevices` and of `defaultInputDeviceID` start it again. System
+  Default is resolved to the default's id, so a new default (a mic
+  plugged in or unplugged, or picked in System Settings) restarts the
+  meter on it instead of leaving it on a device that went away. A private
+  `WindowVisibilityObserver` (an `NSViewRepresentable`) watches its
+  window's `didChangeOcclusionStateNotification` and calls
+  `setWindowVisible(occlusionState.contains(.visible))`: a minimized
+  window, a hidden app, another Space or a fully covered window fire no
+  `onDisappear`, and the meter stops for each. It pauses on
   `appState.isPTTActive || speech.isListening`: `isPTTActive` is set
   synchronously when a capture begins, before the permission task, so the
   meter lets go of the microphone before `SpeechService` takes it.
@@ -6578,7 +6595,10 @@ existing cross-module API changes shape.
   sink keeps the bytes, the meter's sink folds `rms` of the 50 ms buffer
   into an `AtomicU32` peak (`fetch_max` on the bits orders non-negative
   floats as their values) and drops it. `level()` swaps the peak to 0 and
-  fails once the recording thread ended. Off Windows it is `Unsupported`.
+  fails once the recording thread ended. `record()` ends early when the
+  device fails: `waveInStart` or a `waveInAddBuffer` doesn't return 0, or
+  no buffer is done for 2 s (`STALL`; an unplugged microphone), so the
+  meter says "The microphone stopped." instead of reading silence. Off Windows it is `Unsupported`.
   `devices::open_bluetooth_settings()` starts `explorer.exe
   ms-settings:bluetooth` and reaps it on a thread (its exit code means
   nothing); off Windows it is `Unsupported`.
@@ -6630,7 +6650,8 @@ existing cross-module API changes shape.
 - Runtime pub fns: `set_window_shown(bool) -> Vec<UiEvent>`,
   `set_bluetooth_settings(bool)`, `take_bluetooth() -> bool`,
   `bluetooth_failed(String) -> Vec<UiEvent>` and the test seam
-  `set_meter_timing(lease, interval)`; constants `TEST_SPEAKER_PHRASE`,
+  `advance_meter_clock(Duration)` (moves the meter's lease and reads
+  forward, so the lease test never sleeps); constants `TEST_SPEAKER_PHRASE`,
   `METER_LEASE`, `METER_INTERVAL`.
 - `main.rs`: `type Meter` is `LinuxInputMeter` on Linux and
   `WindowsInputMeter` elsewhere. Setup calls `set_bluetooth_settings`:
@@ -6675,7 +6696,8 @@ existing cross-module API changes shape.
   parecord: the level, the reset after a read, its arguments, stop, and a
   recorder that exits reads as an error).
 - App (`tests/devices.rs`): the lease (start on `audioInputUid`, the
-  level from `poll`, renewal, off), expiry without renewal, the pause for
+  level from `poll`, renewal, off), expiry without renewal (on the
+  advanced meter clock, so it never sleeps), the pause for
   a capture (the meter's `inputLevel` comes before the capture's `voice`
   event) and the resume after it, the restart on a new Input pick, a
   hidden window, a failing start said once and retried on a new lease, a
@@ -6688,8 +6710,10 @@ existing cross-module API changes shape.
 - Swift: `ViewFixtureTests.testInputMeterTable`, `ViewLogicTests` (NaN,
   the words) and `InputLevelMeterTests` (a scripted `InputLevelSource`:
   levels published as the peak and reset, stop goes idle, pause and resume
-  on the same device, a new pick moves it, a throwing source sets
-  `problem`, and not-determined or denied access never starts it).
+  on the same device, a new pick moves it, a new system default moves a
+  meter on System Default and an unplugged pick falls back to it, a hidden
+  window stops it until it shows, a throwing source sets `problem`, and
+  not-determined or denied access never starts it).
 - Ledger: HK-433.
 
 **G. Left for the maintainer, on real hardware.**
@@ -6698,9 +6722,11 @@ existing cross-module API changes shape.
    default; it stops when switching tabs or closing Settings (the orange
    dot goes away); the first open with access not yet granted shows Check
    Microphone and no prompt; the Bluetooth pane opens on the current
-   macOS (the anchor and its fallback). Minimizing the Settings window
-   doesn't fire `onDisappear`, so the meter keeps running while it is
-   minimized; an NSWindow miniaturize observer can be added if wanted.
+   macOS (the anchor and its fallback). Minimizing Settings or hiding
+   PowerUp (Cmd+H) stops the meter too (the orange dot goes away) and
+   restoring it brings the bar back. With Input on System Default, a new
+   default (plug in a USB mic, or pick another in System Settings → Sound)
+   moves the bar to it.
 2. macOS: the meter's engine beside `SpeechService`'s during the moment a
    capture starts (two input units on one device are supported; check
    that dictation is unaffected).

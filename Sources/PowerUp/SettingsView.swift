@@ -376,12 +376,15 @@ private struct DevicesSettingsTab: View {
     @EnvironmentObject var audioDevices: AudioDeviceStore
     @EnvironmentObject var speech: SpeechService
     @EnvironmentObject var tts: TTSService
-    /// The input level meter runs only while this tab is on screen, and
-    /// pauses while a dictation capture has the microphone (DESIGN v2.53).
+    /// The input level meter runs only while this tab is on screen and its
+    /// window shows, and pauses while a dictation capture has the
+    /// microphone (DESIGN v2.53).
     @StateObject private var meter = InputLevelMeter()
 
+    /// The device dictation would listen on: the pick, else the default
+    /// (resolved, so a new default restarts the meter on it).
     private var meterInputID: AudioDeviceID? {
-        audioDevices.inputDeviceID(forUID: configStore.config.audioInputUID)
+        audioDevices.resolvedInputDeviceID(forUID: configStore.config.audioInputUID)
     }
 
     private var captureRunning: Bool {
@@ -484,6 +487,10 @@ private struct DevicesSettingsTab: View {
             .padding(20)
         }
         .background(SettingsPalette.background)
+        // Minimizing the window or hiding the app fires no onDisappear.
+        .background(WindowVisibilityObserver { visible in
+            meter.setWindowVisible(visible)
+        })
         .onAppear {
             meter.setPaused(captureRunning)
             meter.start(inputDeviceID: meterInputID)
@@ -493,6 +500,9 @@ private struct DevicesSettingsTab: View {
             meter.start(inputDeviceID: meterInputID)
         }
         .onChange(of: audioDevices.inputDevices) { _, _ in
+            meter.start(inputDeviceID: meterInputID)
+        }
+        .onChange(of: audioDevices.defaultInputDeviceID) { _, _ in
             meter.start(inputDeviceID: meterInputID)
         }
         .onChange(of: captureRunning) { _, running in
@@ -554,6 +564,52 @@ private struct DevicesSettingsTab: View {
     private static func openSettingsPane(_ links: [String]) {
         for link in links {
             if let url = URL(string: link), NSWorkspace.shared.open(url) { return }
+        }
+    }
+}
+
+/// Tells its view whether the window it sits in shows on screen. Occlusion
+/// covers a minimized window, a hidden app (Cmd+H), another Space and a
+/// window fully covered by others, none of which fires `onDisappear`; the
+/// input level meter stops for all of them (DESIGN v2.53).
+private struct WindowVisibilityObserver: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class ObserverView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.report() }
+            }
+            // After this layout pass: a published change inside a view
+            // update is dropped.
+            DispatchQueue.main.async { [weak self] in self?.report() }
+        }
+
+        private func report() {
+            guard let window else { return }
+            onChange?(window.occlusionState.contains(.visible))
         }
     }
 }
