@@ -76,6 +76,7 @@ private extension View {
             .environmentObject(appState)
             .environmentObject(appState.configStore)
             .environmentObject(appState.controller)
+            .environmentObject(appState.keySource)
             .environmentObject(appState.speech)
             .environmentObject(appState.tts)
             .environmentObject(appState.claude)

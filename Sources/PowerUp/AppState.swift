@@ -39,6 +39,8 @@ final class AppState: ObservableObject {
 
     let configStore: ConfigStore
     let controller: ControllerService
+    /// F13–F24 beside the Controller slot (DESIGN v2.21, v2.22).
+    let keySource: KeySourceService
     let speech: SpeechService
     let tts: TTSService
     let claude: ClaudeService
@@ -255,9 +257,13 @@ final class AppState: ObservableObject {
         static let terminateObserver = SideEffects(rawValue: 1 << 4)
         /// cmux status probes (subprocess + Accessibility check) in remote mode.
         static let cmuxProbe = SideEffects(rawValue: 1 << 5)
+        /// Following `keyboardKeysEnabled` with the key source's tap. A test
+        /// that turns it on injects a key source with a fake tap.
+        static let keySources = SideEffects(rawValue: 1 << 6)
 
         static let all: SideEffects = [.startController, .startAudioDevices, .syncListener,
-                                       .keyboardMonitor, .terminateObserver, .cmuxProbe]
+                                       .keyboardMonitor, .terminateObserver, .cmuxProbe,
+                                       .keySources]
     }
 
     /// Which side effects this instance performs; fixed at construction.
@@ -290,6 +296,7 @@ final class AppState: ObservableObject {
     /// buzz.
     init(configStore store: ConfigStore,
          controller: ControllerService? = nil,
+         keySource: KeySourceService? = nil,
          speech: SpeechService? = nil,
          tts: TTSService? = nil,
          claude: ClaudeService? = nil,
@@ -303,6 +310,7 @@ final class AppState: ObservableObject {
          sideEffects: SideEffects) {
         configStore = store
         self.controller = controller ?? ControllerService()
+        self.keySource = keySource ?? KeySourceService()
         self.speech = speech ?? SpeechService()
         self.tts = tts ?? TTSService()
         self.claude = claude ?? ClaudeService()
@@ -326,6 +334,7 @@ final class AppState: ObservableObject {
         seedProjectBookkeeping()
 
         wireController()
+        wireKeySource()
         wireClaude()
         wireTTS()
         wireListener()
@@ -335,6 +344,7 @@ final class AppState: ObservableObject {
         // Before the controller starts, so the pads it seeds already land in
         // the pinned slot.
         syncControllerSlot()
+        syncKeySources()
         if sideEffects.contains(.startController) {
             self.controller.start()
         }
@@ -392,7 +402,9 @@ final class AppState: ObservableObject {
         // status wedged): the button's release event never comes. Release any
         // active hold the moment the controller disconnects.
         controller.onDisconnect = { [weak self] in
-            self?.forceReleaseHold()
+            // A hold a pedal owns has nothing to do with the pad leaving.
+            guard let self, !KeySourceService.isKeySourceHold(self.holdTracker.owner) else { return }
+            self.forceReleaseHold()
         }
         // Low battery: ControllerService latches this to once per connection;
         // surface it like any other system event — transcript entry + error buzz.
@@ -631,6 +643,22 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - Button dispatch (device layer → intents)
+
+    /// Keys from the keyboard profile run through the same mapping and the
+    /// same hold tracker as the pad (DESIGN v2.21): a pedal hold and a pad
+    /// hold at once cancel each other. The tracker sees the key's control id
+    /// prefixed with its profile, so it can never match a pad control.
+    private func wireKeySource() {
+        keySource.onKeyPhase = { [weak self] profileID, control, phase in
+            guard let self else { return }
+            let action = self.configStore.config.action(onProfile: profileID, control: control)
+            self.apply(self.holdTracker.effect(
+                for: action,
+                control: KeySourceService.holdControl(profileID: profileID, control: control),
+                phase: phase,
+                toggleCaptureActive: self.isToggleCaptureActive))
+        }
+    }
 
     private func handleControlDown(_ control: String) {
         // Resolve through the (profile, control) mapper — the same path every
@@ -1587,6 +1615,7 @@ final class AppState: ObservableObject {
             guard let self else { return }
             self.statusUpdateScheduled = false
             self.syncControllerSlot()
+            self.syncKeySources()
             self.syncSpeechConfiguration()
             self.syncAudioAvailabilityBaseline()
             // The control mode, then the harness selection: each a no-op
@@ -1670,6 +1699,16 @@ final class AppState: ObservableObject {
         guard key != lastLightKey else { return }
         lastLightKey = key
         controller.setLight(r: color.r, g: color.g, b: color.b)
+    }
+
+    /// Turns the key source on or off with `keyboardKeysEnabled`; a no-op when
+    /// it already matches (DESIGN v2.22).
+    private func syncKeySources() {
+        guard sideEffects.contains(.keySources) else { return }
+        let wanted = configStore.config.keyboardKeysEnabled
+        let isOn = keySource.status != .off
+        guard wanted != isOn else { return }
+        keySource.setEnabled(wanted)
     }
 
     /// Hands the Controller slot pin (DESIGN v2.7 B) to the controller

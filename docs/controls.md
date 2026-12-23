@@ -241,6 +241,37 @@ requests. In [Remote Control mode](remote-control.md), clicking the mic (or
 ⌘D) dictates into the **remote session's** input box, exactly like an L2
 hold there.
 
+## Foot pedals and macro pads (F13–F20)
+
+A foot pedal, macro pad or spare keyboard that sends **F13–F20** can work
+alongside the controller. Turn it on in **Settings → Devices → Pedals and
+Macro Keys**. It is off by default.
+
+| Key | Default action |
+|---|---|
+| F13 | Talk to Claude: hold to record, release to send (like R2) |
+| F14 | Dictate to the prompt box (like L2) |
+| F15 | Send the prompt box |
+| F16 | Approve (like ✕) |
+| F17 | Interrupt (like ○) |
+| F18 | Stop speaking |
+| F19, F20 | nothing |
+
+Change these in **Settings → Buttons → Keys**. Most pedal makers' apps can
+be set to send F13–F20.
+
+- **It works while any app is in front.** PowerUp only *listens* for these
+  keys; they still reach the app in front. Your ⌘ shortcuts are unchanged,
+  and an F-key pressed with ⌘, ⌃ or ⌥ is left alone.
+- **macOS asks for Input Monitoring.** Settings explains why before macOS
+  shows its prompt. PowerUp reacts only to F13–F20 and never records or
+  stores what you type. macOS may ask you to quit and reopen PowerUp after
+  you allow it.
+- **The pedal and the controller share one hold.** Holding F13 while you also
+  hold R2 cancels both, just as two triggers do. The controller turning off
+  doesn't end a recording you're holding with the pedal.
+- **F21–F24** are not available on macOS, which has no key codes for them.
+
 ## Session control actions
 
 Three actions step through a value instead of sending a fixed message —

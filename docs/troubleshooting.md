@@ -45,6 +45,19 @@ the controller you are holding, or **Automatic**
 (the most recently connected controller). See
 [Buttons & controls](controls.md#one-controller-one-microphone-one-speaker).
 
+**My pedal's F13 does nothing.** Check four things:
+
+1. **Settings → Devices → Pedals and Macro Keys** is turned on, and it shows
+   "Listening for F13–F20".
+2. PowerUp is allowed under **System Settings → Privacy & Security → Input
+   Monitoring**. Quit and reopen PowerUp after you allow it.
+3. The pedal really sends F13–F20, not F21–F24, which macOS can't see.
+4. No ⌘, ⌃ or ⌥ is held: an F-key pressed with one of them is ignored.
+
+A rebuilt app that isn't stably signed loses the permission; see
+`scripts/setup-signing.sh`. To reset the permission and be asked again:
+`tccutil reset ListenEvent com.powerup.claudepad`.
+
 **PowerUp says it can't find the `claude` binary.** Open **Settings →
 General** and set the "Claude binary path" override to the output of
 `which claude` (or `command -v claude`) run in the same shell you normally

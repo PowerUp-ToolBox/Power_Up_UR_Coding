@@ -80,6 +80,7 @@ final class AppStateTestEnvironment {
     /// Without an `acpHarness`, the harness stands in for both adapters.
     func makeAppState(configStore: ConfigStore? = nil,
                       controller: ControllerService? = nil,
+                      keySource: KeySourceService? = nil,
                       speech: SpeechService? = nil,
                       tts: TTSService? = nil,
                       claude: ClaudeService? = nil,
@@ -92,6 +93,7 @@ final class AppStateTestEnvironment {
                       clock: (any RemoteTurnClock)? = nil) -> AppState {
         AppState(configStore: configStore ?? makeConfigStore(),
                  controller: controller,
+                 keySource: keySource ?? KeySourceService(tap: FakeKeyTap(), access: FakeInputMonitoringAccess(granted: false)),
                  speech: speech,
                  tts: tts,
                  claude: claude,

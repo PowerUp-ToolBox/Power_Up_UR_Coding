@@ -43,6 +43,10 @@ connected in). An id that matches no connected controller leaves the
 Controller slot empty until that controller connects; delete the key, or
 pick **Automatic**, to go back to the default. An empty string is read as absent.
 
+`keyboardKeysEnabled` turns on the [F13–F20 pedal and macro keys](controls.md#foot-pedals-and-macro-pads-f13f20).
+It is `false` by default and written only when it is `true`. The keys'
+mappings live under `deviceMappings.keyboard`.
+
 ## How sessions & resume work
 
 PowerUp keeps a single long-lived `claude` subprocess running per project,
