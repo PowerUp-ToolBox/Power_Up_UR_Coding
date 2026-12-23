@@ -1,0 +1,100 @@
+# macOS ↔ Windows/Linux parity table
+
+Every screen, card and menu item of the macOS app, matched with the
+Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
+before a release, run the **Check** column by hand on Windows and on Linux.
+The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37–v2.42 says
+how each piece is built.
+
+Status:
+- **Done**: works the same way.
+- **Differs**: works, with the difference noted.
+- **Not yet**: planned; the step that brings it is named.
+- **N/A**: has no meaning on this system.
+
+## Main window
+
+| macOS | Windows/Linux | Status | Check |
+|---|---|---|---|
+| Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code |
+| Focus chip (remote read-back focus) | — | Not yet (Remote Control) | |
+| Controller chip: name, dot, battery | Header chip (name, tooltip); battery in the status data | Differs: no battery gauge drawn yet | Pad name appears when it connects |
+| Status pill | Header pill | Done | Ready → Listening → Claude is working → Speaking |
+| Model, effort, permission chips | Header chips | Done | Effort "max" reads "ultra"; bypass is red |
+| Cost chip (hidden when not reported) | Header chip | Done | Shows dollars after a Claude turn |
+| Remote Accessibility warning banner | — | N/A until Remote Control | |
+| Permission banner (Allow → Confirm when armed) | Banner under the header | Done (ACP agents not in this app yet, so it can't show yet) | Destructive request: Confirm on the second press |
+| Transcript: user, assistant, tool, system, error bubbles | Same five kinds | Done | Each kind looks distinct |
+| Streaming reply with typing dots | Live bubble | Done | Text grows while Claude replies |
+| Inline Markdown in replies | One level: bold, italics, code, strikethrough, links | Differs: links aren't opened on click | `**bold**` and `` `code` `` render |
+| Empty-transcript card | Empty hint | Done | "Click the mic (or press Ctrl+D)…" |
+| No-project card | Project bar with Choose… and a path box | Done | Choose… opens the folder dialog |
+| Sidebar: Controls card (the button layout) | Settings → Buttons | Differs: no sidebar | |
+| Sidebar: Keyboard hints card | [Windows/Linux guide](windows-linux.md#keyboard-shortcuts) | Differs: in the docs, not on screen | |
+| Sidebar: Pairing hint card | Settings → Devices (no controller) and Buttons | Differs: in Settings | Steps name this system's Bluetooth settings |
+| Sidebar: Pinned controller away card | Controller chip tooltip and Devices note | Differs: no card | Pin a pad, unplug it: the note says so |
+| Prompt box: Enter sends, Shift+Enter new line | Same | Done | |
+| Mic button and push-to-talk banner | Same | Done (dictation on Windows) | Ctrl+D, speak, Ctrl+D: the words land in the box |
+| Cancel by two holds (buzz) | Buzz plus a short notice | Differs: the notice is new here | Hold R2, press L2 |
+
+## Menus and shortcuts
+
+| macOS | Windows/Linux | Status | Check |
+|---|---|---|---|
+| ⌘N New Claude Session | Ctrl+N, New Session button | Done | |
+| ⌘D Dictate to Prompt Box | Ctrl+D, mic button | Done | |
+| ⇧⌘D Talk to Claude | Ctrl+Shift+D | Done | |
+| ⌘↩ Send prompt box | Ctrl+Enter (and Enter) | Done | |
+| ⌘, Settings | Ctrl+, and the ⚙ button | Done | |
+| App menu, window menus | The system's own window controls | N/A | |
+| — (no tray on macOS) | Tray: Start/Stop Listening, Speak Replies, Show PowerUp, Quit PowerUp | Done | Closing the window keeps PowerUp in the tray; Quit ends it |
+
+## Settings
+
+| macOS tab → section | Windows/Linux | Status | Check |
+|---|---|---|---|
+| General → Project (Choose…, recents) | General → Project | Done | Switch moves between recent folders |
+| General → Harness (Claude Code / ACP agent) | General → Harness | Differs: Claude Code only | |
+| General → Model, Effort, Model Cycle, Permission Mode | Same | Done | |
+| General → Claude Binary | Same | Done | |
+| General → Session (New Session) | Same | Done | |
+| Devices → Controller, Input, Output | Same order | Differs: Output is the system default on this system | Pin, disconnect, return (ADR 0013) with two pads |
+| Devices → Registered Devices | — | Not yet | |
+| Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
+| Devices → Media Keys | — | Not yet | |
+| Plugins | — | Not yet | |
+| Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows; Linux with its adapter, step 3.3) | Test Voice speaks |
+| Voice → Summarize long replies | — | Not yet | |
+| Voice → Voice Quality (system voice settings) | — | N/A | |
+| Voice → Speech Recognition (language, on-device) | Language and whisper.cpp models with Download | Differs: always on-device | Download shows progress |
+| Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys) | Buttons (DualSense, Xbox, Other gamepad, Keys) | Differs: no Media Keys tab | Rebind a button, press it |
+| Feedback → Haptics, Light bar | Same | Done | Only the slot's pad lights up |
+| Remote → Control Mode, Target, Accessibility | Shown, Remote Control marked as coming | Not yet | |
+| Remote → Read-back (hooks, listener) | — | Not yet | |
+
+## Text and input (CJK, IME)
+
+These are checked by hand on Windows and on Linux, in the prompt box.
+
+1. Switch to a Chinese input method (Microsoft Pinyin on Windows; on
+   Linux, IBus or Fcitx with Pinyin).
+2. Type `nihao`, then pick 你好 from the candidates with Space or a
+   number key.
+   - While the candidates show, Enter must commit the text, not send the
+     prompt.
+   - After the text is committed, Enter sends.
+3. Do the same with a Japanese input method (`nihongo` → 日本語), then a
+   Korean one (`dkssud` → 안녕).
+4. Paste the test string below. Every character must show (no boxes), the
+   Chinese characters in Chinese glyph shapes, and nothing may be cut when
+   it is sent and when it comes back in the reply.
+
+Test string:
+
+```
+你好，世界：测试中文输入法。繁體中文：測試。日本語の入力をテストします。한국어 입력 테스트. Emoji 👍🏽 and Latin: déjà vu.
+```
+
+The rule that Enter waits while a composition is open (`isSendKey`:
+`isComposing`, and key code 229 for older input methods) is in
+`rust/powerup-app/ui/view.js` and tested under `node --test`.

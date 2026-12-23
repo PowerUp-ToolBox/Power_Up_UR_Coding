@@ -163,11 +163,14 @@ function devices(settings) {
       row('Output', select('audioOutputUid', outputs, values.audioOutputUid ?? '', { disabled: outputs.length < 2 })),
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
+    section('Pedals and Macro Keys',
+      row('Use F13–F24 keys (pedals and macro pads)', toggle('keyboardKeysEnabled', values.keyboardKeysEnabled)),
+      note('Foot pedals and macro pads that send F13–F24 work like controller buttons, beside the controller in use; set what each key does in Buttons → Keys. While this is on, PowerUp takes F13–F24 from every other app, even when its window is in the background.')),
     settings.controllers.some((pad) => pad.connected)
       ? null
-      : section('Pair a Controller', pairing('dualsense', 'DualSense', settings.platform, true),
-        pairing('xbox', 'Xbox controller', settings.platform, false),
-        pairing('generic-gamepad', 'other gamepad', settings.platform, false)),
+      : section('Pair a Controller', pairing('dualsense', settings.platform, true),
+        pairing('xbox', settings.platform, false),
+        pairing('generic-gamepad', settings.platform, false)),
   ].filter(Boolean);
 }
 
@@ -221,11 +224,11 @@ function voice(settings) {
 }
 
 /** "How to pair" steps for one kind of pad, folded away. */
-function pairing(profileId, name, platform, open) {
+function pairing(profileId, platform, open) {
   const hint = pairingHint(profileId, platform);
   const box = element('details', 'pairing');
   box.open = Boolean(open);
-  box.append(element('summary', '', `How to pair a ${name}`));
+  box.append(element('summary', '', hint.title));
   const steps = element('ol');
   for (const step of hint.steps) steps.append(element('li', '', step));
   box.append(steps, note(hint.note));
@@ -246,6 +249,7 @@ function buttons(settings) {
   const head = element('div', 'settings-inline');
   head.append(tabs);
   if (profile.inUse) head.append(element('span', 'settings-value', 'In use'));
+  else if (profile.off) head.append(element('span', 'settings-value', 'Off — turn on in Settings → Devices'));
   const list = element('ul', 'mapping');
   for (const control of mappingRows(profile)) {
     const item = element('li');
@@ -282,7 +286,7 @@ function buttons(settings) {
   foot.append(note('Edits apply immediately and save automatically.'),
     button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'secondary danger'));
   return [
-    section('Buttons', head, profile.inUse ? null : pairing(profile.id, PROFILE_TABS[profile.id] ?? profile.displayName, settings.platform, false)),
+    section('Buttons', head, profile.inUse || profile.id === 'keyboard' ? null : pairing(profile.id, settings.platform, false)),
     section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, list, foot),
   ];
 }

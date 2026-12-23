@@ -99,6 +99,9 @@ pub struct UiProfile {
     pub mapping: BTreeMap<String, UiAction>,
     /// The controller in the slot has this profile.
     pub in_use: bool,
+    /// An input source that is turned off (the keyboard profile until its
+    /// keys are on).
+    pub off: bool,
 }
 
 /// One setting the Settings window changes, by its config key. A value
@@ -124,6 +127,9 @@ pub enum Setting {
     LocaleId(String),
     HapticsEnabled(bool),
     LightEnabled(bool),
+    /// The keyboard profile's F13–F24 keys as global shortcuts (off by
+    /// default: while on, other apps stop seeing those keys).
+    KeyboardKeysEnabled(bool),
     ControlMode(String),
     RemoteTargetKind(String),
     RemoteAutoSubmit(bool),
@@ -294,6 +300,7 @@ pub struct UiSettingValues {
     pub locale_id: String,
     pub haptics_enabled: bool,
     pub light_enabled: bool,
+    pub keyboard_keys_enabled: bool,
     pub control_mode: String,
     pub remote_target_kind: String,
     pub remote_auto_submit: bool,

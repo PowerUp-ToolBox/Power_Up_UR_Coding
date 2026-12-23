@@ -28,7 +28,9 @@ use powerup_core::platform::{
     AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, PlatformError,
     PlatformResult, ProcessHost, SpeechSynthesizer,
 };
-use powerup_core::profile::{built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS};
+use powerup_core::profile::{
+    built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS, KEYBOARD_PROFILE_ID,
+};
 use powerup_core::session::{
     ConfigChange, HarnessSnapshot, PendingPermission, SessionContext, SessionEffect,
     SessionMachine, SessionSettings, TranscriptKind,
@@ -106,6 +108,10 @@ pub fn apply_change(config: &mut AppConfig, change: ConfigChange) {
         ConfigChange::RecentProjectDirs(paths) => config.recent_project_dirs = paths,
     }
 }
+
+/// The hold owner prefix of the keyboard profile's keys, so a pad's
+/// control ids can never match them (macOS `KeySourceService.holdControl`).
+pub const KEY_HOLD_PREFIX: &str = "keyboard/";
 
 /// The notice when two holds cancel a recording (#175).
 pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
@@ -197,6 +203,7 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
             config.locale_id = locale.trim().to_owned()
         }
         Setting::HapticsEnabled(on) => config.haptics_enabled = on,
+        Setting::KeyboardKeysEnabled(on) => config.keyboard_keys_enabled = on,
         Setting::LightEnabled(on) => config.light_enabled = on,
         Setting::ControlMode(mode) if CONTROL_MODES.contains(&mode.as_str()) => {
             config.control_mode = mode
@@ -834,6 +841,48 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         effects
     }
 
+    /// One key of the keyboard profile (F13–F24, a global shortcut), down
+    /// or up. It coexists with the Controller slot: its presses run
+    /// through the keyboard profile's mapping and the same hold rule, under
+    /// an owner id no pad control can match (macOS `KeySourceService`).
+    pub fn key_event(&mut self, control: &str, pressed: bool) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        if !self.config.keyboard_keys_enabled {
+            return out;
+        }
+        let action =
+            resolve_action_or_default(&self.config.device_mappings, KEYBOARD_PROFILE_ID, control);
+        let phase = if pressed {
+            ControlPhase::Began
+        } else {
+            ControlPhase::Ended
+        };
+        let owner = format!("{KEY_HOLD_PREFIX}{control}");
+        let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
+        let step = self.hold.step(&action, &owner, phase, toggle_active);
+        self.hold = step.state;
+        let effects = match step.effect {
+            HoldEffect::BeginCapture(mode) => {
+                self.begin_capture(VoiceMode::from_core(mode), &mut out)
+            }
+            HoldEffect::EndCapture => self.end_capture(&mut out),
+            HoldEffect::CancelCapture => {
+                self.cancel_capture(&mut out);
+                Vec::new()
+            }
+            HoldEffect::Deliver(intent) => self.deliver(intent, &mut out),
+            HoldEffect::Ignore => Vec::new(),
+        };
+        self.carry_out(effects, &mut out);
+        self.finish(&mut out);
+        out
+    }
+
+    /// What the tray shows: a capture running, and spoken replies on.
+    pub fn tray_state(&self) -> (bool, bool) {
+        (self.voice.mode.is_some(), self.config.tts_enabled)
+    }
+
     /// One controller event. Only the controller in the slot drives
     /// anything (ADR 0013); its controls run through the core's mapping and
     /// hold rules as macOS `handleControlDown`/`Up` run them.
@@ -920,7 +969,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         if active == self.slot {
             return;
         }
-        if self.slot.is_some() {
+        // A hold the keyboard owns is the keyboard's: a pad coming or going
+        // never ends it (macOS `isKeySourceHold`).
+        let key_hold = self
+            .hold
+            .owner
+            .as_deref()
+            .is_some_and(|owner| owner.starts_with(KEY_HOLD_PREFIX));
+        if self.slot.is_some() && !key_hold {
             let step = self.hold.release_all();
             self.hold = step.state;
             if step.effect == HoldEffect::EndCapture {
@@ -1077,6 +1133,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             locale_id: config.locale_id.clone(),
             haptics_enabled: config.haptics_enabled,
             light_enabled: config.light_enabled,
+            keyboard_keys_enabled: config.keyboard_keys_enabled,
             control_mode: config.control_mode.clone(),
             remote_target_kind: config.remote_target_kind.clone(),
             remote_auto_submit: config.remote_auto_submit,
@@ -1156,6 +1213,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         });
         GAMEPAD_PROFILE_IDS
             .iter()
+            .chain([&KEYBOARD_PROFILE_ID])
             .filter_map(|id| built_in_profile(id))
             .map(|profile| crate::ipc::UiProfile {
                 mapping: effective_mapping(&self.config, &profile.id)
@@ -1165,6 +1223,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                     })
                     .collect(),
                 in_use: in_use.as_deref() == Some(profile.id.as_str()),
+                off: profile.id == KEYBOARD_PROFILE_ID && !self.config.keyboard_keys_enabled,
                 profile,
             })
             .collect()

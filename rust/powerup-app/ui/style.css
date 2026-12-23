@@ -16,8 +16,11 @@
   --amber: #ff9e26;
   --violet: #a659ff;
   color-scheme: dark;
+  /* Latin first, then Han in the Chinese fonts; the Japanese and Korean
+     fonts after them supply kana and Hangul (CJK check, #176). */
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans CJK SC",
-    "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo UI", "Noto Sans CJK KR",
+    "Malgun Gothic", sans-serif;
   font-size: 14px;
 }
 
