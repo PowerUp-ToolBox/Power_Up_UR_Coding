@@ -42,7 +42,60 @@ type Audio = powerup_platform_linux::LinuxAudioInput;
 #[cfg(not(target_os = "linux"))]
 type Audio = powerup_platform_windows::WindowsAudioInput;
 
-type Shared = Mutex<Runtime<StdProcesses, Audio, Controllers, Speech>>;
+/// Settings → Devices' input level meter: the same recorders on Linux,
+/// waveIn on Windows (a stub elsewhere).
+#[cfg(target_os = "linux")]
+type Meter = powerup_platform_linux::LinuxInputMeter;
+#[cfg(not(target_os = "linux"))]
+type Meter = powerup_platform_windows::WindowsInputMeter;
+
+type Shared = Mutex<Runtime<StdProcesses, Audio, Controllers, Speech, Meter>>;
+
+/// Whether Open Bluetooth Settings works here: always on Windows, on
+/// Linux when a known panel is installed, nowhere else.
+#[cfg(windows)]
+fn can_open_bluetooth() -> bool {
+    true
+}
+#[cfg(target_os = "linux")]
+fn can_open_bluetooth() -> bool {
+    powerup_platform_linux::bluetooth::session_command().is_some()
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn can_open_bluetooth() -> bool {
+    false
+}
+
+/// Opens the system's Bluetooth settings.
+#[cfg(target_os = "linux")]
+fn open_bluetooth() -> powerup_core::platform::PlatformResult<()> {
+    powerup_platform_linux::bluetooth::open_settings()
+}
+#[cfg(not(target_os = "linux"))]
+fn open_bluetooth() -> powerup_core::platform::PlatformResult<()> {
+    powerup_platform_windows::devices::open_bluetooth_settings()
+}
+
+/// Opens the Bluetooth settings off the runtime's lock; a failure is shown
+/// in Settings → Devices.
+fn bluetooth(app: &AppHandle) {
+    if let Err(error) = open_bluetooth() {
+        let events = match app.state::<Shared>().lock() {
+            Ok(mut runtime) => runtime.bluetooth_failed(error.to_string()),
+            Err(_) => return,
+        };
+        emit(app, events);
+    }
+}
+
+/// The window went to the tray or came back: the runtime's meter follows.
+fn window_shown(app: &AppHandle, shown: bool) {
+    let events = match app.state::<Shared>().lock() {
+        Ok(mut runtime) => runtime.set_window_shown(shown),
+        Err(_) => return,
+    };
+    emit(app, events);
+}
 
 /// The controller adapter's doctor message, where it has one.
 #[cfg(target_os = "linux")]
@@ -220,13 +273,20 @@ fn key_control(app: &AppHandle, control: &str, pressed: bool) {
 
 /// One command from the tray, as the window would send it.
 fn tray_command(app: &AppHandle, command: UiCommand) {
-    let (events, job) = match app.state::<Shared>().lock() {
-        Ok(mut runtime) => (runtime.command(command), runtime.take_job()),
+    let (events, job, open_bluetooth) = match app.state::<Shared>().lock() {
+        Ok(mut runtime) => (
+            runtime.command(command),
+            runtime.take_job(),
+            runtime.take_bluetooth(),
+        ),
         Err(_) => return,
     };
     emit(app, events);
     if let Some(job) = job {
         transcribe(app.clone(), job);
+    }
+    if open_bluetooth {
+        bluetooth(app);
     }
 }
 
@@ -236,6 +296,7 @@ fn show_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    window_shown(app, true);
 }
 
 /// The tray: Start/Stop Listening (talk to Claude, sent when it stops),
@@ -344,14 +405,22 @@ fn download(app: AppHandle, id: String) {
 
 #[tauri::command]
 fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Result<(), String> {
-    let (events, job, model) = {
+    let (events, job, model, open_bluetooth) = {
         let mut runtime = state.lock().map_err(|_| String::from(INTERNAL_ERROR))?;
         let events = runtime.command(command);
-        (events, runtime.take_job(), runtime.take_download())
+        (
+            events,
+            runtime.take_job(),
+            runtime.take_download(),
+            runtime.take_bluetooth(),
+        )
     };
     emit(&app, events);
     if let Some(job) = job {
         transcribe(app.clone(), job);
+    }
+    if open_bluetooth {
+        bluetooth(&app);
     }
     if let Some(id) = model {
         download(app, id);
@@ -386,8 +455,11 @@ fn main() {
         audio: Audio::default(),
         controllers: Controllers::new(),
         speech: Speech::default(),
+        meter: Meter::default(),
     };
-    let runtime: Shared = Mutex::new(Runtime::with_platform(platform, config, Some(store)));
+    let mut runtime = Runtime::with_platform(platform, config, Some(store));
+    runtime.set_bluetooth_settings(can_open_bluetooth());
+    let runtime: Shared = Mutex::new(runtime);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -403,8 +475,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![command, snapshot, settings])
         .on_window_event(|window, event| {
             // With a tray, closing the window keeps PowerUp listening in
-            // the background; Quit is in the tray.
+            // the background; Quit is in the tray. Either way the window
+            // is gone from the screen, so the input level meter stops
+            // (DESIGN v2.53).
             if let WindowEvent::CloseRequested { api, .. } = event {
+                window_shown(window.app_handle(), false);
                 if window.app_handle().try_state::<Tray>().is_some() {
                     api.prevent_close();
                     let _ = window.hide();

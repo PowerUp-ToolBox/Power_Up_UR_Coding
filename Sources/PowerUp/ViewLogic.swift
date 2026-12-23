@@ -323,5 +323,29 @@ enum ViewLogic {
         if case .on = entry.state { return true }
         return false
     }
+
+    // MARK: - Settings → Devices checks (DESIGN v2.53)
+
+    /// The input level meter's bar, 0…1, for an RMS level: -60 dB and below
+    /// is empty, 0 dB is full, linear in decibels in between, rounded to
+    /// hundredths (Tauri: `meterFraction`, pinned by view/input-meter.json).
+    /// Anything that isn't a level above zero is empty.
+    static func inputMeterFraction(rms: Float) -> Double {
+        let value = Double(rms)
+        guard value > 0, !value.isNaN else { return 0 }
+        let fraction = min(1, max(0, (20 * log10(value) + 60) / 60))
+        return (fraction * 100).rounded() / 100
+    }
+
+    /// Play Test Sound's phrase, spoken through the reply route.
+    static let speakerTestPhrase = "This is how PowerUp sounds on this speaker."
+
+    /// The meter's caption.
+    static let inputMeterCaption =
+        "Speak to check the Input microphone. PowerUp only measures how loud it is; nothing is recorded or kept."
+
+    /// The Pair a new controller row's one line.
+    static let pairingLine =
+        "Put the controller in pairing mode (DualSense: hold PS and Create until the light bar flashes), then connect it in Bluetooth settings."
 }
 

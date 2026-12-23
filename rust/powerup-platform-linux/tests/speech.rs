@@ -8,9 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use powerup_core::platform::{AudioInput, SpeechSynthesizer};
+use powerup_core::platform::{AudioInput, InputMeter, SpeechSynthesizer};
 use powerup_platform_linux::capture::Recorder;
-use powerup_platform_linux::{LinuxAudioInput, SpeechDispatcher};
+use powerup_platform_linux::{LinuxAudioInput, LinuxInputMeter, SpeechDispatcher};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("powerup-speech-{name}-{}", std::process::id()));
@@ -61,6 +61,67 @@ fn a_capture_is_the_recorders_samples_until_stop() {
         "--raw --format=s16le --rate=16000 --channels=1 --device=alsa_input.usb-mic"
     );
     assert!(input.stop().is_empty(), "nothing running: nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_meter_reports_the_recorders_level_and_keeps_nothing() {
+    let dir = folder("meter");
+    let args = dir.join("args");
+    // Four samples of 0x4000 (0.5), then a recorder that runs until it is
+    // stopped.
+    let recorder = script(
+        &dir,
+        "parecord",
+        &format!(
+            "echo \"$@\" > '{}'\nprintf '\\000\\100\\000\\100\\000\\100\\000\\100'\nexec sleep 30",
+            args.display()
+        ),
+    );
+    let mut meter = LinuxInputMeter::with_programs(vec![(Recorder::Parecord, recorder)]);
+    meter
+        .start(Some("alsa_input.usb-mic"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut level = 0.0;
+    while level == 0.0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        level = meter.level().unwrap_or_else(|e| panic!("{e}"));
+    }
+    assert!(
+        (level - 0.5).abs() < 1e-4,
+        "the loudest RMS so far: {level}"
+    );
+    assert_eq!(
+        meter.level(),
+        Ok(0.0),
+        "a read resets the peak; nothing more was heard"
+    );
+    let recorded = std::fs::read_to_string(&args).unwrap_or_default();
+    assert_eq!(
+        recorded.trim(),
+        "--raw --format=s16le --rate=16000 --channels=1 --device=alsa_input.usb-mic"
+    );
+    let started = Instant::now();
+    meter.stop();
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "stop kills the recorder"
+    );
+    assert!(meter.level().is_err(), "stopped: no level");
+
+    // A recorder that exits: the microphone stopped.
+    let quitter = script(&dir, "parecord-quits", "printf '\\000\\100'");
+    let mut meter = LinuxInputMeter::with_programs(vec![(Recorder::Parecord, quitter)]);
+    meter.start(None).unwrap_or_else(|e| panic!("{e}"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut ended = false;
+    while !ended && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        ended = meter.level().is_err();
+    }
+    assert!(ended, "a recorder that exits is an error, not silence");
+    meter.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

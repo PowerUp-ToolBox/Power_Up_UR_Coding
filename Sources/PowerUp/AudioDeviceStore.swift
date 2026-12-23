@@ -1,5 +1,8 @@
 import Foundation
 import CoreAudio
+import AudioToolbox
+import AVFoundation
+import os
 
 /// One audio device as the pickers and the routing code see it. `id` is the
 /// transient CoreAudio object id (valid until unplug); `uid` is the stable
@@ -213,5 +216,213 @@ struct AudioAvailabilityTracker {
         if lastAvailable && !isAvailable { return .becameUnavailable }
         if !lastAvailable && isAvailable { return .becameAvailable }
         return nil
+    }
+}
+
+// MARK: - Input level meter (DESIGN v2.53)
+
+/// The microphone's answer to "may PowerUp listen?", as the input level
+/// meter reads it. Reading it never prompts.
+enum MicrophoneAccess: Equatable {
+    case notDetermined, authorized, denied
+}
+
+/// Where the input level meter's levels come from: the real microphone, or
+/// a scripted one in tests. `start` calls `onRMS` with each buffer's RMS
+/// level (0…1), from any thread, until `stop`; it never hands over samples.
+protocol InputLevelSource: AnyObject {
+    /// Microphone permission as it stands now; never prompts.
+    var access: MicrophoneAccess { get }
+    /// Asks for microphone access: the system prompt, the first time.
+    func requestAccess() async -> Bool
+    func start(inputDeviceID: AudioDeviceID?, onRMS: @escaping @Sendable (Float) -> Void) throws
+    func stop()
+}
+
+/// Settings → Devices' input level meter (DESIGN v2.53). The view owns it:
+/// it runs while the Devices tab is on screen (`start` / `stop`), pauses
+/// while a dictation capture runs (`setPaused`), and follows the Input
+/// pick (`start` again with the new device). Each buffer becomes one RMS
+/// level and is dropped: nothing is kept, transcribed or sent. It starts on
+/// its own only when microphone access is already granted, so opening
+/// Settings never pops the permission prompt; `requestAccess` (a button)
+/// does.
+@MainActor
+final class InputLevelMeter: ObservableObject {
+    /// The loudest RMS level (0…1) of the last moment; nil while stopped.
+    @Published private(set) var level: Float?
+    /// Why the meter can't run, in words for Settings.
+    @Published private(set) var problem: String?
+    @Published private(set) var access: MicrophoneAccess
+
+    /// How often the bar is redrawn.
+    static let refreshInterval: TimeInterval = 1.0 / 15.0
+
+    private let source: InputLevelSource
+    /// The loudest level since the last redraw, written from the audio
+    /// thread.
+    private let peak = OSAllocatedUnfairLock<Float>(initialState: 0)
+    private var timer: Timer?
+    private var wanted = false
+    private var paused = false
+    private var deviceID: AudioDeviceID?
+    /// The device the source runs on now (`.some(nil)`: the default).
+    private var runningOn: AudioDeviceID??
+
+    init(source: InputLevelSource? = nil) {
+        let source = source ?? SystemInputLevelSource()
+        self.source = source
+        self.access = source.access
+    }
+
+    /// Whether the source is running now.
+    var isRunning: Bool { runningOn != nil }
+
+    /// Runs the meter on `inputDeviceID` (nil: the system default), or
+    /// moves it there.
+    func start(inputDeviceID: AudioDeviceID?) {
+        wanted = true
+        deviceID = inputDeviceID
+        apply()
+    }
+
+    func stop() {
+        wanted = false
+        apply()
+    }
+
+    /// A dictation capture runs (true) or ended (false): the meter gives it
+    /// the microphone and takes it back after.
+    func setPaused(_ paused: Bool) {
+        self.paused = paused
+        apply()
+    }
+
+    /// The Check Microphone button: asks for access, then runs if granted.
+    func requestAccess() async {
+        _ = await source.requestAccess()
+        apply()
+    }
+
+    /// Moves the loudest level since the last redraw into `level`. The
+    /// timer calls it 15 times a second; tests call it directly.
+    func publishPeak() {
+        guard isRunning else { return }
+        level = peak.withLock { value in
+            defer { value = 0 }
+            return value
+        }
+    }
+
+    private func apply() {
+        access = source.access
+        let shouldRun = wanted && !paused && access == .authorized
+        if access == .denied {
+            problem = Self.deniedProblem
+        } else if problem == Self.deniedProblem {
+            problem = nil
+        }
+        if let running = runningOn, !shouldRun || running != deviceID {
+            halt()
+        }
+        guard shouldRun, runningOn == nil else { return }
+        peak.withLock { $0 = 0 }
+        let peak = self.peak
+        do {
+            try source.start(inputDeviceID: deviceID) { rms in
+                peak.withLock { $0 = max($0, rms) }
+            }
+        } catch {
+            problem = "PowerUp couldn't open the Input microphone to check it."
+            return
+        }
+        problem = nil
+        runningOn = .some(deviceID)
+        level = 0
+        let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.publishPeak()
+            }
+        }
+        // Common modes: the bar keeps moving while a picker's menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private static let deniedProblem =
+        "PowerUp isn't allowed to use the microphone. Turn it on in System Settings → Privacy & Security → Microphone."
+
+    private func halt() {
+        source.stop()
+        runningOn = nil
+        timer?.invalidate()
+        timer = nil
+        level = nil
+    }
+}
+
+/// The real meter source: its own AVAudioEngine on the Input device, beside
+/// SpeechService's. A fresh engine every start, so a device change or a
+/// failed start never leaves a stale node behind.
+private final class SystemInputLevelSource: InputLevelSource {
+    private var engine: AVAudioEngine?
+
+    var access: MicrophoneAccess {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .authorized
+        case .notDetermined: return .notDetermined
+        case .denied, .restricted: return .denied
+        @unknown default: return .denied
+        }
+    }
+
+    func requestAccess() async -> Bool {
+        await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
+    func start(inputDeviceID: AudioDeviceID?, onRMS: @escaping @Sendable (Float) -> Void) throws {
+        stop()
+        let engine = AVAudioEngine()
+        let inputNode = engine.inputNode
+        // The device is set before the format is read, as SpeechService's
+        // applyInputDevice does: the format is the device's.
+        if var deviceID = inputDeviceID ?? AudioDeviceStore.systemDefaultInputDeviceID(),
+           let audioUnit = inputNode.audioUnit {
+            AudioUnitSetProperty(audioUnit, kAudioOutputUnitProperty_CurrentDevice,
+                                 kAudioUnitScope_Global, 0, &deviceID,
+                                 UInt32(MemoryLayout<AudioDeviceID>.size))
+        }
+        let format = inputNode.outputFormat(forBus: 0)
+        // No usable input leaves a 0 Hz / 0-channel format, and installTap
+        // would raise an uncatchable NSException.
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw SpeechEngineStartFailure.noMicrophoneInput
+        }
+        // The realtime thread: one number per buffer, the samples dropped.
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            guard let channel = buffer.floatChannelData?[0] else { return }
+            let count = Int(buffer.frameLength)
+            guard count > 0 else { return }
+            var sum: Float = 0
+            for index in 0..<count where channel[index].isFinite {
+                sum += channel[index] * channel[index]
+            }
+            onRMS(min(1, (sum / Float(count)).squareRoot()))
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            throw SpeechEngineStartFailure.audioEngineFailed
+        }
+        self.engine = engine
+    }
+
+    func stop() {
+        guard let engine else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        self.engine = nil
     }
 }

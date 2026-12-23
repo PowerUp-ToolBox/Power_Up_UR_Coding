@@ -291,6 +291,34 @@ pub fn game_controllers() -> PlatformResult<Vec<GameController>> {
     imp::game_controllers()
 }
 
+/// Settings → Devices' Open Bluetooth Settings (DESIGN v2.53): the
+/// Settings app's Bluetooth & devices page. Explorer opens the
+/// `ms-settings:` link and exits; its exit code means nothing, so it is
+/// reaped on a thread and not read.
+#[cfg(windows)]
+pub fn open_bluetooth_settings() -> PlatformResult<()> {
+    let mut child = std::process::Command::new("explorer.exe")
+        .arg("ms-settings:bluetooth")
+        .spawn()
+        .map_err(|error| {
+            powerup_core::platform::PlatformError::Failed(format!(
+                "Couldn't open Bluetooth settings: {error}"
+            ))
+        })?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Settings → Devices' Open Bluetooth Settings: only on Windows.
+#[cfg(not(windows))]
+pub fn open_bluetooth_settings() -> PlatformResult<()> {
+    Err(powerup_core::platform::PlatformError::Unsupported(
+        String::from("opening Bluetooth settings this way works only on Windows"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

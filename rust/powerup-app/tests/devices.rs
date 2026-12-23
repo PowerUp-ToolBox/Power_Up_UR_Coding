@@ -1,22 +1,27 @@
 //! The Controller and Output slots through the runtime (#174, DESIGN
 //! v2.40), against the core's mocks: the slot rule (Automatic and pins,
 //! ADR 0013), the hold rule, the light and haptics on the slot's controller
-//! only, spoken replies, and Settings changes.
+//! only, spoken replies, and Settings changes; and Settings → Devices'
+//! input level meter, Play Test Sound and Open Bluetooth Settings (DESIGN
+//! v2.53).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
+use powerup_app::devices::NoSpeech;
 use powerup_app::ipc::{Setting, UiCommand, UiEvent};
-use powerup_app::runtime::{placed_folder, Platform, Runtime};
+use powerup_app::runtime::{placed_folder, Platform, Runtime, TEST_SPEAKER_PHRASE};
 use powerup_core::config::AppConfig;
 use powerup_core::harness::HarnessEvent;
 use powerup_core::platform::mock::{
-    Call, MockAudioInput, MockControllers, MockProcesses, MockSynthesizer,
+    Call, MockAudioInput, MockControllers, MockInputMeter, MockProcesses, MockSynthesizer,
 };
 use powerup_core::platform::{ConnectedDevice, ControllerEvent, Voice};
 use serde_json::{json, Value};
 
-type Test = Runtime<MockProcesses, MockAudioInput, MockControllers, MockSynthesizer>;
+type Test =
+    Runtime<MockProcesses, MockAudioInput, MockControllers, MockSynthesizer, MockInputMeter>;
 
 const FIRST: &str = "dualsense/DualSense";
 const SECOND: &str = "dualsense/DualSense#2";
@@ -63,6 +68,7 @@ fn runtime(name: &str, configure: impl FnOnce(&mut AppConfig)) -> Test {
             ],
             ..Default::default()
         },
+        meter: MockInputMeter::default(),
     };
     let mut runtime = Runtime::with_platform(platform, config, None);
     runtime.launch();
@@ -729,5 +735,283 @@ fn acp_harnesses_are_unavailable_until_this_app_runs_them() {
     assert_eq!(
         runtime.config().disabled_plugins,
         vec![String::from("harness:acp:opencode")]
+    );
+}
+
+fn levels(events: &[Value]) -> Vec<Value> {
+    events
+        .iter()
+        .filter(|event| event["type"] == "inputLevel")
+        .cloned()
+        .collect()
+}
+
+fn meter_starts(runtime: &Test) -> Vec<Option<String>> {
+    runtime
+        .meter
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            Call::MeterStart { device } => Some(device.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn meter_stops(runtime: &Test) -> usize {
+    runtime
+        .meter
+        .calls
+        .iter()
+        .filter(|call| matches!(call, Call::MeterStop))
+        .count()
+}
+
+#[test]
+fn the_input_meter_runs_only_on_a_lease() {
+    let mut runtime = runtime("meter-lease", |config| {
+        config.audio_input_uid = Some(String::from("usb-mic"));
+    });
+    runtime.meter.levels.push_back(0.25);
+    runtime.poll();
+    assert!(runtime.meter.calls.is_empty(), "no lease: no meter");
+
+    let on = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert_eq!(meter_starts(&runtime), [Some(String::from("usb-mic"))]);
+    assert!(
+        levels(&on).is_empty(),
+        "the first level comes with the poll"
+    );
+    let polled = wire(&runtime.poll());
+    assert_eq!(
+        levels(&polled),
+        [json!({"type": "inputLevel", "level": 0.25, "problem": null})]
+    );
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert_eq!(
+        meter_starts(&runtime).len(),
+        1,
+        "a renewal keeps it running"
+    );
+
+    let off = command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    assert_eq!(meter_stops(&runtime), 1);
+    assert_eq!(
+        levels(&off),
+        [json!({"type": "inputLevel", "level": null, "problem": null})],
+        "the bar goes idle"
+    );
+    runtime.poll();
+    assert_eq!(meter_starts(&runtime).len(), 1, "off stays off");
+}
+
+#[test]
+fn the_input_meter_stops_when_its_lease_runs_out() {
+    let mut runtime = runtime("meter-expiry", |_| {});
+    runtime.set_meter_timing(Duration::from_millis(250), Duration::ZERO);
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    std::thread::sleep(Duration::from_millis(150));
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    std::thread::sleep(Duration::from_millis(150));
+    runtime.poll();
+    assert_eq!(meter_stops(&runtime), 0, "renewed in time: still running");
+    std::thread::sleep(Duration::from_millis(200));
+    let expired = wire(&runtime.poll());
+    assert_eq!(meter_stops(&runtime), 1, "a view that went away stops it");
+    assert_eq!(
+        levels(&expired).last().map(|e| e["level"].clone()),
+        Some(Value::Null)
+    );
+    assert_eq!(meter_starts(&runtime), [None], "the default microphone");
+}
+
+#[test]
+fn the_input_meter_gives_the_microphone_to_a_capture() {
+    let mut runtime = runtime("meter-capture", |_| {});
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(runtime.meter.running);
+    let began = command(
+        &mut runtime,
+        json!({"type": "toggleVoice", "mode": "draft"}),
+    );
+    let stopped_at = began
+        .iter()
+        .position(|event| event["type"] == "inputLevel")
+        .unwrap_or_else(|| panic!("the meter stops: {began:?}"));
+    let voice_at = began
+        .iter()
+        .position(|event| event["type"] == "voice")
+        .unwrap_or_else(|| panic!("the capture starts: {began:?}"));
+    assert!(
+        stopped_at < voice_at,
+        "the meter stops before the capture starts"
+    );
+    assert!(!runtime.meter.running);
+    assert!(runtime
+        .audio
+        .calls
+        .iter()
+        .any(|call| matches!(call, Call::CaptureStart { .. })));
+    runtime.poll();
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert_eq!(
+        meter_starts(&runtime).len(),
+        1,
+        "paused while the capture runs"
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "toggleVoice", "mode": "draft"}),
+    );
+    assert!(runtime.take_job().is_some());
+    assert_eq!(
+        meter_starts(&runtime).len(),
+        2,
+        "it resumes once the capture ends"
+    );
+    assert!(runtime.meter.running);
+}
+
+#[test]
+fn the_input_meter_follows_the_input_pick() {
+    let mut runtime = runtime("meter-pick", |_| {});
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    runtime.command(UiCommand::UpdateSettings {
+        changes: vec![Setting::AudioInputUid(Some(String::from("usb-2")))],
+    });
+    assert_eq!(
+        meter_starts(&runtime),
+        [None, Some(String::from("usb-2"))],
+        "restarted on the new device"
+    );
+    assert_eq!(meter_stops(&runtime), 1);
+}
+
+#[test]
+fn a_hidden_window_stops_the_input_meter() {
+    let mut runtime = runtime("meter-hidden", |_| {});
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    let hidden = wire(&runtime.set_window_shown(false));
+    assert_eq!(meter_stops(&runtime), 1);
+    assert_eq!(levels(&hidden).len(), 1, "the bar goes idle");
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    runtime.poll();
+    assert_eq!(
+        meter_starts(&runtime).len(),
+        1,
+        "a hidden web view's timers don't start it"
+    );
+    runtime.set_window_shown(true);
+    assert_eq!(meter_starts(&runtime).len(), 2, "shown again: it runs");
+}
+
+#[test]
+fn a_failing_input_meter_says_why_once() {
+    let mut runtime = runtime("meter-fails", |_| {});
+    runtime.meter.fail_start = Some(String::from("the microphone is busy"));
+    let on = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    let problem = levels(&on)
+        .first()
+        .map(|event| event["problem"].as_str().unwrap_or_default().to_owned())
+        .unwrap_or_default();
+    assert!(problem.contains("the microphone is busy"), "{problem}");
+    runtime.poll();
+    runtime.poll();
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert_eq!(meter_starts(&runtime).len(), 1, "not retried at every poll");
+    command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert_eq!(meter_starts(&runtime).len(), 2, "a new lease tries again");
+
+    // A meter whose microphone goes away mid-run stops and says so.
+    runtime.meter.fail_start = None;
+    command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    runtime.meter.fail_level = Some(String::from("The microphone stopped."));
+    let polled = wire(&runtime.poll());
+    assert!(
+        levels(&polled)
+            .iter()
+            .any(|event| event["level"].is_null() && event["problem"].is_string()),
+        "{polled:?}"
+    );
+    assert!(!runtime.meter.running, "a dead meter is stopped");
+}
+
+#[test]
+fn play_test_sound_speaks_through_the_reply_route_even_when_muted() {
+    let mut runtime = runtime("test-speaker", |config| config.tts_enabled = false);
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    assert_eq!(
+        spoken(&runtime).last(),
+        Some(&(
+            String::from(TEST_SPEAKER_PHRASE),
+            Some(String::from("en-voice"))
+        ))
+    );
+    assert_eq!(runtime.settings(Vec::new()).speaker_problem, None);
+
+    // A synthesizer that can't speak says why in Settings → Devices, every
+    // time it is asked, not once a run.
+    let platform = Platform {
+        processes: MockProcesses::default(),
+        audio: MockAudioInput::default(),
+        controllers: MockControllers::default(),
+        speech: NoSpeech,
+        meter: MockInputMeter::default(),
+    };
+    let mut silent = Runtime::with_platform(platform, AppConfig::default(), None);
+    let events = wire(&silent.command(UiCommand::TestSpeaker));
+    assert!(events
+        .iter()
+        .any(|event| event["type"] == "settingsChanged"));
+    let problem = silent
+        .settings(Vec::new())
+        .speaker_problem
+        .unwrap_or_default();
+    assert!(
+        problem.starts_with("Couldn't play the test sound"),
+        "{problem}"
+    );
+    let again = wire(&silent.command(UiCommand::TestSpeaker));
+    assert!(
+        !again.iter().any(|event| event["type"] == "settingsChanged"),
+        "the same problem: nothing new to show"
+    );
+    assert!(silent.snapshot().entries.is_empty(), "no transcript bubble");
+}
+
+#[test]
+fn open_bluetooth_settings_is_taken_once_where_it_works() {
+    let mut runtime = runtime("bluetooth", |_| {});
+    command(&mut runtime, json!({"type": "openBluetoothSettings"}));
+    assert!(
+        !runtime.take_bluetooth(),
+        "this system can't: nothing to open"
+    );
+    assert!(!runtime.settings(Vec::new()).can_open_bluetooth);
+
+    runtime.set_bluetooth_settings(true);
+    assert!(runtime.settings(Vec::new()).can_open_bluetooth);
+    command(&mut runtime, json!({"type": "openBluetoothSettings"}));
+    assert!(runtime.take_bluetooth());
+    assert!(!runtime.take_bluetooth(), "taken once");
+
+    let failed = wire(&runtime.bluetooth_failed(String::from("no panel answered")));
+    assert_eq!(failed, [json!({"type": "settingsChanged"})]);
+    let problem = runtime
+        .settings(Vec::new())
+        .bluetooth_problem
+        .unwrap_or_default();
+    assert!(problem.contains("no panel answered"), "{problem}");
+    let retried = command(&mut runtime, json!({"type": "openBluetoothSettings"}));
+    assert!(retried
+        .iter()
+        .any(|event| event["type"] == "settingsChanged"));
+    assert_eq!(
+        runtime.settings(Vec::new()).bluetooth_problem,
+        None,
+        "a new try clears the old problem"
     );
 }

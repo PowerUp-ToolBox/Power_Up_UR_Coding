@@ -14,6 +14,10 @@ Here is exactly where your data goes:
   accurate), macOS may send audio to Apple's servers for recognition under
   [Apple's privacy terms](https://www.apple.com/legal/privacy/). PowerUp
   itself never stores or transmits your audio anywhere.
+- **The input level meter** in Settings → Devices opens the microphone
+  only while that tab is on screen, on your computer. It measures how loud
+  the sound is and drops the audio at once: nothing is recorded, kept,
+  transcribed or sent.
 - **Text-to-speech** (`AVSpeechSynthesizer`) runs entirely on your Mac.
 
 ## Your conversations

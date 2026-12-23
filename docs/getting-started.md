@@ -27,7 +27,9 @@ or [Getting started on Linux](getting-started-linux.md).
 
 Pair the controller in **System Settings → Bluetooth** like any Bluetooth
 device. PowerUp's sidebar shows the same steps (with a picker for your kind
-of pad) whenever no controller is connected.
+of pad) whenever no controller is connected, and **Settings → Devices**
+always has a **Pair a new controller** row whose **Open Bluetooth
+Settings** button takes you straight to System Settings → Bluetooth.
 
 - **DualSense (PS5):** hold the **PS** button and the **Create** button
   (left of the touchpad) until the light bar flashes, then click

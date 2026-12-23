@@ -7,6 +7,7 @@ import {
   headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  meterFraction, pairingLine, METER_CAPTION,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -278,4 +279,18 @@ test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () 
   assert.deepEqual(shownProfiles(profiles, plugins, null).map((p) => p.id), ['dualsense', 'keyboard']);
   assert.deepEqual(shownProfiles(profiles, plugins, 'xbox').map((p) => p.id), ['dualsense', 'xbox', 'keyboard'], 'picked stays');
   assert.deepEqual(shownProfiles([{ id: 'xbox', inUse: true }], plugins, null).map((p) => p.id), ['xbox'], 'in use stays');
+});
+
+test('the input meter bar is empty for anything that is not a level (DESIGN v2.53)', () => {
+  assert.equal(meterFraction(Number.NaN), 0);
+  assert.equal(meterFraction(-0.5), 0);
+  assert.equal(meterFraction(undefined), 0);
+  assert.equal(meterFraction(null), 0);
+  assert.equal(meterFraction(Infinity), 1, 'a clipped level is a full bar');
+});
+
+test('the pairing line and the meter caption say what they do', () => {
+  assert.match(pairingLine(), /Bluetooth settings/);
+  assert.match(pairingLine(), /PS and Create/);
+  assert.match(METER_CAPTION, /nothing is recorded or kept/);
 });

@@ -93,4 +93,11 @@ final class ViewFixtureTests: XCTestCase {
                                                         pinnedAwayNote: input.pinnedAwayNote))
         }
     }
+
+    func testInputMeterTable() throws {
+        struct Input: Decodable { let rms: Double }
+        try play("input-meter.json", Input.self, Double.self) { input in
+            ViewLogic.inputMeterFraction(rms: Float(input.rms))
+        }
+    }
 }

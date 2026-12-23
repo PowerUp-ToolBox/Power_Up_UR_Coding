@@ -1,0 +1,63 @@
+{
+  "description": "Settings → Devices' input level meter: the bar's fill (0 to 1) for one RMS level (DESIGN v2.53). -60 dB and below is empty, 0 dB is full, linear in decibels in between, rounded to hundredths.",
+  "function": "ViewLogic.inputMeterFraction(rms:) (Tauri: meterFraction) — input {rms}, expected the fraction",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two meters drawing the same bar. A NaN level can't be written in JSON; view.test.js and ViewLogicTests pin it.",
+  "cases": [
+    {
+      "name": "silence",
+      "input": {
+        "rms": 0
+      },
+      "expected": 0,
+      "reason": "No level is an empty bar, never a sliver."
+    },
+    {
+      "name": "the floor",
+      "input": {
+        "rms": 0.001
+      },
+      "expected": 0,
+      "reason": "-60 dB, a quiet room's noise floor, is still empty."
+    },
+    {
+      "name": "a whisper",
+      "input": {
+        "rms": 0.01
+      },
+      "expected": 0.33,
+      "reason": "-40 dB is a third of the bar: linear in decibels, not in amplitude."
+    },
+    {
+      "name": "speech",
+      "input": {
+        "rms": 0.1
+      },
+      "expected": 0.67,
+      "reason": "-20 dB, ordinary speech close to the microphone, is two thirds."
+    },
+    {
+      "name": "loud speech",
+      "input": {
+        "rms": 0.5
+      },
+      "expected": 0.9,
+      "reason": "-6 dB rounds to hundredths, so both UIs draw the same bar."
+    },
+    {
+      "name": "full scale",
+      "input": {
+        "rms": 1
+      },
+      "expected": 1,
+      "reason": "0 dB is a full bar."
+    },
+    {
+      "name": "clipped",
+      "input": {
+        "rms": 2
+      },
+      "expected": 1,
+      "reason": "A level past full scale never overflows the bar."
+    }
+  ]
+}

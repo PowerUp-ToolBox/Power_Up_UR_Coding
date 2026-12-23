@@ -61,6 +61,15 @@ pub enum UiCommand {
     /// Settings → Plugins: turn a plugin on or off by its key
     /// (`profile:xbox`, `harness:acp:opencode`).
     SetPlugin { key: String, enabled: bool },
+    /// Settings → Devices' input level meter, as a lease (DESIGN v2.53):
+    /// `on` runs it for a few seconds and is renewed every second while
+    /// the tab is on screen; `off` stops it at once.
+    MeterInput { on: bool },
+    /// Settings → Devices' Play Test Sound: a fixed phrase through the
+    /// reply route.
+    TestSpeaker,
+    /// Settings → Devices' Open Bluetooth Settings.
+    OpenBluetoothSettings,
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -320,6 +329,13 @@ pub struct UiSettings {
     pub plugins: Vec<UiPlugin>,
     /// `windows`, `linux` or `macos`, for the pairing steps.
     pub platform: &'static str,
+    /// Open Bluetooth Settings works here (Windows; Linux with a known
+    /// panel installed).
+    pub can_open_bluetooth: bool,
+    /// Why Open Bluetooth Settings last failed.
+    pub bluetooth_problem: Option<String>,
+    /// Why Play Test Sound last failed.
+    pub speaker_problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -459,6 +475,14 @@ pub enum UiEvent {
     Notice {
         text: String,
     },
+    /// Settings → Devices' input level meter (DESIGN v2.53): the loudest
+    /// RMS level (0 to 1) since the last one, at most every 80 ms while it
+    /// runs; `level: None` when it stopped, with `problem` when it couldn't
+    /// run.
+    InputLevel {
+        level: Option<f32>,
+        problem: Option<String>,
+    },
 }
 
 /// Everything the window shows, for its first render.
@@ -489,6 +513,14 @@ mod tests {
         let command: UiCommand =
             serde_json::from_str(r#"{"type":"answerPermission","allow":false}"#).unwrap();
         assert_eq!(command, UiCommand::AnswerPermission { allow: false });
+        let command: UiCommand =
+            serde_json::from_str(r#"{"type":"meterInput","on":true}"#).unwrap();
+        assert_eq!(command, UiCommand::MeterInput { on: true });
+        let command: UiCommand = serde_json::from_str(r#"{"type":"testSpeaker"}"#).unwrap();
+        assert_eq!(command, UiCommand::TestSpeaker);
+        let command: UiCommand =
+            serde_json::from_str(r#"{"type":"openBluetoothSettings"}"#).unwrap();
+        assert_eq!(command, UiCommand::OpenBluetoothSettings);
         assert!(serde_json::from_str::<UiCommand>(r#"{"type":"openSocket"}"#).is_err());
     }
 
@@ -521,6 +553,14 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
             r#"{"type":"live","text":"Hel"}"#
+        );
+        let event = UiEvent::InputLevel {
+            level: Some(0.5),
+            problem: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"inputLevel","level":0.5,"problem":null}"#
         );
     }
 }

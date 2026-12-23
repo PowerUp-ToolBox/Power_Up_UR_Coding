@@ -71,7 +71,12 @@ the machine.
 
 Open **Settings → Bluetooth**, turn it on, and put the pad in pairing
 mode. The Devices tab in PowerUp's Settings shows the same steps whenever
-no controller is connected.
+no controller is connected, and always has a **Pair a new controller**
+row. Its **Open Bluetooth Settings** button opens your desktop's Bluetooth
+panel: GNOME's or COSMIC's Settings, KDE's System Settings, or blueman,
+your own desktop's first. When none of them is installed the button is
+off, and `bluetoothctl` (then `scan on`, `pair`, `connect`) does the same
+in a terminal.
 
 - **DualSense (PS5):** hold **PS** and **Create** (left of the touchpad)
   until the light bar flashes, then pick "Wireless Controller". A USB-C
