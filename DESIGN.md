@@ -5389,7 +5389,7 @@ Linux) and ADR 0012 (the core as a library, a UI per OS).
 **E. The front end** is static files in `ui/`: no framework, no build
 step, no npm dependencies.
 
-- `view.js` holds the pure rules, tested with `node --test ui-tests/`:
+- `view.js` holds the pure rules, tested with `node --test "ui-tests/*.test.js"`:
   - the event reducer, with the 800-bubble cap
   - the macOS status labels
   - the five bubble kinds

@@ -4,6 +4,6 @@
   "type": "module",
   "description": "The Tauri app's web front end: static files in ui/, no build step and no dependencies. `npm test` runs its view rules with node's own test runner.",
   "scripts": {
-    "test": "node --test ui-tests/"
+    "test": "node --test \"ui-tests/*.test.js\""
   }
 }
