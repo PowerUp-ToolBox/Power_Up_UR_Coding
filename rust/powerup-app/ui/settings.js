@@ -10,7 +10,7 @@ import {
   linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
-  actionName, TEST_MODE_BANNER, TEST_MODE_TRY_HELP, testPressLine, testPressInput, isTestHeld,
+  actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
   remoteTargetRows, remoteWorkspaceRows,
 } from './view.js';
 
@@ -389,7 +389,7 @@ function picture(profile, rows, selected) {
 }
 
 /** One control's action menu and, for Send Prompt, its prompt box,
- * starters, Try it and warning. The list rows and the picture's detail
+ * starters, Send now and warning. The list rows and the picture's detail
  * pane share it, so both send the same `setAction` messages. */
 function actionEditor(profile, control, values) {
   const menu = element('select');
@@ -431,23 +431,23 @@ function actionEditor(profile, control, values) {
   starters.addEventListener('change', () => {
     if (starters.value) setAction({ kind: 'sendPrompt', text: starters.value });
   });
-  const tryIt = button('Try it', () => send({ type: 'intent', name: 'sendPrompt', text: input.value }), 'secondary');
-  tryIt.dataset.key = `try:${control.id}`;
+  const sendNow = button('Send now', () => send({ type: 'intent', name: 'sendPrompt', text: input.value }), 'secondary');
+  sendNow.dataset.key = `send:${control.id}`;
   const warning = note('', 'prompt-warning');
   // The box is never redrawn while typed in, so its tools follow the text
   // in place; test mode turning on or off replays this too (it says
-  // nothing is sent, so Try it is off).
+  // nothing is sent, so Send now is off).
   const follow = () => {
     const view = promptEditor({ text: input.value, canAcceptInput: accepts });
-    tryIt.disabled = !view.canTry || testState !== null;
-    tryIt.title = testState ? TEST_MODE_TRY_HELP : view.tryHelp;
+    sendNow.disabled = !view.canSend || testState !== null;
+    sendNow.title = testState ? TEST_MODE_SEND_HELP : view.sendHelp;
     warning.textContent = view.warning ?? '';
     warning.hidden = !view.warning;
   };
   input.addEventListener('input', follow);
   follow();
   const tools = element('div', 'settings-inline prompt-tools');
-  tools.append(starters, tryIt);
+  tools.append(starters, sendNow);
   prompt.append(input, tools, warning);
   return { menu, prompt };
 }
@@ -762,7 +762,7 @@ export function showInputLevel(event) {
 
 /** Test mode's state from the runtime (`testMode`; null when off or
  * refused), drawn in place. Turning on or off also replays each prompt
- * box's tools, so Try it follows. */
+ * box's tools, so Send now follows. */
 export function showTestMode(test) {
   const was = testState !== null;
   testState = test ?? null;

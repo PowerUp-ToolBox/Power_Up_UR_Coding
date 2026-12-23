@@ -571,7 +571,7 @@ permission banner (`permission-banner.json`) and Settings → Devices' input
 level meter (`input-meter.json`, DESIGN v2.53: the bar's fill for an RMS
 level), and Settings → Buttons' editor (DESIGN v2.54): picture or list and
 the selected control (`mapping-editor.json`), and the Send Prompt editor's
-warning, Try it and starters (`prompt-editor.json`; the runners add the
+warning, Send now and starters (`prompt-editor.json`; the runners add the
 shared starters list to each result, so it is pinned too), and its test
 mode's line for one reported press (`test-press.json`, DESIGN v2.55:
 `{phase, effect, mode, actionName}`, `actionName` null for a control with no

@@ -381,17 +381,17 @@ enum ViewLogic {
         "Commit the current changes with a good message",
     ]
 
-    /// The Send Prompt editor's warning and Try it button (Tauri:
-    /// `promptEditor`, pinned by view/prompt-editor.json). Try it sends for
+    /// The Send Prompt editor's warning and Send now button (Tauri:
+    /// `promptEditor`, pinned by view/prompt-editor.json). Send now sends for
     /// real, as a press would, so it needs a prompt and somewhere for input
     /// to go.
-    static func promptEditor(text: String, canAcceptInput: Bool) -> (warning: String?, canTry: Bool, tryHelp: String) {
+    static func promptEditor(text: String, canAcceptInput: Bool) -> (warning: String?, canSend: Bool, sendHelp: String) {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let help: String
         if empty {
-            help = "Write a prompt to try it."
+            help = "Write a prompt to send it."
         } else if !canAcceptInput {
-            help = "Choose a project folder to try it."
+            help = "Choose a project folder to send it."
         } else {
             help = "Sends this prompt now, as pressing the button would."
         }
@@ -417,8 +417,8 @@ enum ViewLogic {
     /// The banner over the editor while test mode is on.
     static let testModeBanner = "Test mode — presses show here and nothing is sent."
 
-    /// Try it's help while test mode is on (it is off then: it would send).
-    static let testModeTryHelp = "Turn off Test buttons to try it: test mode sends nothing."
+    /// Send now's help while test mode is on (it is off then: it would send).
+    static let testModeSendHelp = "Turn off Test buttons to send it: test mode sends nothing."
 
     /// What one reported press would have done, in one line (Tauri:
     /// `testPressLine`, pinned by view/test-press.json). `actionName` is the
