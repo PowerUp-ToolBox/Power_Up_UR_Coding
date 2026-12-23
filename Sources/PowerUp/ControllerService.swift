@@ -252,11 +252,8 @@ final class ControllerService: ObservableObject {
     /// pads are told apart only by connection order.
     nonisolated static func connectionIdentity(kind: String, name: String,
                                                taken: Set<String>) -> (id: String, displayName: String) {
-        let base = "\(kind)/\(name)"
-        guard taken.contains(base) else { return (base, name) }
-        var ordinal = 2
-        while taken.contains("\(base)#\(ordinal)") { ordinal += 1 }
-        return ("\(base)#\(ordinal)", "\(name) \(ordinal)")
+        // The core's rule, which the Windows and Linux apps share (DESIGN v2.31).
+        CoreBridge.connectionIdentity(kind: kind, name: name, taken: taken)
     }
 
     /// The picker name `connectionIdentity` gave an id, recovered from the id

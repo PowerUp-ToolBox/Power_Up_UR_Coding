@@ -228,6 +228,34 @@ fn slot_selection_cases() {
     }
 }
 
+#[test]
+fn connection_identity_cases() {
+    let file = "connection-identity.json";
+    for case in case_table("device", file).cases {
+        let text = |key: &str| {
+            case.input[key]
+                .as_str()
+                .unwrap_or_else(|| panic!("{file} case {:?}: {key}", case.name))
+                .to_owned()
+        };
+        let taken: BTreeSet<String> = case.input["taken"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file} case {:?}: taken", case.name))
+            .iter()
+            .map(|id| id.as_str().unwrap_or_default().to_owned())
+            .collect();
+        let (id, display_name) =
+            powerup_core::slots::connection_identity(&text("kind"), &text("name"), &taken);
+        let actual = serde_json::json!({ "id": id, "displayName": display_name });
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
+    }
+}
+
 /// One state per case, starting idle and passed from step to step, as the
 /// Swift adapter keeps it between presses.
 #[test]

@@ -4,30 +4,14 @@
 use std::path::PathBuf;
 
 use powerup_core::platform::{
-    AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, HookInstallerHost,
-    InjectionTarget, Injector, KeyStep, ModelInfo, ModelStore, PlatformError, PlatformResult,
-    ProcessEvent, ProcessHost, ProcessId, ProcessSpec, SocketEvent, SocketHost, SpeechRecognizer,
-    SpeechSynthesizer, Voice,
+    AudioDevice, AudioInput, HookInstallerHost, InjectionTarget, Injector, KeyStep, ModelInfo,
+    ModelStore, PlatformError, PlatformResult, ProcessEvent, ProcessHost, ProcessId, ProcessSpec,
+    SocketEvent, SocketHost, SpeechRecognizer, SpeechSynthesizer, Voice,
 };
 use powerup_core::protocol::listener::ConnectionId;
 
 fn unsupported<T>(what: &str) -> PlatformResult<T> {
     Err(PlatformError::Unsupported(what.to_owned()))
-}
-
-/// The controller stack spike S4 picks (SDL3, or gilrs with raw HID).
-#[derive(Debug, Default)]
-pub struct WindowsControllers;
-
-impl ControllerHost for WindowsControllers {
-    fn connected(&self) -> Vec<ConnectedDevice> {
-        Vec::new()
-    }
-    fn poll(&mut self) -> Vec<ControllerEvent> {
-        Vec::new()
-    }
-    fn set_light(&mut self, _device: &str, _rgb: [f64; 3]) {}
-    fn rumble(&mut self, _device: &str, _intensity: f64, _seconds: f64) {}
 }
 
 /// Capture at 16 kHz mono from the Input slot's device.

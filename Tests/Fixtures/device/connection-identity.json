@@ -1,0 +1,99 @@
+{
+  "description": "The id and picker name of a controller that just connected (HK-015, DESIGN v2.31): <kind>/<name>, or <kind>/<name>#N named \"<name> N\" with the lowest free ordinal from 2 when an identical controller already holds the id.",
+  "function": "slots::connection_identity(kind, name, taken) (Swift: ControllerService.connectionIdentity, which calls the core) — input {kind, name, taken}, expected {id, displayName}",
+  "verifiedBy": "rust/powerup-core/tests/device.rs connection_identity_cases and Tests/PowerUpTests/DeviceFixtureTests.swift testConnectionIdentityTable; the rule is ControllerService.connectionIdentity's before the move.",
+  "capturedAgainst": "PowerUp macOS app at the v2.30 stack, 2026-12-22",
+  "cases": [
+    {
+      "name": "the first of a kind takes the plain id",
+      "input": {
+        "kind": "DualSense",
+        "name": "DualSense Wireless Controller",
+        "taken": []
+      },
+      "expected": {
+        "id": "DualSense/DualSense Wireless Controller",
+        "displayName": "DualSense Wireless Controller"
+      },
+      "reason": "One pad: its id is its kind and name, so a pin finds it after a reconnect (HK-015)."
+    },
+    {
+      "name": "a second identical pad gets ordinal 2",
+      "input": {
+        "kind": "DualSense",
+        "name": "DualSense Wireless Controller",
+        "taken": [
+          "DualSense/DualSense Wireless Controller"
+        ]
+      },
+      "expected": {
+        "id": "DualSense/DualSense Wireless Controller#2",
+        "displayName": "DualSense Wireless Controller 2"
+      },
+      "reason": "The system gives no serial number: identical pads are told apart by the order they connected in, and the picker says \"2\"."
+    },
+    {
+      "name": "a free ordinal is reused",
+      "input": {
+        "kind": "DualSense",
+        "name": "Pad",
+        "taken": [
+          "DualSense/Pad",
+          "DualSense/Pad#3"
+        ]
+      },
+      "expected": {
+        "id": "DualSense/Pad#2",
+        "displayName": "Pad 2"
+      },
+      "reason": "After pad 2 left, the next identical pad takes 2 again: the lowest free ordinal."
+    },
+    {
+      "name": "ordinals count up past taken ones",
+      "input": {
+        "kind": "Gamepad",
+        "name": "Pad",
+        "taken": [
+          "Gamepad/Pad",
+          "Gamepad/Pad#2",
+          "Gamepad/Pad#3"
+        ]
+      },
+      "expected": {
+        "id": "Gamepad/Pad#4",
+        "displayName": "Pad 4"
+      },
+      "reason": "Every taken ordinal is skipped."
+    },
+    {
+      "name": "another kind with the same name is not identical",
+      "input": {
+        "kind": "Xbox",
+        "name": "Pad",
+        "taken": [
+          "DualSense/Pad"
+        ]
+      },
+      "expected": {
+        "id": "Xbox/Pad",
+        "displayName": "Pad"
+      },
+      "reason": "The kind is part of the id, so an Xbox pad and a DualSense with one name never collide."
+    },
+    {
+      "name": "a registered device uses the same rule",
+      "input": {
+        "kind": "Registered",
+        "name": "fake-pedal",
+        "taken": [
+          "Registered/fake-pedal"
+        ]
+      },
+      "expected": {
+        "id": "Registered/fake-pedal#2",
+        "displayName": "fake-pedal 2"
+      },
+      "reason": "A second script registering the same profile is a second instance (DESIGN v2.26)."
+    }
+  ]
+}

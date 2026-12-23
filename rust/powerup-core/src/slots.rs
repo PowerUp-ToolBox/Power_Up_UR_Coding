@@ -43,6 +43,28 @@ pub fn select_active_controller<'a>(
     }
 }
 
+/// The id and picker name of a controller that just connected
+/// (HK-015; macOS: `ControllerService.connectionIdentity`): `<kind>/<name>`,
+/// or with an ordinal, `<kind>/<name>#2` named "<name> 2", when an identical
+/// controller already holds the id. The system gives no serial number, so
+/// identical controllers are told apart by the order they connected in,
+/// and a pin finds the same controller again after a reconnect.
+pub fn connection_identity(
+    kind: &str,
+    name: &str,
+    taken: &std::collections::BTreeSet<String>,
+) -> (String, String) {
+    let base = format!("{kind}/{name}");
+    if !taken.contains(&base) {
+        return (base, name.to_owned());
+    }
+    let mut ordinal = 2u32;
+    while taken.contains(&format!("{base}#{ordinal}")) {
+        ordinal += 1;
+    }
+    (format!("{base}#{ordinal}"), format!("{name} {ordinal}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

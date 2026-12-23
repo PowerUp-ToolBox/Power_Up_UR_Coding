@@ -131,6 +131,27 @@ pub fn select_active_controller(
     })
 }
 
+/// The id and picker name of a controller that just connected
+/// (`slots::connection_identity`, HK-015).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CoreConnectionIdentity {
+    pub id: String,
+    pub display_name: String,
+}
+
+#[uniffi::export]
+pub fn connection_identity(
+    kind: String,
+    name: String,
+    taken: Vec<String>,
+) -> Result<CoreConnectionIdentity, CoreBridgeError> {
+    contain(|| {
+        let taken: std::collections::BTreeSet<String> = taken.into_iter().collect();
+        let (id, display_name) = slots::connection_identity(&kind, &name, &taken);
+        Ok(CoreConnectionIdentity { id, display_name })
+    })
+}
+
 /// The effect of one input from the active controller, and the state to keep
 /// (`hold::HoldState::step`).
 #[uniffi::export]
