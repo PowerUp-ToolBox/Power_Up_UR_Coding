@@ -25,6 +25,15 @@ Here is exactly where your data goes:
   `~/Library/Application Support/PowerUp/`) so a resumed session shows its
   history. Delete that folder at any time to erase it.
 
+## Pedal and macro keys
+
+- With **Pedals and Macro Keys** turned on, PowerUp listens for key presses
+  while other apps are in front, which is why macOS asks for Input
+  Monitoring. It reacts only to F13–F20. Every other key is ignored as soon
+  as it arrives, nothing you type is recorded or stored, and every key still
+  reaches the app you are typing in. With the switch off, PowerUp doesn't
+  listen at all.
+
 ## The local listener
 
 - Remote Control read-back runs a small HTTP listener bound to

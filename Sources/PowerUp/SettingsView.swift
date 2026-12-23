@@ -432,10 +432,62 @@ private struct DevicesSettingsTab: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+
+                SettingsSection(title: "Pedals and Macro Keys") {
+                    KeyboardKeysSection()
+                }
             }
             .padding(20)
         }
         .background(SettingsPalette.background)
+    }
+}
+
+/// The keyboard profile's switch (DESIGN v2.22): F13–F24 from a pedal or
+/// macropad, working beside the controller whatever app is in front. Off by
+/// default; Input Monitoring is explained here before macOS asks.
+private struct KeyboardKeysSection: View {
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var keySource: KeySourceService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Use F13–F20 keys (pedals and macro pads)", isOn: $configStore.config.keyboardKeysEnabled)
+
+            Text("Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them in Settings → Buttons → Keys. They work alongside the controller.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            switch keySource.status {
+            case .off:
+                EmptyView()
+            case .listening:
+                Label("Listening for F13–F20", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            case .needsPermission:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("To see these keys while another app is in front, macOS needs to allow PowerUp under Input Monitoring. PowerUp only reacts to F13–F20; it does not record or store anything you type.")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Allow Input Monitoring…") { keySource.requestPermission() }
+                        Button("Check Again") { keySource.refreshPermission() }
+                    }
+                    Text("macOS may ask you to quit and reopen PowerUp after you allow it. The permission sticks across rebuilds only when the app is stably signed — run scripts/setup-signing.sh once (details in the README).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .unavailable:
+                Text("macOS would not let PowerUp listen for these keys. Turn the switch off and on again, or check System Settings → Privacy & Security → Input Monitoring.")
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { keySource.refreshPermission() }
     }
 }
 

@@ -22,12 +22,17 @@ struct MappingView: View {
                     Text("DualSense").tag(DeviceProfile.dualSenseID)
                     Text("Xbox").tag(DeviceProfile.xboxID)
                     Text("Other gamepad").tag(DeviceProfile.genericGamepadID)
+                    Text("Keys").tag(DeviceProfile.keyboardID)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 360)
+                .frame(maxWidth: 420)
                 Spacer()
                 if controller.active?.profileID == profile.id {
                     Text("In use")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if profile.id == DeviceProfile.keyboardID, !configStore.config.keyboardKeysEnabled {
+                    Text("Off — turn on in Settings → Devices")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -36,7 +41,8 @@ struct MappingView: View {
             .background(SettingsPalette.background)
 
             List {
-                ForEach(profile.controls) { control in
+                ForEach(profile.id == DeviceProfile.keyboardID
+                        ? profile.controls.filter(\.isReachableOnMac) : profile.controls) { control in
                     MappingRow(control: control, profileID: profile.id, configStore: configStore)
                         .listRowBackground(SettingsPalette.card)
                         .listRowSeparatorTint(SettingsPalette.border)

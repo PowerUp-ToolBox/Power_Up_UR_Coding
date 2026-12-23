@@ -52,6 +52,12 @@ pub struct AppConfig {
     pub controller_device_id: Option<String>,
     pub haptics_enabled: bool,
     pub light_enabled: bool,
+    /// The keyboard profile (F13–F24) as an input source beside the slot;
+    /// off by default (DESIGN v2.22).
+    pub keyboard_keys_enabled: bool,
+    /// The media-keys profile, which takes those keys from other apps; off
+    /// by default (DESIGN v2.22).
+    pub media_keys_enabled: bool,
     pub effort: String,
     pub model_cycle: Vec<String>,
     pub harness_kind: String,
@@ -116,6 +122,8 @@ impl Default for AppConfig {
             controller_device_id: None,
             haptics_enabled: true,
             light_enabled: true,
+            keyboard_keys_enabled: false,
+            media_keys_enabled: false,
             effort: "default".to_owned(),
             model_cycle: DEFAULT_MODEL_CYCLE.iter().map(|&m| m.to_owned()).collect(),
             harness_kind: HARNESS_KINDS[0].to_owned(),
@@ -245,6 +253,8 @@ pub fn load_config(bytes: &[u8]) -> ConfigLoad {
         controller_device_id: optional("controllerDeviceID"),
         haptics_enabled: flag("hapticsEnabled", defaults.haptics_enabled),
         light_enabled: flag("lightEnabled", defaults.light_enabled),
+        keyboard_keys_enabled: flag("keyboardKeysEnabled", defaults.keyboard_keys_enabled),
+        media_keys_enabled: flag("mediaKeysEnabled", defaults.media_keys_enabled),
         effort: string("effort", &defaults.effort),
         model_cycle: get("modelCycle")
             .and_then(Decoded::as_string_array)
@@ -307,6 +317,10 @@ struct ConfigFile<'a> {
     haptics_enabled: bool,
     #[serde(rename = "harnessKind")]
     harness_kind: &'a str,
+    /// Written only when on, so a config that never turned it on saves
+    /// exactly as before (DESIGN v2.22).
+    #[serde(rename = "keyboardKeysEnabled", skip_serializing_if = "is_false")]
+    keyboard_keys_enabled: bool,
     #[serde(rename = "lastSessionID", skip_serializing_if = "Option::is_none")]
     last_session_id: Option<&'a str>,
     #[serde(rename = "lightEnabled")]
@@ -319,6 +333,8 @@ struct ConfigFile<'a> {
     locale_id: &'a str,
     #[serde(rename = "maxSpokenChars")]
     max_spoken_chars: i64,
+    #[serde(rename = "mediaKeysEnabled", skip_serializing_if = "is_false")]
+    media_keys_enabled: bool,
     model: &'a str,
     #[serde(rename = "modelCycle")]
     model_cycle: &'a [String],
@@ -381,12 +397,14 @@ pub fn encode_config(config: &AppConfig) -> Result<String, CoreError> {
         effort: &config.effort,
         haptics_enabled: config.haptics_enabled,
         harness_kind: &config.harness_kind,
+        keyboard_keys_enabled: config.keyboard_keys_enabled,
         last_session_id: config.last_session_id.as_deref(),
         light_enabled: config.light_enabled,
         listener_port: config.listener_port,
         listener_token: &config.listener_token,
         locale_id: &config.locale_id,
         max_spoken_chars: config.max_spoken_chars,
+        media_keys_enabled: config.media_keys_enabled,
         model: &config.model,
         model_cycle: &config.model_cycle,
         on_device_recognition: config.on_device_recognition,
@@ -431,6 +449,10 @@ pub fn seed_project_bookkeeping(config: &AppConfig) -> AppConfig {
             .or_insert_with(|| last.clone());
     }
     seeded
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[cfg(test)]

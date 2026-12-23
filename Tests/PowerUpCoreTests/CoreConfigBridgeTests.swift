@@ -38,6 +38,7 @@ final class CoreConfigBridgeTests: XCTestCase {
             localeId: fresh.localeId, onDeviceRecognition: fresh.onDeviceRecognition,
             audioInputUid: nil, audioOutputUid: nil, controllerDeviceId: nil,
             hapticsEnabled: fresh.hapticsEnabled, lightEnabled: fresh.lightEnabled,
+            keyboardKeysEnabled: fresh.keyboardKeysEnabled, mediaKeysEnabled: fresh.mediaKeysEnabled,
             effort: fresh.effort, modelCycle: fresh.modelCycle, harnessKind: fresh.harnessKind,
             acpAgent: fresh.acpAgent, acpCustomCommand: fresh.acpCustomCommand,
             controlMode: fresh.controlMode, remoteTargetKind: fresh.remoteTargetKind,

@@ -4297,3 +4297,60 @@ repeat and modifier rules, release-all); the keyboard and media-keys cases
 in `device/built-in-profiles.json` and `mapping/built-in-default-mapping.json`.
 No source delivers keys yet: macOS taps are #189 and #190, Windows and Linux
 #191.
+
+# v2.22 addendum — the macOS F13–F20 key source (#189)
+
+Spec #107 step 4.2.2, building on v2.21.
+
+**A. Config.** Two flags, both `false` by default and **written only when
+`true`**, so a config that never turned them on saves byte for byte as
+before:
+
+- `keyboardKeysEnabled`: the keyboard profile as a source.
+- `mediaKeysEnabled`: reserved for #190; nothing reads it yet.
+
+A wrong type reads as `false`. `config/round-trip.json` pins all three.
+
+**B. `KeySourceService` (macOS, `@MainActor`).**
+
+- **The tap.** A `CGEvent` session tap with `.listenOnly`, for key down and
+  key up, on the main run loop. It never consumes an event.
+- **Installing and removing.** The tap is installed only while the profile is
+  on and Input Monitoring (`CGPreflightListenEventAccess`) is granted, and
+  removed when the profile turns off.
+- **Status.** `off`, `needsPermission`, `listening` or `unavailable`:
+  - `unavailable` means the tap could not be created.
+  - Turning the profile on never prompts. The person sees Settings'
+    explanation first and then clicks "Allow Input Monitoring…", which calls
+    `CGRequestListenEventAccess`.
+- **Re-enabling.** When macOS disables the tap (`tapDisabledByTimeout` or
+  `tapDisabledByUserInput`), the tap is re-enabled. Any key still held is
+  released first, because its release may have been missed.
+- **Key codes.** macOS has virtual key codes only for F13–F20
+  (`kVK_F13`…`kVK_F20`). F21–F24 stay in the profile for Windows and Linux,
+  and the Mac's Buttons tab hides them (`ControlDescriptor.isReachableOnMac`).
+- **Modifiers.** ⌘, ⌃ and ⌥ come from the event flags and feed v2.21 C's
+  modifier rule.
+- **Seams.** `KeyEventTapping` and `InputMonitoringAccess`. A test never
+  installs a system tap.
+
+**C. AppState.**
+
+- **Holds.** Phases go through `config.action(onProfile:control:)` and the
+  same `HoldTracker`. The control is passed as `keyboard/<id>`.
+- **Pad disconnects.** A pad's `onDisconnect` no longer releases a hold that a
+  key source owns.
+- **Following the flag.** `syncKeySources()` follows `keyboardKeysEnabled` on
+  each config change, behind the new `SideEffects.keySources`. It is not in a
+  test's `[]`, so a test drives an injected `KeySourceService` with a fake
+  tap. `AppStateTestEnvironment.makeAppState` gives every test a fake-tapped
+  source by default.
+
+**D. UI.**
+
+- **Devices.** Settings → Devices has a "Pedals and Macro Keys" section with
+  the toggle, the per-state copy, the Input Monitoring explanation shown
+  before the prompt, and the stable-signing note.
+- **Buttons.** Settings → Buttons has a "Keys" profile tab.
+
+⌘ shortcuts are untouched: they stay window-local in AppState's own monitor.

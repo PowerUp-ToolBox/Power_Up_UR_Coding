@@ -214,8 +214,20 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
         switch profileID {
         case xboxID: return xbox
         case genericGamepadID: return genericGamepad
+        case keyboardID: return keyboard
         default: return dualSense
         }
+    }
+
+    static let keyboard = builtIn(id: keyboardID)
+        ?? DeviceProfile(id: keyboardID, displayName: "Keyboard (F13–F24)", controls: [])
+}
+
+extension ControlDescriptor {
+    /// False for F21–F24, which macOS has no key codes for: a keyboard that
+    /// sends them reaches PowerUp only on Windows and Linux (DESIGN v2.22).
+    var isReachableOnMac: Bool {
+        !["f21", "f22", "f23", "f24"].contains(id)
     }
 }
 
@@ -243,6 +255,11 @@ struct AppConfig: Equatable {
     var controllerDeviceID: String?       // Controller slot pin; nil = Automatic (DESIGN v2.7 B)
     var hapticsEnabled: Bool              // default true
     var lightEnabled: Bool                // default true
+    /// F13–F24 from any keyboard, pedal or macropad, beside the Controller
+    /// slot (DESIGN v2.21/v2.22); off by default, written only when on.
+    var keyboardKeysEnabled: Bool = false
+    /// The media keys, taken from other apps while on; off by default.
+    var mediaKeysEnabled: Bool = false
     var effort: String                    // "default" (omit the flag) | "low" | "medium" | "high" | "xhigh"
     var modelCycle: [String]              // aliases the Cycle Model button steps through
 
