@@ -9,7 +9,7 @@
 //! an intent the same way. Events mirror what the session's effects change
 //! on screen.
 
-use powerup_core::intent::Intent;
+use powerup_core::intent::{Intent, VoiceCaptureMode};
 use powerup_core::session::PendingPermission;
 use powerup_core::transcript::TranscriptKind;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,37 @@ pub enum UiCommand {
     AnswerPermission { allow: bool },
     /// Run in this project folder.
     AdoptProject { path: String },
+    /// The mic button and Ctrl+D (`draft`: into the prompt box) or
+    /// Ctrl+Shift+D (`send`: sent when it stops): start a capture, or stop
+    /// the one running whatever its mode (macOS `toggleVoiceCapture`).
+    ToggleVoice { mode: VoiceMode },
+}
+
+/// Where a capture's words go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VoiceMode {
+    Draft,
+    Send,
+}
+
+impl VoiceMode {
+    pub fn core(self) -> VoiceCaptureMode {
+        match self {
+            VoiceMode::Draft => VoiceCaptureMode::Draft,
+            VoiceMode::Send => VoiceCaptureMode::Send,
+        }
+    }
+}
+
+/// The microphone's state, for the mic button and the push-to-talk banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UiVoice {
+    /// The capture running now, if any.
+    pub mode: Option<VoiceMode>,
+    /// A finished capture is being turned into text.
+    pub transcribing: bool,
 }
 
 /// The intents a command may name: the ones the session runs, by their
@@ -133,6 +164,14 @@ pub enum UiEvent {
     Permission {
         pending: Option<UiPermission>,
     },
+    Voice {
+        voice: UiVoice,
+    },
+    /// A draft capture's words, for the prompt box (the web view merges
+    /// them after what is already typed).
+    Dictated {
+        text: String,
+    },
 }
 
 /// Everything the window shows, for its first render.
@@ -142,6 +181,7 @@ pub struct Snapshot {
     pub live: String,
     pub status: UiStatus,
     pub permission: Option<UiPermission>,
+    pub voice: UiVoice,
 }
 
 #[cfg(test)]

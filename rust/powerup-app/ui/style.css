@@ -46,6 +46,7 @@ button {
 }
 button:hover { background: var(--accent-bright); }
 button:disabled { opacity: 0.4; cursor: default; background: var(--accent); }
+button.secondary:disabled, .mic:disabled { background: var(--card-raised); }
 button.secondary { background: var(--card-raised); border: 1px solid var(--stroke); color: var(--text); }
 button.secondary:hover { background: rgba(255, 255, 255, 0.12); }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 1px; }
@@ -155,5 +156,33 @@ input, textarea {
 .bubble.error::before { content: "⚠ "; }
 
 .composer { padding: 12px 16px 14px; border-top: 1px solid var(--stroke); display: flex; flex-direction: column; gap: 8px; }
-.composer textarea { width: 100%; resize: vertical; min-height: 52px; max-height: 40vh; }
+.composer-row { display: flex; gap: 10px; align-items: flex-start; }
+.composer textarea { flex: 1; width: 100%; resize: vertical; min-height: 52px; max-height: 40vh; }
+
+.mic {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 20px;
+  padding: 0;
+  background: var(--card-raised);
+  border: 1px solid var(--stroke);
+}
+.mic:hover { background: rgba(255, 255, 255, 0.12); }
+.mic.active { background: var(--danger); border-color: transparent; box-shadow: 0 0 16px rgba(255, 74, 82, 0.75); }
+.mic.busy { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.5; } }
+
+.voice-banner {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 74, 82, 0.12);
+  border: 1px solid rgba(255, 74, 82, 0.35);
+  color: var(--text);
+}
+.voice-banner .wave { color: var(--danger); }
 .composer-actions { display: flex; justify-content: flex-end; gap: 8px; }

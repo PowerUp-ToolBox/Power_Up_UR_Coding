@@ -71,3 +71,46 @@ test('Enter sends, but never while an input method composes', () => {
   assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false, 'IME candidate confirm');
   assert.equal(isSendKey({ key: 'Enter', keyCode: 229 }), false, 'IME on older web views');
 });
+
+test('the mic stops any capture, and starts one only where input can go', async () => {
+  const { micEnabled, micHelp, voiceBanner, canAcceptInput } = await import('../ui/view.js');
+  const project = { projectDir: '/work', controlMode: 'builtin' };
+  const idle = { mode: null, transcribing: false };
+  assert.equal(micEnabled(project, idle), true);
+  assert.equal(micEnabled({ projectDir: null, controlMode: 'builtin' }, idle), false, 'no folder');
+  assert.equal(canAcceptInput({ projectDir: null, controlMode: 'remote' }), true, 'remote mode needs no folder');
+  assert.equal(micEnabled(project, { mode: null, transcribing: true }), false, 'still transcribing');
+  assert.equal(micEnabled({ projectDir: null }, { mode: 'draft', transcribing: false }), true, 'stop always works');
+  assert.match(micHelp(idle, project), /Ctrl\+D/);
+  assert.equal(micHelp({ mode: 'draft' }, project), 'Listening… your words go to the prompt box. Click again to stop.');
+  assert.equal(voiceBanner(idle, project), null, 'hidden when idle');
+  assert.equal(voiceBanner({ mode: 'send' }, project), 'Listening… speak now, stop to send.');
+  assert.match(voiceBanner({ mode: 'draft' }, { controlMode: 'remote' }), /nothing is sent/);
+  assert.match(voiceBanner({ mode: null, transcribing: true }, project), /into text/);
+});
+
+test('dictation goes after what is typed, one space between', async () => {
+  const { mergeDictation, reduce, emptyState } = await import('../ui/view.js');
+  assert.equal(mergeDictation('', 'hello'), 'hello');
+  assert.equal(mergeDictation('fix', ' the bug '), 'fix the bug');
+  assert.equal(mergeDictation('line one\n', '第二行'), 'line one\n第二行');
+  assert.equal(mergeDictation('kept', '   '), 'kept', 'nothing heard leaves the box alone');
+  const state = reduce(emptyState(), { type: 'dictated', text: 'words' });
+  assert.equal(state.dictated, 'words');
+  assert.deepEqual(reduce(state, { type: 'voice', voice: { mode: 'send', transcribing: false } }).voice.mode, 'send');
+});
+
+test('shortcuts are the macOS chords with Ctrl', async () => {
+  const { shortcutFor, isSendKey } = await import('../ui/view.js');
+  const ctrl = (key, extra = {}) => ({ key, ctrlKey: true, ...extra });
+  assert.equal(shortcutFor(ctrl('d')), 'dictateToggle');
+  assert.equal(shortcutFor(ctrl('D', { shiftKey: true })), 'talkToggle');
+  assert.equal(shortcutFor(ctrl('n')), 'newSession');
+  assert.equal(shortcutFor(ctrl('Enter')), 'sendDraft');
+  assert.equal(shortcutFor(ctrl(',')), 'openSettings');
+  assert.equal(shortcutFor(ctrl('d', { altKey: true })), null, 'Alt makes it not ours');
+  assert.equal(shortcutFor(ctrl('n', { shiftKey: true })), null);
+  assert.equal(shortcutFor({ key: 'd' }), null, 'plain typing');
+  assert.equal(shortcutFor(ctrl('c')), null, 'copy passes through');
+  assert.equal(isSendKey(ctrl('Enter')), false, 'Ctrl+Enter is the shortcut, not a second send');
+});

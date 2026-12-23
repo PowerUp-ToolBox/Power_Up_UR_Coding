@@ -16,8 +16,10 @@ export const STATUS_LABELS = {
 /** The bubbles the window keeps (the macOS app's limit). */
 export const MAX_ENTRIES = 800;
 
+export const IDLE_VOICE = { mode: null, transcribing: false };
+
 export function emptyState() {
-  return { entries: [], live: '', status: null, permission: null };
+  return { entries: [], live: '', status: null, permission: null, voice: IDLE_VOICE, dictated: null };
 }
 
 export function fromSnapshot(snapshot) {
@@ -26,6 +28,8 @@ export function fromSnapshot(snapshot) {
     live: typeof snapshot?.live === 'string' ? snapshot.live : '',
     status: snapshot?.status ?? null,
     permission: snapshot?.permission ?? null,
+    voice: snapshot?.voice ?? IDLE_VOICE,
+    dictated: null,
   };
 }
 
@@ -42,6 +46,11 @@ export function reduce(state, event) {
       return { ...state, status: event.status };
     case 'permission':
       return { ...state, permission: event.pending ?? null };
+    case 'voice':
+      return { ...state, voice: event.voice ?? IDLE_VOICE };
+    case 'dictated':
+      // The words wait here until the window merges them into the prompt box.
+      return { ...state, dictated: event.text ?? '' };
     default:
       return state;
   }
@@ -82,6 +91,73 @@ export function headerChips(status) {
   return chips;
 }
 
+/** Somewhere for input to go: a project folder, or remote mode (macOS `canAcceptInput`). */
+export function canAcceptInput(status) {
+  return Boolean(status?.projectDir) || status?.controlMode === 'remote';
+}
+
+/** The mic button: it always stops a running capture; it starts one only
+ * when input has somewhere to go and the last one is no longer being
+ * transcribed. */
+export function micEnabled(status, voice) {
+  if (voice?.mode) return true;
+  return canAcceptInput(status) && !voice?.transcribing;
+}
+
+/** The mic button's tooltip (macOS `MicButton.helpText`, with Ctrl for ⌘). */
+export function micHelp(voice, status) {
+  const remote = status?.controlMode === 'remote';
+  if (voice?.mode === 'draft') {
+    return remote
+      ? 'Listening… your words will be typed into the remote session. Click again to stop.'
+      : 'Listening… your words go to the prompt box. Click again to stop.';
+  }
+  if (voice?.mode === 'send') return 'Listening… click again to stop.';
+  if (voice?.transcribing) return 'Turning what you said into text…';
+  const target = remote ? 'the remote session' : 'the prompt box';
+  return `Click to dictate into ${target} (Ctrl+D) — no controller needed`;
+}
+
+/** The push-to-talk banner above the prompt box, or null when hidden. */
+export function voiceBanner(voice, status) {
+  if (voice?.mode === 'draft') {
+    return status?.controlMode === 'remote'
+      ? 'Listening… stop to type the text into the remote session (nothing is sent).'
+      : 'Listening… stop to drop the text in the prompt box.';
+  }
+  if (voice?.mode === 'send') return 'Listening… speak now, stop to send.';
+  if (voice?.transcribing) return 'Turning what you said into text…';
+  return null;
+}
+
+/** The prompt box after dictation: the words go after what is already
+ * typed, with one space between (macOS `beginDraftCapture`). */
+export function mergeDictation(draft, heard) {
+  const words = (heard ?? '').trim();
+  if (!words) return draft ?? '';
+  if (!draft) return words;
+  return /[ \n]$/.test(draft) ? draft + words : `${draft} ${words}`;
+}
+
+/** The empty transcript's hint (macOS `emptyTranscriptPrompt`, no pad mapped). */
+export function emptyTranscriptPrompt() {
+  return 'Click the mic (or press Ctrl+D) to dictate, or type a message below — no controller needed.';
+}
+
+/** The in-window shortcuts: macOS's chords with Ctrl for ⌘ (AppState
+ * `keyboardCommand`). Alt or the Windows/Super key make a chord not ours,
+ * so text-editing combinations pass through. */
+export function shortcutFor(event) {
+  if (!event?.ctrlKey || event.altKey || event.metaKey) return null;
+  const key = (event.key ?? '').toLowerCase();
+  if (key === 'd') return event.shiftKey ? 'talkToggle' : 'dictateToggle';
+  if (event.shiftKey) return null;
+  if (key === 'n') return 'newSession';
+  if (key === ',') return 'openSettings';
+  if (key === 'enter') return 'sendDraft';
+  return null;
+}
+
 /** Whether the prompt can be sent: something to send, and a folder to work in. */
 export function canSend(text, status) {
   return typeof text === 'string' && text.trim() !== '' && Boolean(status?.projectDir);
@@ -94,5 +170,5 @@ export function permissionAllowLabel(permission) {
 
 /** Enter sends unless Shift is held or an input method is composing. */
 export function isSendKey(event) {
-  return event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
+  return event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.isComposing && event.keyCode !== 229;
 }

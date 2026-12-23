@@ -13,6 +13,9 @@ to the prompt box (or press **⌘D**) to start and stop dictation, and **⇧⌘D
 to talk straight to Claude. Details in
 [Buttons & controls](controls.md#no-controller-keyboard-and-mouse-cover-everything).
 
+On Windows and Linux, the preview app dictates with whisper.cpp on your own
+machine. Setup and shortcuts are in [windows-linux.md](windows-linux.md).
+
 ## The language you speak (speech recognition)
 
 Push-to-talk transcribes what you say **in the language selected under

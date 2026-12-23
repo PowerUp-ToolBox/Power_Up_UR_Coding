@@ -5414,3 +5414,71 @@ step, no npm dependencies.
 The reply should stream into the window (spec acceptance "streamed replies
 from a real session on Windows").
 
+# v2.38 addendum — the Tauri app: prompt box, mic, push-to-talk banner, shortcuts (#172)
+
+Spec #103 step 3.2.2.
+
+**A. The IPC** gains:
+
+- the command `toggleVoice{mode: draft|send}`
+- the events `voice{voice: {mode?, transcribing}}` and `dictated{text}`
+- `voice` in the snapshot
+
+**B. The runtime** (`Runtime<P, A: AudioInput = NoAudio>`) follows
+macOS `toggleVoiceCapture`:
+
+- **A press while a capture runs stops it, whatever its mode.** The
+  session sees `EndVoiceCapture`, the samples become a `TranscribeJob`,
+  and the state turns to "transcribing".
+- **Otherwise a press starts a capture**, but only when input can go
+  somewhere (`can_accept_input`: a project folder, or remote mode) and
+  nothing is still being transcribed. The session sees
+  `BeginVoiceCapture` (which disarms a pending Confirm). The microphone
+  is the Input slot's (`audioInputUid`) at 16 kHz. A failed start is an
+  error bubble.
+- **The pill reads Listening while a capture runs.**
+- **The recognizer runs off the runtime's lock** in its own thread, so
+  replies keep streaming. Its answer comes back through
+  `transcribed(mode, result)`:
+  - draft words become `dictated`
+  - send words are `SendPrompt`
+  - nothing heard is `ErrorHaptic` only (v2.35)
+  - an error is an error bubble
+- **`voice::find_engine`** looks for `whisper-cli` next to the app first,
+  then on PATH, and uses the `small` model, then `base`, from the curl
+  store. When one is missing it says which, plainly. Nothing is ever
+  downloaded on its own.
+
+**C. The front end** (`view.js`, `node --test`):
+
+- `canAcceptInput`
+- `micEnabled`: stop always works; start needs input to have somewhere
+  to go and no transcription running.
+- `micHelp` and `voiceBanner`: the macOS copy with Ctrl, plus a
+  "turning what you said into text" state. Whisper gives no partial
+  transcript, so the banner shows the listening hint, then that state.
+- `mergeDictation`: words go after the typed text, with one space unless
+  it ends in a space or newline (macOS `beginDraftCapture`).
+- `emptyTranscriptPrompt`
+- `shortcutFor`: macOS `keyboardCommand` with Ctrl for ⌘. Ctrl+D
+  dictates, Ctrl+Shift+D talks, Ctrl+N starts a new session, Ctrl+Enter
+  sends, and Ctrl+, is reserved for Settings. Alt or Super makes a chord
+  not ours, and shortcuts are ignored during IME composition.
+
+**D. Tests:**
+
+- `tests/voice.rs`, against `MockAudioInput`: both modes, the Input
+  slot's device and rate, the job taken once, draft words that send
+  nothing, a send capture that is sent, nothing heard doing nothing, no
+  start without a project or while transcribing, a microphone that won't
+  start, and a recognizer error.
+- `voice.rs` unit tests: the engine beside the app wins, `small` is
+  preferred, and missing pieces are named.
+
+**E. Docs:** `docs/windows-linux.md` covers the preview app's build,
+shortcuts and dictation setup; `docs/voice.md` points to it.
+
+**F. Left for the maintainer:** on Windows, with `whisper-cli.exe` beside
+`powerup.exe` and the `small` model downloaded, press Ctrl+D, speak, press
+Ctrl+D, check the words, then send. Then do the same with Ctrl+Shift+D.
+
