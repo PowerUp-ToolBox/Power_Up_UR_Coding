@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, formatCost,
-  headerChips, canSend, permissionAllowLabel, isSendKey, MAX_ENTRIES, BUBBLE_KINDS,
+  emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
+  headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString, MAX_ENTRIES, BUBBLE_KINDS,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -43,14 +43,29 @@ test('labels are the macOS app\'s', () => {
   assert.equal(bubbleKind('fromTheFuture'), 'system');
 });
 
-test('the cost chip shows only when the harness reported a cost', () => {
-  const base = { projectDir: 'C:\\code\\my-app', model: 'opus', costUsd: null };
-  assert.deepEqual(headerChips(base).map((c) => c.id), ['project', 'model']);
-  assert.equal(headerChips(base)[0].label, 'my-app');
-  assert.deepEqual(headerChips({ ...base, costUsd: 0.25 }).map((c) => c.label), ['my-app', 'opus', '$0.25']);
-  assert.equal(formatCost(0.001), '<$0.01');
+test('the header lays out its chips around the status pill', () => {
+  const status = {
+    projectDir: 'C:\\code\\my-app', model: 'opus', effort: 'max', permissionMode: 'default',
+    controlMode: 'builtin', harnessKind: 'claude', acpAgent: 'opencode', remoteTargetKind: 'cmux',
+    costUsd: 0.25, reportsCostUsd: true, totalTokens: 0, controller: { connected: false },
+  };
+  const { lead, trail } = headerChips(status);
+  assert.deepEqual(lead.map((c) => c.label), ['my-app', 'Built-in', 'No controller']);
+  assert.deepEqual(trail.map((c) => c.label), ['opus', 'ultra', 'default', '$0.2500']);
+  const opencode = headerChips({ ...status, reportsCostUsd: false, totalTokens: 0 });
+  assert.deepEqual(opencode.trail.map((c) => c.id), ['model', 'effort', 'permission'], 'no cost, no chip');
   assert.equal(folderName('/home/me/项目/'), '项目');
-  assert.deepEqual(headerChips(null), []);
+  assert.deepEqual(headerChips(null), { lead: [], trail: [] });
+});
+
+test('printfFixed rounds the exact value, a tie to even', () => {
+  assert.equal(printfFixed(0.03125, 4), '0.0312');
+  assert.equal(printfFixed(1.005, 2), '1.00', '1.005 is just below the tie in binary');
+  assert.equal(printfFixed(0.03135, 4), '0.0314', '0.03135 is just above it');
+  assert.equal(printfFixed(2.5, 0), '2');
+  assert.equal(printfFixed(3.5, 0), '4');
+  assert.equal(printfFixed(0.1, 2), '0.10');
+  assert.equal(printfFixed(0.99999, 4), '1.0000');
 });
 
 test('send needs text and a project folder', () => {
@@ -58,11 +73,6 @@ test('send needs text and a project folder', () => {
   assert.equal(canSend('  hi ', status), true);
   assert.equal(canSend('   ', status), false);
   assert.equal(canSend('hi', { projectDir: null }), false);
-});
-
-test('Allow becomes Confirm once armed', () => {
-  assert.equal(permissionAllowLabel({ armed: false }), 'Allow');
-  assert.equal(permissionAllowLabel({ armed: true }), 'Confirm');
 });
 
 test('Enter sends, but never while an input method composes', () => {
@@ -113,4 +123,30 @@ test('shortcuts are the macOS chords with Ctrl', async () => {
   assert.equal(shortcutFor({ key: 'd' }), null, 'plain typing');
   assert.equal(shortcutFor(ctrl('c')), null, 'copy passes through');
   assert.equal(isSendKey(ctrl('Enter')), false, 'Ctrl+Enter is the shortcut, not a second send');
+});
+
+test('inline Markdown becomes runs, never markup', () => {
+  assert.deepEqual(inlineMarkdown('Run **npm test** then `git push`.'), [
+    { type: 'text', text: 'Run ' }, { type: 'strong', text: 'npm test' },
+    { type: 'text', text: ' then ' }, { type: 'code', text: 'git push' }, { type: 'text', text: '.' },
+  ]);
+  assert.deepEqual(inlineMarkdown('<b>hi</b> & snake_case_name'), [{ type: 'text', text: '<b>hi</b> & snake_case_name' }]);
+  assert.deepEqual(inlineMarkdown('*a* _b_ ~~c~~'), [
+    { type: 'em', text: 'a' }, { type: 'text', text: ' ' }, { type: 'em', text: 'b' },
+    { type: 'text', text: ' ' }, { type: 'strike', text: 'c' },
+  ]);
+  assert.deepEqual(inlineMarkdown('see [the docs](https://example.com/x)'), [
+    { type: 'text', text: 'see ' }, { type: 'link', text: 'the docs', href: 'https://example.com/x' },
+  ]);
+  assert.deepEqual(inlineMarkdown('2 * 3 * 4 and \\*not em\\*'), [{ type: 'text', text: '2 * 3 * 4 and *not em*' }]);
+  assert.deepEqual(inlineMarkdown('line one\n\n  - kept'), [{ type: 'text', text: 'line one\n\n  - kept' }]);
+  assert.deepEqual(inlineMarkdown('``a ` b``'), [{ type: 'code', text: 'a ` b' }]);
+  assert.deepEqual(inlineMarkdown(''), []);
+});
+
+test('a tool line splits into its name and detail', () => {
+  assert.deepEqual(toolParts('Edit — src/main.py'), { name: 'Edit', detail: 'src/main.py' });
+  assert.deepEqual(toolParts('Bash: npm test'), { name: 'Bash', detail: 'npm test' });
+  assert.deepEqual(toolParts('TodoWrite'), { name: 'TodoWrite', detail: null });
+  assert.equal(timeString(0).length, 5);
 });

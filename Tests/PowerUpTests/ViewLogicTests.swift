@@ -7,8 +7,10 @@ import XCTest
 /// chip visibility rule. Each table row is input state in, string (or nil)
 /// out, with a reason that is printed when the row fails.
 ///
-/// These are plain XCTest on purpose (epic #94): every UI reimplements them,
-/// so there is no shared JSON fixture for the Rust core to replay.
+/// These are plain XCTest (epic #94): every UI reimplements them, so the
+/// Rust core replays none of them. The header chips and the permission
+/// banner are also in the shared `Tests/Fixtures/view/` tables, which the
+/// Tauri app plays too (ViewFixtureTests, DESIGN v2.39).
 final class ViewLogicTests: XCTestCase {
 
     // MARK: - Push-to-talk hint chooser

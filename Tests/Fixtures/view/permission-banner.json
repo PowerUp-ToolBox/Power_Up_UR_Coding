@@ -1,0 +1,83 @@
+{
+  "description": "The permission banner (DESIGN v2.6 C, HK-099): its main line, the approve button's title (Allow, Confirm once a destructive request is armed) and the controller legend.",
+  "function": "ViewLogic.permissionBannerText / permissionAllowButtonTitle(armed:) / permissionLegend(armed:) (Tauri: permissionBanner) — input {name, detail, isDestructive, armed}, expected {text, allow, legend}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "an ordinary request",
+      "input": {
+        "name": "Bash",
+        "detail": "npm test",
+        "isDestructive": false,
+        "armed": false
+      },
+      "expected": {
+        "text": "The agent wants to: Bash — npm test",
+        "allow": "Allow",
+        "legend": "✕ allow  ·  ○ deny"
+      },
+      "reason": "Most requests are routine; the banner says what, plainly."
+    },
+    {
+      "name": "a request with no detail",
+      "input": {
+        "name": "WebFetch",
+        "detail": "",
+        "isDestructive": false,
+        "armed": false
+      },
+      "expected": {
+        "text": "The agent wants to: WebFetch",
+        "allow": "Allow",
+        "legend": "✕ allow  ·  ○ deny"
+      },
+      "reason": "An empty detail leaves no dangling dash."
+    },
+    {
+      "name": "a destructive request",
+      "input": {
+        "name": "Bash",
+        "detail": "rm -rf build",
+        "isDestructive": true,
+        "armed": false
+      },
+      "expected": {
+        "text": "DESTRUCTIVE: Bash — rm -rf build",
+        "allow": "Allow",
+        "legend": "✕ allow  ·  ○ deny"
+      },
+      "reason": "The classifier's flag leads the line."
+    },
+    {
+      "name": "a destructive request once armed",
+      "input": {
+        "name": "Bash",
+        "detail": "rm -rf build",
+        "isDestructive": true,
+        "armed": true
+      },
+      "expected": {
+        "text": "DESTRUCTIVE: Bash — rm -rf build — press ✕ again to confirm",
+        "allow": "Confirm",
+        "legend": "✕ confirm  ·  ○ deny"
+      },
+      "reason": "The second press is the confirmation; the button and legend say so."
+    },
+    {
+      "name": "CJK detail is kept as it is",
+      "input": {
+        "name": "Edit",
+        "detail": "删除 旧文件.txt",
+        "isDestructive": false,
+        "armed": false
+      },
+      "expected": {
+        "text": "The agent wants to: Edit — 删除 旧文件.txt",
+        "allow": "Allow",
+        "legend": "✕ allow  ·  ○ deny"
+      },
+      "reason": "Nothing is escaped or cut."
+    }
+  ]
+}

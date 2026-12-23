@@ -113,9 +113,36 @@ pub struct UiStatus {
     /// `builtin` or `remote`.
     pub control_mode: String,
     pub session_id: Option<String>,
-    /// The session's cost so far, when the harness reported one.
-    pub cost_usd: Option<f64>,
+    /// The session's cost so far in dollars, meaningful when
+    /// `reports_cost_usd` (the cost chip, DESIGN v2.39).
+    pub cost_usd: f64,
+    /// Whether the harness reports dollars (built-in Claude does); when
+    /// not, the chip falls back to `total_tokens`, else hides.
+    pub reports_cost_usd: bool,
+    pub total_tokens: u64,
     pub project_dir: Option<String>,
+    /// `claude` or `acp`, and the ACP agent setting (the mode chip).
+    pub harness_kind: String,
+    pub acp_agent: String,
+    /// The remote target (`cmux`, `app`, `frontmost`), its pinned cmux
+    /// workspace and its app, for the mode chip.
+    pub remote_target_kind: String,
+    pub remote_workspace: Option<String>,
+    pub remote_app: Option<String>,
+    /// The controller chip.
+    pub controller: UiController,
+}
+
+/// The controller chip's state. Until controllers reach this app (#175)
+/// the slot is always empty.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiController {
+    pub name: Option<String>,
+    pub connected: bool,
+    pub is_dual_sense: bool,
+    /// Why the slot is empty when a pinned controller is away (HK-047).
+    pub pinned_away_note: Option<String>,
 }
 
 /// The permission banner.
@@ -159,7 +186,7 @@ pub enum UiEvent {
         text: String,
     },
     Status {
-        status: UiStatus,
+        status: Box<UiStatus>,
     },
     Permission {
         pending: Option<UiPermission>,

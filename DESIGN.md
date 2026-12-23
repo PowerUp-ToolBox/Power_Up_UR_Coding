@@ -5482,3 +5482,69 @@ shortcuts and dictation setup; `docs/voice.md` points to it.
 `powerup.exe` and the `small` model downloaded, press Ctrl+D, speak, press
 Ctrl+D, check the words, then send. Then do the same with Ctrl+Shift+D.
 
+# v2.39 addendum — the Tauri app: header chips, permission banner, bubble kinds (#173)
+
+Spec #103 step 3.2.3.
+
+**A. The view rules stay in each UI (v2.11 C), with one shared table.**
+`Tests/Fixtures/view/` holds the header chips (mode, controller, effort,
+permission mode, cost) and the permission banner (line, Allow/Confirm,
+legend). The macOS app's ViewLogic plays it (`ViewFixtureTests`), and so
+does the Tauri app's view.js (`ui-tests/view-fixtures.test.js`, which fails
+when a table has no rule there). `cargo test` only loads the tables
+(`tests/fixtures.rs`).
+
+- ViewLogic gains `modeChip`, `effortChip` and `permissionChip`, moved out
+  of MainView unchanged. They return a `ChipTint` role rather than a
+  SwiftUI colour, so ViewLogic still imports only Foundation (HK-382).
+- view.js's `costString` uses `printfFixed`: the exact binary value
+  rounded, with an exact tie going to even, as `String(format: "%.4f")`
+  writes it. `toFixed` would take the larger of a tie: 0.03125 would read
+  $0.0313 instead of $0.0312. A fresh Claude session shows $0.0000; a
+  harness that reports nothing hides the chip.
+
+**B. IPC.** `UiStatus` gains:
+
+- `costUsd` (always a number), `reportsCostUsd` and `totalTokens`
+- `harnessKind` and `acpAgent`
+- `remoteTargetKind`, `remoteWorkspace` and `remoteApp`
+- `controller{name, connected, isDualSense, pinnedAwayNote}`, which stays
+  empty until controllers reach this app
+
+`Runtime::harness_event` delivers one harness event as `poll` does. The
+ACP adapter will use it; today it is how the tests reach a permission
+request, which the Claude adapter never emits (HK-092).
+
+**C. The window:**
+
+- **Header.** The project, mode and controller chips, then the status
+  pill, then the model, effort, permission and cost chips, each tinted by
+  its role.
+- **Permission banner.** macOS's line, legend and Allow/Confirm. Arming is
+  the core's (`answer_pending_permission` goes through Approve).
+- **Bubbles.** The five kinds drawn as `TranscriptBubble` draws them:
+  - user: right-aligned, with the time
+  - assistant: with the avatar, inline Markdown and the time
+  - tool: a row of name and detail, split as `ToolRow` splits it
+  - system and error: centred notes
+
+  The live reply streams into an assistant bubble with the typing dots.
+- **Inline Markdown** (`inlineMarkdown`) is one level of strong,
+  emphasis, code, strikethrough and links, with whitespace kept. Every
+  run is set as `textContent`. A link shows its address as a tooltip and
+  is not followed, because following it would load the page in place of
+  the app.
+
+**D. Tests:**
+
+- `tests/permission.rs`: a destructive request takes a second Allow;
+  another intent disarms it; Deny clears it; an ordinary request takes
+  one Allow.
+- view.js: the six shared tables, `printfFixed` ties, the header layout,
+  inline Markdown and tool lines.
+- Swift: `ViewFixtureTests`.
+
+**E. Left for the maintainer.** A destructive request showing Confirm on
+the second press needs an ACP agent, which reaches the Tauri app in a
+later step. Until then, the runtime tests and the macOS app cover it.
+

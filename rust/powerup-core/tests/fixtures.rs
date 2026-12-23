@@ -46,6 +46,7 @@ fn every_case_table_loads() {
         "hooks",
         "speech",
         "protocol",
+        "view",
     ] {
         let files = json_files(area);
         assert!(!files.is_empty(), "no case tables in {area}/");
@@ -93,6 +94,7 @@ fn every_fixture_is_a_known_format() {
                         | "speech"
                         | "protocol"
                         | "listener"
+                        | "view"
                 )
             ),
             "{}: unknown fixture area; teach tests/support how to load it",

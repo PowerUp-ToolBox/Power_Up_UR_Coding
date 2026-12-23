@@ -13,8 +13,15 @@ yourself. This page says what works today and how to try it.
 - The prompt box: Enter sends, Shift+Enter starts a new line, and Enter
   waits while an input method (Chinese, Japanese, …) is still composing.
 - Dictation, on Windows: the mic button and the shortcuts below.
-- The permission banner, when an agent asks (Allow turns into Confirm for a
-  destructive request).
+- The header: the mode, controller, status, model, effort, permission-mode
+  and cost chips, as in the macOS app (the cost chip hides when the agent
+  reports no cost).
+- Replies with inline formatting (bold, italics, `code`), tool lines and
+  notes. Links show their address when you hover over them; clicking one
+  doesn't open it yet.
+- The permission banner, when an agent asks: Allow becomes Confirm for a
+  destructive request, which takes a second press. Only ACP agents ask
+  this way, and they reach this app in a later step.
 
 Controllers, spoken replies, Settings and the tray come in the next steps.
 

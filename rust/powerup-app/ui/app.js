@@ -4,8 +4,8 @@
 // IPC only.
 import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, headerChips,
-  canSend, permissionAllowLabel, isSendKey, micEnabled, micHelp, voiceBanner,
-  mergeDictation, emptyTranscriptPrompt, shortcutFor,
+  canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
+  mergeDictation, emptyTranscriptPrompt, shortcutFor, inlineMarkdown, toolParts, timeString,
 } from './view.js';
 
 const tauri = window.__TAURI__;
@@ -20,13 +20,64 @@ function intent(name, text) {
   return send(text === undefined ? { type: 'intent', name } : { type: 'intent', name, text });
 }
 
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const RUN_TAGS = { strong: 'strong', em: 'em', code: 'code', strike: 's', link: 'span' };
+
+/** A reply's inline Markdown, each run as textContent. A link shows its
+ * text, with the address as its tooltip: following it would load the page
+ * in place of the app. */
+function markdown(text) {
+  return inlineMarkdown(text).map((run) => {
+    if (run.type === 'text') return document.createTextNode(run.text);
+    const node = element(RUN_TAGS[run.type] ?? 'span', run.type === 'link' ? 'link' : '', run.text);
+    if (run.type === 'link') node.title = run.href;
+    return node;
+  });
+}
+
+const NOTE_ICONS = { system: 'ⓘ', error: '⚠' };
+
+/** One transcript entry, drawn as its kind (macOS `TranscriptBubble`). */
 function bubble(entry) {
-  const item = document.createElement('li');
   const kind = bubbleKind(entry.kind);
-  item.className = `bubble ${kind}`;
+  const item = element('li', `entry ${kind}`);
   item.dataset.id = entry.id;
-  item.textContent = entry.text;
-  if (entry.date) item.title = new Date(entry.date * 1000).toLocaleString();
+  if (kind === 'tool') {
+    const { name, detail } = toolParts(entry.text);
+    const row = element('div', 'tool-row');
+    row.append(element('span', 'tool-icon', '⚙'), element('span', 'tool-name', name));
+    if (detail !== null) {
+      const shown = element('span', 'tool-detail', detail);
+      shown.title = detail;
+      row.append(shown);
+    }
+    item.append(row);
+    return item;
+  }
+  if (kind === 'system' || kind === 'error') {
+    const note = element('div', 'note');
+    note.append(element('span', 'note-icon', NOTE_ICONS[kind]), element('span', '', entry.text));
+    item.append(note);
+    return item;
+  }
+  const column = element('div', 'column');
+  const body = element('div', 'bubble');
+  if (kind === 'assistant') body.append(...markdown(entry.text));
+  else body.textContent = entry.text;
+  column.append(body);
+  if (entry.date) {
+    const time = element('time', 'time', timeString(entry.date));
+    time.dateTime = new Date(entry.date * 1000).toISOString();
+    column.append(time);
+  }
+  if (kind === 'assistant') item.append(element('span', 'avatar', '✦'));
+  item.append(column);
   return item;
 }
 
@@ -43,21 +94,22 @@ function renderEntries() {
 function renderLive() {
   const live = $('live');
   live.hidden = state.live === '';
-  live.textContent = state.live;
+  $('live-text').replaceChildren(...markdown(state.live));
 }
 
 function renderStatus() {
   const pill = $('status-pill');
   pill.textContent = statusLabel(state.status);
   pill.dataset.status = state.status?.status ?? 'noController';
-  const chips = $('chips');
-  chips.replaceChildren(...headerChips(state.status).map((chip) => {
-    const element = document.createElement('span');
-    element.className = `chip chip-${chip.id}`;
-    element.textContent = chip.label;
-    element.title = chip.title;
-    return element;
-  }));
+  const { lead, trail } = headerChips(state.status);
+  const chip = ({ id, label, help, tint }) => {
+    const node = element('span', `chip chip-${id}`, label);
+    node.dataset.tint = tint;
+    node.title = help;
+    return node;
+  };
+  $('chips-lead').replaceChildren(...lead.map(chip));
+  $('chips-trail').replaceChildren(...trail.map(chip));
   $('project-bar').hidden = Boolean(state.status?.projectDir);
   $('send').disabled = !canSend($('prompt').value, state.status);
 }
@@ -67,10 +119,13 @@ function renderPermission() {
   const pending = state.permission;
   banner.hidden = !pending;
   if (!pending) return;
+  const shown = permissionBanner(pending);
   banner.classList.toggle('destructive', Boolean(pending.isDestructive));
-  $('permission-title').textContent = `Claude wants to use ${pending.name}`;
-  $('permission-detail').textContent = pending.detail;
-  $('permission-allow').textContent = permissionAllowLabel(pending);
+  banner.classList.toggle('armed', Boolean(pending.armed));
+  $('permission-icon').textContent = pending.isDestructive ? '⛔' : '✋';
+  $('permission-text').textContent = shown.text;
+  $('permission-legend').textContent = shown.legend;
+  $('permission-allow').textContent = shown.allow;
 }
 
 function renderVoice() {
