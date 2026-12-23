@@ -77,6 +77,13 @@ pub enum UiCommand {
     /// Settings → Remote was opened, or Check Again pressed: look for cmux
     /// and its workspaces again (DESIGN v2.56).
     RefreshRemote,
+    /// Settings → Remote → Read-back's Install Claude Code Hooks (DESIGN
+    /// v2.58): the only command that writes Claude Code's settings file,
+    /// with Remove Hooks.
+    InstallHooks,
+    /// Settings → Remote → Read-back's Remove Hooks: only PowerUp's
+    /// entries go.
+    RemoveHooks,
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -223,6 +230,9 @@ pub enum Setting {
     /// The pinned cmux workspace ref; `None` is Automatic (the one cmux
     /// has selected).
     RemoteCmuxWorkspace(Option<String>),
+    /// The read-back listener's port, stored as given (macOS); one outside
+    /// 1024...65535 listens on the default (DESIGN v2.58).
+    ListenerPort(i64),
 }
 
 /// Where a capture's words go.
@@ -328,6 +338,9 @@ pub struct UiStatus {
     pub remote_app: Option<String>,
     /// The controller chip.
     pub controller: UiController,
+    /// The read-back focus chip's name (remote mode, a focus set): the
+    /// focused session's folder (DESIGN v2.58).
+    pub remote_focus: Option<String>,
 }
 
 /// The controller chip's state. Until controllers reach this app (#175)
@@ -393,6 +406,34 @@ pub struct UiRemote {
     /// `cmux`, `app` and `frontmost`, in the order Settings offers them.
     pub targets: Vec<UiRemoteTarget>,
     pub cmux: UiRemoteCmux,
+    /// Settings → Remote → Read-back (DESIGN v2.58).
+    pub read_back: UiReadBack,
+}
+
+/// Settings → Remote → Read-back: the listener and Claude Code's hooks
+/// (DESIGN v2.58). Read when Settings is built, never per poll.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiReadBack {
+    /// Read-back runs here (Windows and Linux).
+    pub supported: bool,
+    /// The listener's bind is ready.
+    pub listening: bool,
+    /// Why it isn't listening (`ListenerProblem::message`).
+    pub problem: Option<String>,
+    /// The port it listens on (the sanitized setting).
+    pub port: u16,
+    /// `notInstalled`, `installed`, `outOfDate` or `unknown` (the file
+    /// couldn't be read, or this program's path can't be registered).
+    pub hooks: &'static str,
+    /// Claude Code's settings file that Install edits.
+    pub settings_path: Option<String>,
+    /// What each hook runs.
+    pub hook_command: Option<String>,
+    /// Why the last Install or Remove failed, or why it can't run.
+    pub error: Option<String>,
+    /// What the last Install or Remove did.
+    pub notice: Option<String>,
 }
 
 /// One target kind: whether it works on this system, and a word on it
@@ -673,6 +714,39 @@ mod tests {
             }
         );
         assert!(serde_json::from_str::<UiCommand>(r#"{"type":"openSocket"}"#).is_err());
+    }
+
+    #[test]
+    fn read_back_commands_and_shapes() {
+        let command: UiCommand = serde_json::from_str(r#"{"type":"installHooks"}"#).unwrap();
+        assert_eq!(command, UiCommand::InstallHooks);
+        let command: UiCommand = serde_json::from_str(r#"{"type":"removeHooks"}"#).unwrap();
+        assert_eq!(command, UiCommand::RemoveHooks);
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"updateSettings","changes":[{"key":"listenerPort","value":5151}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::UpdateSettings {
+                changes: vec![Setting::ListenerPort(5151)]
+            }
+        );
+        let view = UiReadBack {
+            supported: true,
+            listening: true,
+            problem: None,
+            port: 48738,
+            hooks: "outOfDate",
+            settings_path: Some(String::from("/home/me/.claude/settings.json")),
+            hook_command: Some(String::from("\"/opt/PowerUp/powerup\" hook-relay")),
+            error: None,
+            notice: Some(String::from("done")),
+        };
+        assert_eq!(
+            serde_json::to_string(&view).unwrap(),
+            r#"{"supported":true,"listening":true,"problem":null,"port":48738,"hooks":"outOfDate","settingsPath":"/home/me/.claude/settings.json","hookCommand":"\"/opt/PowerUp/powerup\" hook-relay","error":null,"notice":"done"}"#
+        );
     }
 
     #[test]
