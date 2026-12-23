@@ -12,10 +12,15 @@ use powerup_core::{probe, CoreError};
 uniffi::setup_scaffolding!();
 
 mod acp;
+mod config;
 mod device;
 mod harness;
+mod hooks;
 mod mapping;
 mod session;
+mod speech;
+mod text_safety;
+mod transcript;
 
 /// An error a core call reports to Swift.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]

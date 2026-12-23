@@ -90,7 +90,46 @@ clearly without them. CI runs the cargo job on macOS, Windows and Linux.
   environment scrub list (`harness::acp`, DESIGN v2.13), played against
   `Tests/Fixtures/harness/acp-*.json` and the scripted mock agent and
   reached through `CoreBridgeACP.swift`; ACPAdapter owns the agent
-  process, its pipes and timers, the install paths and PATH.
+  process, its pipes and timers, the install paths and PATH. Since slice
+  2.5 it also holds the configuration schema (`config`: the defaults, how
+  config.json's bytes read, as `JSONDecoder` reads them, and the bytes it is
+  saved as, as `JSONEncoder` writes them; `json::decoder` and
+  `json::encoder`), played against `Tests/Fixtures/config/` and reached
+  through `CoreBridgeConfig.swift` (DESIGN v2.14); ConfigStore keeps the
+  file, its path, the atomic write and the backups. It also holds the
+  transcript's JSON Lines (`transcript`: the line an entry is written as,
+  how a file's bytes load and compact, and each project's file name),
+  played against `Tests/Fixtures/transcript/` and reached through
+  `CoreBridgeTranscript.swift`; TranscriptStore keeps the folder, the
+  append, the atomic rewrite and the standardized project path. It also
+  holds the Claude Code hooks merge (`hooks`: what installing or removing
+  the hooks does to `~/.claude/settings.json`, the command, the hook
+  script's text and the install state), played against
+  `Tests/Fixtures/hooks/` and reached through `CoreBridgeHooks.swift`;
+  HookInstaller keeps the paths and their test seams, reading both files,
+  the numbered backup, the settings writer and the script's 0755 write.
+  Core tests never read or write a real settings file: they play fixture
+  text. It also holds remote mode's text safety rules (`text_safety`:
+  flattening line breaks, the escape-safe `cmux send` segments, parsing
+  `cmux list-workspaces` and its titles' activity glyphs, and the friendly
+  message for a failed cmux command), played against
+  `Tests/Fixtures/text-safety/` and reached through
+  `CoreBridgeTextSafety.swift`; RemoteControlService keeps the injector:
+  the route and target choice, running cmux (the `--` separator, the
+  pauses, the deadlines, the socket password) and the Accessibility
+  typing, and sends nothing when the core cannot make text safe. It also holds the speech text rules (`speech`: a
+  markdown reply's spoken text, with fenced code becoming a placeholder
+  before the language decision, the fixed stripping order and the cut at
+  a sentence ender; the language decision with its gates, a pure-Rust
+  detector, whatlang, standing in for NLLanguageRecognizer; the language
+  a voice is routed for; and the pure rules of spoken summaries), played
+  against `Tests/Fixtures/speech/` and reached through
+  `CoreBridgeSpeech.swift`; TTSService keeps the voices (resolution,
+  ranking, the simplified or traditional Chinese region), the synthesizer
+  and audio routing, SummaryService the summarizer process, and AppState
+  the generation counter and the fallbacks to the full reply. A text the
+  two detectors decide differently is recorded in
+  `language-agreement.json` and the ledger (HK-420 to HK-425).
 - **Panic rule.** Every public core function is total: it returns its
   value, or a `Result` when it can fail, and never panics. Library code
   never calls `unwrap`, `expect` or `panic!` (clippy denies the first two).
@@ -145,24 +184,29 @@ contract change.
 | `ACPAdapter.swift` | ACP agent subprocess adapter for external harnesses (opencode, Codex, …): spawn, pipes, kill grace, install paths, PATH; its rules run in the core |
 | `ControllerService.swift` | DualSense input, light bar, haptics, battery |
 | `SpeechService.swift` | Push-to-talk STT (AVAudioEngine + SFSpeechRecognizer) |
-| `TTSService.swift` | Text-to-speech with language-aware voice selection |
-| `SummaryService.swift` | Lightweight claude process that summarizes replies for TTS |
+| `TTSService.swift` | Text-to-speech: voice resolution and ranking, the Chinese region, the synthesizer, audio routing; the spoken text and the language decision are the core's |
+| `SummaryService.swift` | Lightweight claude process that summarizes replies for TTS: its arguments, the timeout, latest-wins; the prompt and which answer is spoken are the core's |
 | `DestructiveActionClassifier.swift` | Thin wrapper; the destructive-action rule and pattern list live in the core |
 | `ControllerSlot.swift` | Controller slot (`ControllerSlotSelector`) and hold (`HoldTracker`) value types; the rules run in the Rust core |
 | `ControllerPicker.swift` | Pure rows and caption for the Settings → Devices Controller picker |
 | `ViewLogic.swift` | Pure view rules extracted from MainView/ComponentViews (#126; DESIGN v2.7 §F) |
-| `RemoteControlService.swift` | Routes text/keys to cmux or keyboard injection |
+| `RemoteControlService.swift` | Routes text/keys to cmux or keyboard injection: the route and target choice, running cmux, Accessibility typing; the text safety rules (flattening, escape-safe segments, the workspace list, failure messages) are the core's |
 | `RemoteListener.swift` | Localhost HTTP listener for Claude Code hook events |
-| `HookInstaller.swift` | Installs/manages hooks in `~/.claude/settings.json` |
+| `HookInstaller.swift` | Installs/manages hooks in `~/.claude/settings.json`: paths and test seams, file reads, backup, the settings writer, the script file; the merge, command, script text and install state are the core's |
 | `PowerUpProtocol.swift` | WebSocket upgrade + JSON-RPC message handling |
 | `WebSocketFraming.swift` | Pure RFC 6455 frame codec |
-| `ConfigStore.swift` | Persistent config (JSON, debounced, repairs corruption) |
-| `TranscriptStore.swift` | Per-project transcript persistence (JSON Lines) |
+| `ConfigStore.swift` | Persistent config file: path, debounced atomic save, corrupt and pre-profiles backups; the schema and bytes are the core's |
+| `TranscriptStore.swift` | Per-project transcript persistence (JSON Lines): folder, append, atomic rewrite; the line format, loading and file name are the core's |
 | `MainView.swift` / `ComponentViews.swift` / `SettingsView.swift` / `MappingView.swift` | SwiftUI views |
 | `CoreBridge.swift` | Imports the Rust core (with the other `CoreBridge*.swift` files, the only files that do): launch check and the device-layer wrappers (DESIGN v2.10, v2.11) |
 | `CoreBridgeHarness.swift` | Bridge wrappers for the Claude harness: line parser, `LineBuffer`, stdin lines, argv, the `ClaudeAdapter` object (DESIGN v2.12) |
 | `CoreBridgeSession.swift` | Bridge wrappers for the session: the `Session` object and its effects, status derivation, classifier, cycles (DESIGN v2.12) |
 | `CoreBridgeACP.swift` | Bridge wrappers for the ACP harness: the `ACPStateMachine` object and its effects, the permission choice, the agent presets, the environment scrub list (DESIGN v2.13) |
+| `CoreBridgeConfig.swift` | Bridge wrappers for the configuration schema: defaults, load, encode, the project bookkeeping migration, the fixed vocabularies (DESIGN v2.14) |
+| `CoreBridgeTranscript.swift` | Bridge wrappers for the transcript: the line an entry is written as, loading a file, the file name, the limits (DESIGN v2.14) |
+| `CoreBridgeHooks.swift` | Bridge wrappers for the Claude Code hooks: the install and uninstall edits, the command, the script text, the install state (DESIGN v2.14) |
+| `CoreBridgeTextSafety.swift` | Bridge wrappers for remote mode's text safety: flattening line breaks, the escape-safe cmux segments, the workspace list and its glyphs, condensing, the failure message (DESIGN v2.14) |
+| `CoreBridgeSpeech.swift` | Bridge wrappers for the speech text rules: the spoken reply and its language, the language decision, the voice language, the summary threshold, prompt and check (DESIGN v2.14) |
 
 The Rust core lives in `rust/` (see "The Rust core" above); its bridge tests
 are in `Tests/PowerUpCoreTests/`.

@@ -1,7 +1,7 @@
 {
   "description": "The friendly message shown when a cmux command fails, per command result kind, in this order: (1) spawn failure: '<action> failed to start: <stderr condensed to 160>' or '<action> failed to start.'; (2) timeout: '<action> timed out — is the cmux app running?'; otherwise the detail is stderr condensed to 200, or stdout condensed to 200 when stderr is blank; (3) a detail saying the control socket was not found means cmux is not running: '<action> failed — cmux isn’t running. Open the cmux app, then try again.'; (4) a detail mentioning socket, broken pipe or permission (case-insensitive) is cmux's cmuxOnly socket mode refusing PowerUp: the fixed Automation-settings advice; (5) '<action> failed: <detail>'; (6) no detail: '<action> failed (exit <status>).'. Condensing follows condense.json. Typographic quotes and dashes are part of the text.",
-  "function": "RemoteControlService.failureMessage(action:result:) — input {action, status, standardOutput, standardError, timedOut, spawnFailed} (the action label plus every CommandResult field) in, message string out",
-  "verifiedBy": "Characterization of the Swift implementation (spec #93, ticket #121); Tests/PowerUpTests/CmuxReportingFixtureTests.swift. The socket-not-found stderr and exit status were captured live from `cmux ping` with the cmux app closed (read-only command).",
+  "function": "text_safety::failure_message (Swift: CoreBridge.failureMessage(action:result:); until slice 2.5 RemoteControlService.failureMessage(action:result:)) — input {action, status, standardOutput, standardError, timedOut, spawnFailed} (the action label plus every CommandResult field) in, message string out",
+  "verifiedBy": "DESIGN.md v1.4, v2.14; characterization of the Swift implementation (spec #93, ticket #121); Tests/PowerUpTests/CmuxReportingFixtureTests.swift testFailureMessageMatchesFixtures plays it through CoreBridge.failureMessage(action:result:). The socket-not-found stderr and exit status were captured live from `cmux ping` with the cmux app closed (read-only command). Rust: rust/powerup-core/tests/text_safety.rs failure_message_cases runs text_safety::failure_message.",
   "capturedAgainst": "cmux 0.64.17 (97) [9ed29d81a]; PowerUp macOS app, branch stage-1-text-views-spikes, 2026-10-23",
   "cases": [
     {
@@ -289,6 +289,71 @@
       },
       "expected": "Sending text to cmux failed (exit -1).",
       "reason": "A process still running at the deadline reports -1; whitespace-only output counts as no detail."
+    },
+    {
+      "name": "spawn failure with whitespace-only stderr",
+      "input": {
+        "action": "Reaching cmux",
+        "status": -1,
+        "standardOutput": "",
+        "standardError": " \n\t",
+        "timedOut": false,
+        "spawnFailed": true
+      },
+      "expected": "Reaching cmux failed to start.",
+      "reason": "Blank stderr condenses to nothing, so the short form without a colon is used."
+    },
+    {
+      "name": "keyword past the 200-character cut is not seen",
+      "input": {
+        "action": "Sending text to cmux",
+        "status": 1,
+        "standardOutput": "",
+        "standardError": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx broken pipe",
+        "timedOut": false,
+        "spawnFailed": false
+      },
+      "expected": "Sending text to cmux failed: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+      "reason": "Classification reads the condensed detail, so a keyword cut off at 200 characters does not turn the message into the socket advice."
+    },
+    {
+      "name": "keyword split by a line break still matches",
+      "input": {
+        "action": "Reaching cmux",
+        "status": 1,
+        "standardOutput": "",
+        "standardError": "Error: broken\npipe",
+        "timedOut": false,
+        "spawnFailed": false
+      },
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "reason": "The detail is condensed before it is classified, so a line break inside broken pipe becomes a space and the refusal is recognised."
+    },
+    {
+      "name": "combining mark on the keyword hides it",
+      "input": {
+        "action": "Reaching cmux",
+        "status": 1,
+        "standardOutput": "",
+        "standardError": "Error: socket\u0301 closed",
+        "timedOut": false,
+        "spawnFailed": false
+      },
+      "expected": "Reaching cmux failed: Error: socket\u0301 closed",
+      "reason": "Matching compares whole characters, so a t with a combining mark ends a different word and the generic message is used."
+    },
+    {
+      "name": "Kelvin sign lowercases into the keyword",
+      "input": {
+        "action": "Reaching cmux",
+        "status": 1,
+        "standardOutput": "",
+        "standardError": "SOCKET CLOSED",
+        "timedOut": false,
+        "spawnFailed": false
+      },
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "reason": "Lowercasing maps each scalar fully, so the Kelvin sign becomes k and the socket refusal is recognised."
     }
   ]
 }

@@ -127,7 +127,7 @@ final class AppStateSeamTests: XCTestCase {
 
         XCTAssertFalse(store.config.listenerToken.isEmpty)
         let data = try Data(contentsOf: env.configURL)
-        let onDisk = try JSONDecoder().decode(AppConfig.self, from: data)
+        let onDisk = try AppConfig.decoded(from: data)
         XCTAssertEqual(onDisk.listenerToken, store.config.listenerToken)
     }
 
@@ -143,6 +143,29 @@ final class AppStateSeamTests: XCTestCase {
         XCTAssertTrue(app.isRemoteMode)
         // Adopting the stored mode runs none of the mode-switch side effects.
         XCTAssertTrue(app.transcript.isEmpty)
+    }
+
+    /// A config from before several folders were remembered (HK-164): the
+    /// folder joins the recents and the single lastSessionID becomes its
+    /// session, and the store is saved with both.
+    func testInitSeedsTheProjectBookkeeping() throws {
+        env.tearDown()
+        var config = AppConfig.defaultConfig()
+        config.projectDir = "/tmp/powerup-seed-project"
+        config.lastSessionID = "3f2b1a4c-1111-2222-3333-444455556666"
+        config.recentProjectDirs = ["/tmp/other"]
+        config.listenerToken = "test-token"
+        env = try AppStateTestEnvironment(config: config)
+
+        let app = env.makeAppState()
+
+        XCTAssertEqual(app.configStore.config.recentProjectDirs,
+                       ["/tmp/powerup-seed-project", "/tmp/other"])
+        XCTAssertEqual(app.configStore.config.sessionIDsByProject,
+                       ["/tmp/powerup-seed-project": "3f2b1a4c-1111-2222-3333-444455556666"])
+        app.configStore.save()
+        let onDisk = try AppConfig.decoded(from: Data(contentsOf: env.configURL))
+        XCTAssertEqual(onDisk.recentProjectDirs, app.configStore.config.recentProjectDirs)
     }
 
     func testInitRestoresTheProjectTranscriptFromTheSandbox() throws {
@@ -161,6 +184,28 @@ final class AppStateSeamTests: XCTestCase {
 
         XCTAssertEqual(app.transcript.map(\.text),
                        ["hello from before", "Earlier conversation restored — New Session starts clean."])
+    }
+
+    /// HK-177: the window keeps the newest 800 entries, while the file keeps
+    /// every one (the core compacts it past 2000 on the next load).
+    func testTheWindowKeepsTheNewest800EntriesAndTheFileKeepsAll() throws {
+        env.tearDown()
+        let project = "/tmp/powerup-seam-cap-project"
+        var config = AppConfig.defaultConfig()
+        config.projectDir = project
+        config.listenerToken = "test-token"
+        env = try AppStateTestEnvironment(config: config)
+        let app = env.makeAppState()
+
+        for _ in 0..<805 { app.handle(.toggleTTS) }
+
+        XCTAssertEqual(app.transcript.count, 800)
+        // Spoken replies start on, so the notes alternate off, on, …; with
+        // the five oldest dropped the window starts at the sixth, an "on".
+        XCTAssertEqual(app.transcript.first?.text, "Spoken replies on.")
+        XCTAssertEqual(app.transcript.last?.text, "Spoken replies off.")
+        let file = try XCTUnwrap(TranscriptStore.fileURL(forProjectDir: project))
+        XCTAssertEqual(try Data(contentsOf: file).split(separator: 0x0A).count, 805)
     }
 
     // MARK: Wiring checks that must agree with the core

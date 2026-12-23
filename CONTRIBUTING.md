@@ -89,7 +89,46 @@ The rules for core work:
   environment scrub list (`harness::acp`, DESIGN v2.13), played against
   `Tests/Fixtures/harness/acp-*.json` and the scripted mock agent and
   reached through `CoreBridgeACP.swift`; ACPAdapter owns the agent
-  process, its pipes and timers, the install paths and PATH.
+  process, its pipes and timers, the install paths and PATH. Since slice
+  2.5 it also holds the configuration schema (`config`: the defaults, how
+  config.json's bytes read, as `JSONDecoder` reads them, and the bytes it is
+  saved as, as `JSONEncoder` writes them; `json::decoder` and
+  `json::encoder`), played against `Tests/Fixtures/config/` and reached
+  through `CoreBridgeConfig.swift` (DESIGN v2.14); ConfigStore keeps the
+  file, its path, the atomic write and the backups. It also holds the
+  transcript's JSON Lines (`transcript`: the line an entry is written as,
+  how a file's bytes load and compact, and each project's file name),
+  played against `Tests/Fixtures/transcript/` and reached through
+  `CoreBridgeTranscript.swift`; TranscriptStore keeps the folder, the
+  append, the atomic rewrite and the standardized project path. It also
+  holds the Claude Code hooks merge (`hooks`: what installing or removing
+  the hooks does to `~/.claude/settings.json`, the command, the hook
+  script's text and the install state), played against
+  `Tests/Fixtures/hooks/` and reached through `CoreBridgeHooks.swift`;
+  HookInstaller keeps the paths and their test seams, reading both files,
+  the numbered backup, the settings writer and the script's 0755 write.
+  Core tests never read or write a real settings file: they play fixture
+  text. It also holds remote mode's text safety rules (`text_safety`:
+  flattening line breaks, the escape-safe `cmux send` segments, parsing
+  `cmux list-workspaces` and its titles' activity glyphs, and the friendly
+  message for a failed cmux command), played against
+  `Tests/Fixtures/text-safety/` and reached through
+  `CoreBridgeTextSafety.swift`; RemoteControlService keeps the injector:
+  the route and target choice, running cmux (the `--` separator, the
+  pauses, the deadlines, the socket password) and the Accessibility
+  typing, and sends nothing when the core cannot make text safe. It also holds the speech text rules (`speech`: a
+  markdown reply's spoken text, with fenced code becoming a placeholder
+  before the language decision, the fixed stripping order and the cut at
+  a sentence ender; the language decision with its gates, a pure-Rust
+  detector, whatlang, standing in for NLLanguageRecognizer; the language
+  a voice is routed for; and the pure rules of spoken summaries), played
+  against `Tests/Fixtures/speech/` and reached through
+  `CoreBridgeSpeech.swift`; TTSService keeps the voices (resolution,
+  ranking, the simplified or traditional Chinese region), the synthesizer
+  and audio routing, SummaryService the summarizer process, and AppState
+  the generation counter and the fallbacks to the full reply. A text the
+  two detectors decide differently is recorded in
+  `language-agreement.json` and the ledger (HK-420 to HK-425).
 - **Panic rule.** Every public core function is total: it returns its
   value, or a `Result` when it can fail, and never panics. Library code
   never calls `unwrap`, `expect` or `panic!` (clippy denies the first two).

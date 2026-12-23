@@ -19,6 +19,26 @@ pub fn trim(text: &str) -> &str {
     text.trim_matches(|scalar: char| scalar.is_whitespace() || scalar == '\u{200B}')
 }
 
+/// Swift's `trimmingCharacters(in: .whitespaces)`: Foundation's narrower
+/// set, the [`trim`] set without the line and paragraph breaks (U+000A to
+/// U+000D, U+0085, U+2028, U+2029), so tab, the Zs spaces and U+200B
+/// (every scalar compared on macOS 27.2). Trimming works on scalars, not
+/// clusters.
+pub fn trim_whitespaces(text: &str) -> &str {
+    text.trim_matches(is_horizontal_whitespace)
+}
+
+/// A scalar of Foundation's `CharacterSet.whitespaces` (see
+/// [`trim_whitespaces`]).
+fn is_horizontal_whitespace(scalar: char) -> bool {
+    scalar == '\u{200B}'
+        || (scalar.is_whitespace()
+            && !matches!(
+                scalar,
+                '\n' | '\u{0B}' | '\u{0C}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            ))
+}
+
 /// Swift's `String.count`: the number of extended grapheme clusters.
 pub fn grapheme_count(text: &str) -> usize {
     text.graphemes(true).count()
@@ -66,6 +86,44 @@ pub fn starts_with_clusters(text: &str, prefix: &str) -> bool {
         .all(|wanted| clusters.next() == Some(wanted))
 }
 
+/// Swift's `String.hasSuffix(_:)`: whether `text`'s last clusters are
+/// `suffix`'s. A combining mark after the suffix's last character, or a
+/// prepended scalar (U+0600) that joins its first, makes a different
+/// character, so `"x[selected]\u{301}"` does not have the suffix
+/// `"[selected]"` (measured with Swift 5.9.2). The same
+/// canonical-equivalence caveat as [`contains_clusters`] applies.
+pub fn ends_with_clusters(text: &str, suffix: &str) -> bool {
+    let wanted: Vec<&str> = suffix.graphemes(true).collect();
+    let clusters: Vec<&str> = text.graphemes(true).collect();
+    clusters.len() >= wanted.len()
+        && clusters
+            .iter()
+            .rev()
+            .zip(wanted.iter().rev())
+            .all(|(cluster, wanted)| cluster == wanted)
+}
+
+/// Swift's `split(separator: " ", maxSplits: 1, omittingEmptySubsequences:
+/// true)`, as the first piece and the rest: clusters equal to `" "` before
+/// the first non-empty piece are skipped, the rest is everything after the
+/// separator that ends it (`""` when nothing follows), and `None` is no
+/// piece at all. Only a cluster equal to `" "` separates, as in
+/// [`split_on_spaces`].
+pub fn split_once_on_space(text: &str) -> Option<(&str, &str)> {
+    let mut start = 0;
+    for (at, cluster) in text.grapheme_indices(true) {
+        if cluster == " " {
+            if at > start {
+                return Some((text.get(start..at)?, text.get(at + cluster.len()..)?));
+            }
+            start = at + cluster.len();
+        }
+    }
+    text.get(start..)
+        .filter(|rest| !rest.is_empty())
+        .map(|rest| (rest, ""))
+}
+
 /// Swift's `split(separator: " ", omittingEmptySubsequences: true)`: the
 /// pieces between clusters equal to `" "`, empty pieces dropped. A space
 /// that a combining mark follows is one other cluster, so it never
@@ -85,6 +143,18 @@ pub fn split_on_spaces(text: &str) -> Vec<&str> {
         pieces.push(&text[start..]);
     }
     pieces
+}
+
+/// Foundation's `replacingOccurrences(of: String(from), with: to)`: every
+/// `from` is replaced except one that a cluster-extending scalar
+/// (Grapheme_Cluster_Break=Extend: a combining mark, a variation selector)
+/// follows. Measured for a single quote against every scalar on macOS 27.2:
+/// exactly the Extend scalars stop the match; a spacing mark or a ZWJ
+/// after it, or a prepended scalar (U+0600) before it, does not, although
+/// each joins the quote's cluster. CR, LF and tab follow the same rule
+/// (`condense`).
+pub fn replace_unless_extended(text: &str, from: char, to: &str) -> String {
+    replace_scalars_unless_extended(text, |scalar| scalar == from, to)
 }
 
 /// Tool and status text as one short line (HK-062, HK-063): CR, LF and tab
@@ -118,12 +188,21 @@ pub fn condense(text: &str, max: usize) -> String {
 /// (see `condense`). The three replacements Swift makes one after another
 /// give the same text as one pass, because a space never extends a cluster.
 fn flatten_breaks(text: &str) -> String {
+    replace_scalars_unless_extended(text, |scalar| matches!(scalar, '\r' | '\n' | '\t'), " ")
+}
+
+/// Each scalar `is_target` picks becomes `to`, unless the next scalar
+/// extends a cluster: Foundation's search skips such a match.
+fn replace_scalars_unless_extended(
+    text: &str,
+    is_target: impl Fn(char) -> bool,
+    to: &str,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut scalars = text.chars().peekable();
     while let Some(scalar) = scalars.next() {
-        let is_break = matches!(scalar, '\r' | '\n' | '\t');
-        if is_break && !scalars.peek().is_some_and(|next| extends_a_cluster(*next)) {
-            out.push(' ');
+        if is_target(scalar) && !scalars.peek().is_some_and(|next| extends_a_cluster(*next)) {
+            out.push_str(to);
         } else {
             out.push(scalar);
         }
@@ -158,6 +237,44 @@ pub fn last_path_component(path: &str) -> &str {
     }
 }
 
+/// Swift's `String.lowercased()`: each scalar's full lowercase mapping on
+/// its own, with no context, so a final capital sigma becomes `σ`, not `ς`
+/// (`"ΟΔΟΣ"` → `"οδοσ"`), and `İ` becomes `i` and a combining dot above
+/// (measured on macOS 27.2). Rust's `str::to_lowercase` applies the
+/// final-sigma rule, so it is not used.
+pub fn lowercase_scalars(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Swift's `Character.isLetter || Character.isNumber` for one cluster: both
+/// look at its first scalar only (Alphabetic, or a numeric type), so `e`
+/// with a combining acute is a letter and a combining mark alone is
+/// neither. Every scalar Rust calls numeric has a numeric type, and the
+/// numeric-type scalars Rust does not (CJK ideographs used as numbers) are
+/// Alphabetic, so the union is the same. Every scalar was compared with
+/// Swift 5.9.2 on macOS 27.2; the only differences are 35 scalars of
+/// Apple's corporate private-use area that macOS calls letters
+/// ([`APPLE_PRIVATE_USE_LETTERS`]).
+pub fn is_letter_or_number(cluster: &str) -> bool {
+    cluster.chars().next().is_some_and(|first| {
+        first.is_alphabetic()
+            || first.is_numeric()
+            || APPLE_PRIVATE_USE_LETTERS
+                .iter()
+                .any(|range| range.contains(&first))
+    })
+}
+
+/// Private-use scalars that `Character.isLetter` answers true for on macOS
+/// (measured on macOS 27.2), where Unicode gives them no properties.
+pub const APPLE_PRIVATE_USE_LETTERS: [std::ops::RangeInclusive<char>; 5] = [
+    '\u{F882}'..='\u{F882}',
+    '\u{F89A}'..='\u{F89E}',
+    '\u{F8A2}'..='\u{F8A7}',
+    '\u{F8B8}'..='\u{F8B8}',
+    '\u{F8C1}'..='\u{F8D6}',
+];
+
 /// `Character.uppercased()` on the first cluster, the rest untouched
 /// (`"sonnet"` becomes `"Sonnet"`; `"ß"` becomes `"SS"`).
 pub fn capitalize_first(text: &str) -> String {
@@ -182,6 +299,82 @@ mod tests {
         assert_eq!(trim("\u{FEFF}x"), "\u{FEFF}x");
         assert_eq!(trim("\u{2060}x"), "\u{2060}x");
         assert_eq!(trim(" \u{301}x"), "\u{301}x");
+    }
+
+    #[test]
+    fn trim_whitespaces_matches_foundations_narrow_set() {
+        // CharacterSet.whitespaces, every scalar listed on macOS 27.2.
+        let measured: Vec<u32> = [0x9, 0x20, 0xA0, 0x1680]
+            .into_iter()
+            .chain(0x2000..=0x200B)
+            .chain([0x202F, 0x205F, 0x3000])
+            .collect();
+        let actual: Vec<u32> = (0..=0x10FFFF)
+            .filter_map(char::from_u32)
+            .filter(|scalar| is_horizontal_whitespace(*scalar))
+            .map(u32::from)
+            .collect();
+        assert_eq!(actual, measured);
+        assert_eq!(trim_whitespaces("\t\u{A0}x\u{200B} "), "x");
+        assert_eq!(trim_whitespaces("\nx\u{2028}"), "\nx\u{2028}");
+        assert_eq!(trim_whitespaces(" \u{301}x"), "\u{301}x");
+    }
+
+    #[test]
+    fn ends_with_clusters_like_has_suffix() {
+        assert!(ends_with_clusters("Notes[selected]", "[selected]"));
+        assert!(ends_with_clusters("[selected]", "[selected]"));
+        assert!(!ends_with_clusters("x[selected]\u{301}", "[selected]"));
+        assert!(!ends_with_clusters("\u{600}[selected]", "[selected]"));
+        assert!(!ends_with_clusters("selected]", "[selected]"));
+        assert!(ends_with_clusters("anything", ""));
+        assert!(ends_with_clusters("", ""));
+    }
+
+    #[test]
+    fn split_once_on_space_like_swift() {
+        assert_eq!(
+            split_once_on_space("workspace:1  A  b"),
+            Some(("workspace:1", " A  b"))
+        );
+        assert_eq!(split_once_on_space("  a b"), Some(("a", "b")));
+        assert_eq!(split_once_on_space("a "), Some(("a", "")));
+        assert_eq!(split_once_on_space("a"), Some(("a", "")));
+        assert_eq!(split_once_on_space("a\tb"), Some(("a\tb", "")));
+        assert_eq!(split_once_on_space("a \u{301}b"), Some(("a \u{301}b", "")));
+        assert_eq!(split_once_on_space("   "), None);
+        assert_eq!(split_once_on_space(""), None);
+    }
+
+    #[test]
+    fn replace_unless_extended_skips_only_a_quote_an_extend_scalar_follows() {
+        // Measured with Foundation's replacingOccurrences on macOS 27.2.
+        assert_eq!(replace_unless_extended("a'b'", '\'', "Q"), "aQbQ");
+        assert_eq!(
+            replace_unless_extended("a'\u{301}b", '\'', "Q"),
+            "a'\u{301}b"
+        );
+        assert_eq!(
+            replace_unless_extended("a'\u{FE0F}", '\'', "Q"),
+            "a'\u{FE0F}"
+        );
+        assert_eq!(
+            replace_unless_extended("a'\u{903}b", '\'', "Q"),
+            "aQ\u{903}b"
+        );
+        assert_eq!(
+            replace_unless_extended("a'\u{200D}b", '\'', "Q"),
+            "aQ\u{200D}b"
+        );
+        assert_eq!(
+            replace_unless_extended("a\u{600}'b", '\'', "Q"),
+            "a\u{600}Qb"
+        );
+        assert_eq!(
+            replace_unless_extended("''\u{301}'", '\'', "Q"),
+            "Q'\u{301}Q"
+        );
+        assert_eq!(replace_unless_extended("", '\'', "Q"), "");
     }
 
     #[test]
@@ -277,6 +470,42 @@ mod tests {
         assert_eq!(last_path_component("/work/app"), "app");
         assert_eq!(last_path_component("app"), "app");
         assert_eq!(last_path_component(""), "");
+    }
+
+    #[test]
+    fn lowercase_maps_each_scalar_alone() {
+        assert_eq!(lowercase_scalars("ΟΔΟΣ"), "οδοσ");
+        assert_eq!(lowercase_scalars("İx"), "i\u{307}x");
+        assert_eq!(lowercase_scalars("STRASSE-ß"), "strasse-ß");
+        assert_eq!(lowercase_scalars("Ⅻ"), "ⅻ");
+    }
+
+    #[test]
+    fn letters_and_numbers_by_first_scalar() {
+        for kept in [
+            "a",
+            "é",
+            "e\u{301}",
+            "项",
+            "½",
+            "٣",
+            "²",
+            "Ⅻ",
+            "一",
+            "a\u{20DD}",
+        ] {
+            assert!(is_letter_or_number(kept), "{kept:?}");
+        }
+        for kept in [
+            "\u{F882}", "\u{F89A}", "\u{F8A7}", "\u{F8B8}", "\u{F8C1}", "\u{F8D6}",
+        ] {
+            assert!(is_letter_or_number(kept), "{kept:?}");
+        }
+        for replaced in [
+            "-", " ", "_", ".", "🚀", "\u{301}", "!", "", "\u{F881}", "\u{F8D7}", "\u{F8FF}",
+        ] {
+            assert!(!is_letter_or_number(replaced), "{replaced:?}");
+        }
     }
 
     #[test]

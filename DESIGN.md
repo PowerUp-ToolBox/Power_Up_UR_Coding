@@ -3003,3 +3003,770 @@ Ticket #155's manual check, that opencode and Codex sessions behave as
 before, needs a run with the real agents. Agents working on the slice may
 not start real ACP agents or npx bridges (CLAUDE.md), so it is not recorded
 here and stays open until a maintainer runs it before #155 closes.
+
+# v2.14 addendum — config, transcript, hooks merge, text safety and speech text move into the Rust core (stage 2.5)
+
+Recorded 2026-10-29 for spec #100 (tickets #156–#160, ADR 0011, ADR 0012,
+plan stage 2 step 5), built up ticket by ticket; this text covers #156,
+the configuration schema, #157, the transcript's JSON Lines, #158, the
+hooks merge, #159, the remote text safety rules, and #160, the speech
+text rules, the stage's last ticket: with it stage 2.5 is complete, and
+no ledger row the slice owns is pending. It supersedes
+v2.11 C's "`Action`'s synthesized
+`Encodable` and the config writer (until slice 2.5)": the core reads and
+writes config.json since this slice and `Action` is a plain value. The
+on-disk format, every default and every tolerance rule of the config
+sections of this document (v1.4, v2.4 B and C, v2.5, v2.7 B) are unchanged.
+v2.12 B (plain functions and objects, no callbacks) applies as written.
+For #157 it supersedes v1.6's "`TranscriptEntry` gains `Codable`" and
+`fileURL(forProjectDir:) -> URL`: the core writes and reads each line and
+names each project's file, `TranscriptEntry` is a plain value with an
+`init(id:kind:text:date:)` for an entry read back, and `fileURL` returns
+`URL?`. The transcripts folder, the file names and the line format of v1.6
+are unchanged, except that a line's members now come in a fixed order
+(HK-416).
+For #158 the `HookInstaller` API of v1.4, v1.10 and v2.2 keeps its shape:
+`hookCommand()` and `hookScriptBody(port:token:)` now return an optional
+(nil only when the core fails), `hookEvents` is a computed property, and
+`settingsBytes(fromCoreJSON:path:)` is new. What install and uninstall do
+to `~/.claude/settings.json`, the hook script and the install state are
+unchanged, apart from the recorded differences of D (HK-417).
+For #159 the `RemoteControlService` API of v1.4 keeps its shape
+(`refreshStatus`, `sendText`, `sendKey`, `cmuxWorkspaces` of
+`CmuxWorkspace` rows with `ref`, `title` and `selected`; `CommandResult`
+stays the process runner's type). Its private text helpers
+(`flattenLineBreaks(in:)`, `escapeSafeSegments(_:)`, `parseWorkspaces(_:)`,
+`stripStatusGlyph(_:)`, `condense(_:maxChars:)`,
+`failureMessage(action:result:)`) are deleted for the `CoreBridge`
+wrappers of B, and the injector's own rules become internal so they can be
+tested: `Route`, `route(for:)`, `trimmedOrNil(_:)`,
+`autoTargetWorkspace(in:)` and `targetArguments(workspace:surface:)`. What
+reaches the target and every message are unchanged, apart from what a
+failed core call does (B).
+For #160 it supersedes the TTSService contract's `speechText(fromMarkdown:
+maxChars:)` with its rules, v1.2 A's `dominantLanguageCode(of:)`, its
+localized phrases and step 1 of its resolution order, v1.12's
+`SummaryService.prompt(for:)` with its rejection rule, the
+`summaryMinimumReplyLength` and `TTSService.spokenReply` of v1.12's
+AppState behavior, and the `TTSService.speechText` call in the first
+behavior spec's `turnCompleted`: these and
+`TTSService.spokenReply(fromMarkdown:maxChars:)` are deleted for the
+`CoreBridge` wrappers of B, as are the internal
+`TTSService.voiceLanguage(for:language:)`,
+`SummaryService.usableSummary(_:for:)` and
+`AppState.wantsSummary(of:speakSummaries:)` that the ticket's first commit
+extracted so the tables could play them. `TTSService.speak(_:voiceID:rate:
+language:)`, `rankedVoices`, `isExcludedVoiceIdentifier`,
+`availableVoices` and SummaryService's `arguments(model:)`, `summarize`
+and `cancel` keep their shape. What a reply sounds like, when it is
+summarized and which voice reads it are unchanged, apart from the accepted
+language differences of D (HK-420 to HK-425) and what a failed core call
+does (B).
+
+The core gains `config` (`AppConfig`, `load_config`, `encode_config`,
+`seed_project_bookkeeping`, the defaults and the fixed vocabularies) and,
+beside the slice 2.3 reader that moved from `harness::json` to a neutral
+`json` module, `json::decoder` (config.json read as Swift's `JSONDecoder`
+reads it) and `json::encoder` (written as `JSONEncoder` writes it).
+With #157 it gains `transcript` (`TranscriptEntry`, `TranscriptKind`,
+which the session machine now shares, `entry_line`, `decode_line`,
+`load_tail`, `file_name` and the two limits), a private `sha256`, the text
+helpers `lowercase_scalars` and `is_letter_or_number`, and the compact
+writer `json::encoder::to_swift_compact`.
+With #158 it gains `hooks` (`HOOK_EVENTS`, `hook_command`,
+`hook_script_body`, `is_installed`, `install_state`, `install_edit`,
+`uninstall_edit`, `InstallState`, `SettingsEdit`, `SettingsRefusal`); the
+slice 2.3 reader's numbers keep their literal beside their value
+(`json::JsonNumber`), `json::write_verbatim` writes a value back for
+Foundation to read, and `text::replace_unless_extended` is Foundation's
+`replacingOccurrences` for one character.
+With #159 it gains `text_safety` (`flatten_line_breaks`,
+`escape_safe_segments` with `MAX_SEND_SPLITS`, `parse_workspaces` into
+`CmuxWorkspace` rows, `strip_status_glyph`, `condense` with an `i64` limit,
+and `failure_message` for a `CommandResult`), and `text` gains
+`trim_whitespaces` (Foundation's narrower `whitespaces` set),
+`ends_with_clusters` (`hasSuffix`) and `split_once_on_space` (`split`
+with one split). The slice 2.3 `text::condense` is the cut for limits of 0
+or more.
+With #160 it gains `speech` (`spoken_reply` with its `SpokenReply`,
+`speech_text`, `dominant_language` and `cjk_script_language` with their
+gates `MINIMUM_LETTERS`, `CJK_SHARE` and `CONFIDENCE_GATE`,
+`voice_language`, the phrases and `SENTENCE_ENDERS`, and the summary rules
+`wants_summary`, `usable_summary`, `summary_prompt` and
+`SUMMARY_MINIMUM_REPLY_LENGTH`), whose private `markdown` module holds one
+hand-written pass per NSRegularExpression the app ran and private
+`evidence` module the alphabets and function-word lists a Latin- or
+Cyrillic-script answer is checked against (HK-425), and the core's
+first dependency beyond serde and unicode-segmentation: whatlang
+`=0.18.0`, a pure-Rust trigram language detector (MIT, with no threads
+and no I/O; its dependencies are permissive, `rust/deny.toml` admits
+them, and `rust/THIRD-PARTY-LICENSES.md` lists them).
+
+## A. Bridge surface
+
+Generated by uniffi into module `PowerUpCore` from
+`rust/powerup-core-ffi/src/config.rs`, with v2.12's conventions (a `Core`
+prefix, uniffi's spelling, every call `throws CoreBridgeError`).
+
+| Generated Swift | Shape |
+| --- | --- |
+| `struct CoreAppConfig` | the 35 settings of `AppConfig`, same order, uniffi's spelling (`lastSessionId`, `ttsVoiceId`, `localeId`, `audioInputUid`, `audioOutputUid`, `controllerDeviceId`, `remoteAppBundleId`, `sessionIdsByProject`); `ttsRate: Float`, `maxSpokenChars: Int64`, `listenerPort: Int64`, `deviceMappings: [String: [String: CoreAction]]` |
+| `enum CoreConfigLoad` | `loaded(config: CoreAppConfig, backupBeforeSave: Bool)`, `corrupt` |
+| `struct CoreConfigVocabulary` | `harnessKinds, acpAgents, controlModes, remoteTargetKinds: [String]`, in Settings order |
+
+Functions: `defaultConfig() -> CoreAppConfig`, `loadConfig(bytes: Data) ->
+CoreConfigLoad`, `encodeConfig(config:) -> Data` (UTF-8, no trailing
+newline), `seedProjectBookkeeping(config:) -> CoreAppConfig`,
+`configVocabulary() -> CoreConfigVocabulary`. The mapping-only export of
+slice 2.2, `loadDeviceMappings(configJson:)` and `CoreMappingLoad`, is
+deleted: the mapping subtree now crosses inside the whole config
+(`mapping::load_device_mappings` stays in the core for
+`mapping/config-load.json`).
+
+From `rust/powerup-core-ffi/src/transcript.rs` (#157):
+
+| Generated Swift | Shape |
+| --- | --- |
+| `enum CoreTranscriptKind` | `user`, `assistant`, `tool`, `system`, `error` (moved here from the session bridge, which uses the same type) |
+| `struct CoreTranscriptEntry` | `id: String` (a `uuidString`), `kind: CoreTranscriptKind`, `text: String`, `dateSeconds: Double` (seconds since 1970) |
+| `struct CoreTranscriptLoad` | `entries: [CoreTranscriptEntry]` (oldest first), `rewrite: Data?` (the file's new bytes when it outgrew the limit) |
+| `struct CoreTranscriptLimits` | `maxStoredEntries: UInt32` (2000), `defaultRestoreCount: UInt32` (200) |
+
+Functions: `transcriptLine(entry:) -> Data` (one line, LF included),
+`transcriptLoad(bytes: Data, maxEntries: UInt32) -> CoreTranscriptLoad`,
+`transcriptFileName(standardizedPath:) -> String` (`<slug>-<hash>.jsonl`)
+and `transcriptLimits() -> CoreTranscriptLimits`.
+
+From `rust/powerup-core-ffi/src/hooks.rs` (#158):
+
+| Generated Swift | Shape |
+| --- | --- |
+| `enum CoreHookInstallState` | `notInstalled`, `installed`, `outOfDate` |
+| `enum CoreSettingsRefusal` | `invalidJson`, `hooksNotAnObject`, `eventNotAnArray(event: String)` |
+| `enum CoreSettingsEdit` | `unchanged`, `write(json: Data)` (the whole new file as compact UTF-8 JSON, every number spelled as the file spelled it), `refused(refusal: CoreSettingsRefusal)` |
+
+Functions: `hookEvents() -> [String]`, `hookCommand(scriptPath:) -> String`,
+`hookScriptBody(port: Int64, token:) -> String`,
+`hooksInstalled(settings: Data?, scriptPath:) -> Bool`,
+`hookInstallState(settings: Data?, scriptPath:, scriptOnDisk: Data?,
+port: Int64, token:) -> CoreHookInstallState`,
+`hookInstallEdit(settings: Data?, scriptPath:) -> CoreSettingsEdit` and
+`hookUninstallEdit(settings: Data?, scriptPath:) -> CoreSettingsEdit`. A nil
+`settings` or `scriptOnDisk` means there is no such file.
+
+From `rust/powerup-core-ffi/src/text_safety.rs` (#159):
+
+| Generated Swift | Shape |
+| --- | --- |
+| `struct CoreCmuxWorkspace` | `reference: String` (the `ref`: `workspace:N` or a bare UUID; `ref` is a Rust keyword), `title: String` (without its activity glyph), `selected: Bool` |
+| `struct CoreCommandResult` | `status: Int64`, `standardOutput: String`, `standardError: String`, `timedOut: Bool`, `spawnFailed: Bool` |
+
+Functions: `flattenLineBreaks(text:) -> String`,
+`escapeSafeSegments(text:) -> [String]` (empty text: no segment),
+`parseWorkspaces(output:) -> [CoreCmuxWorkspace]`,
+`stripStatusGlyph(title:) -> String`,
+`condense(text:maxChars: Int64) -> String` and
+`failureMessage(action:result: CoreCommandResult) -> String`. They take and
+return strings and values only: none runs cmux or posts a keystroke.
+
+From `rust/powerup-core-ffi/src/speech.rs` (#160):
+
+| Generated Swift | Shape |
+| --- | --- |
+| `struct CoreSpokenReply` | `text: String` (empty when nothing speakable is left), `language: String` (the lowercased primary subtag the phrases were chosen for, `"en"` when undecided) |
+
+Functions: `spokenReply(markdown:maxChars: Int64) -> CoreSpokenReply`,
+`speechText(markdown:maxChars: Int64) -> String`,
+`dominantLanguage(text:) -> String?` (nil: undecided),
+`voiceLanguage(text:language: String?) -> String`,
+`wantsSummary(reply:speakSummaries: Bool) -> Bool`,
+`usableSummary(summary: String?, reply:) -> String?` (a nil summary: the
+summarizer gave none) and `summaryPrompt(reply:) -> String`. A `maxChars`
+of 0 or less never cuts. They take and return strings and decisions only:
+none picks a voice, speaks or runs the summarizer.
+
+## B. Swift wrappers and the failure policy
+
+`Sources/PowerUp/CoreBridgeConfig.swift` extends `enum CoreBridge` and
+speaks the app's `AppConfig`, converting field by field (`Int(clamping:)`
+for the two Int64s):
+
+```swift
+enum ConfigLoad: Equatable { case loaded(AppConfig, backupBeforeSave: Bool), corrupt }
+struct ConfigVocabulary: Equatable { let harnessKinds, acpAgents, controlModes, remoteTargetKinds: [String] }
+static func defaultConfig() -> AppConfig?
+static func loadConfig(_ data: Data) -> ConfigLoad?
+static func encodeConfig(_ config: AppConfig) -> Data?
+static func seedProjectBookkeeping(_ config: AppConfig) -> AppConfig?
+static func configVocabulary() -> ConfigVocabulary?
+```
+
+`AppConfig` keeps its stored properties, memberwise initializer, the
+`mapping` view and its helpers, but is no longer `Codable`. New:
+`AppConfig.decoded(from: Data) throws -> AppConfig` (the core's reading;
+throws `ConfigFileError.corrupt` or `.coreUnavailable`), and
+`ConfigStore.encode(_:) throws -> Data` now returns the core's bytes.
+`AppConfig.defaultConfig()` and the four vocabulary lists
+(`harnessKindOptions`, `acpAgentOptions`, `controlModeOptions`,
+`remoteTargetKinds`) come from the core.
+
+**Failure policy.** A bridge error is a core bug (the core never fails on
+these inputs) and is logged under category `core`. A failed `defaultConfig`
+or `configVocabulary` falls back to `AppConfig.coreUnavailableDefaults` and
+literal lists, which `AppConfigTests.testCoreUnavailableDefaultsMatchTheCore`
+pins equal to the core's. A failed `loadConfig` is never taken for a corrupt
+file: ConfigStore keeps the file, copies it once to config.pre-profiles.json
+and runs on the defaults. A failed `encodeConfig` throws, and `save()`
+swallows it as it swallows every write failure, so nothing is written. A
+failed `seedProjectBookkeeping` leaves the config as it is.
+
+`Sources/PowerUp/CoreBridgeTranscript.swift` (#157) speaks the app's
+`TranscriptEntry` (`id.uuidString` and `date.timeIntervalSince1970` one
+way, `UUID(uuidString:)` and `Date(timeIntervalSince1970:)` the other):
+
+```swift
+struct TranscriptLoad: Equatable { let entries: [TranscriptEntry]; let rewrite: Data? }
+static func transcriptLine(_ entry: TranscriptEntry) -> Data?
+static func transcriptLoad(_ data: Data, maxEntries: Int) -> TranscriptLoad?
+static func transcriptFileName(standardizedPath: String) -> String?
+static var transcriptLimits: (maxStored: Int, restoreCount: Int)
+```
+
+Failure policy for the transcript: persistence is best-effort (HK-178), so
+a failed call persists or restores nothing and never fails the session. No
+line means nothing is appended; no file name means `fileURL` is nil and the
+store neither appends nor loads; no load means an empty restore, and the
+file is never rewritten. A failed `transcriptLimits` falls back to 2000 and
+200, which `TranscriptStoreTests.testLimitsAreTheCores` pins equal to the
+core's.
+
+`Sources/PowerUp/CoreBridgeHooks.swift` (#158) speaks
+`HookInstaller.InstallState` and two value types of its own:
+
+```swift
+enum SettingsRefusal: Equatable { case invalidJSON, hooksNotAnObject, eventNotAnArray(String) }
+enum SettingsEdit: Equatable { case unchanged, write(Data), refused(SettingsRefusal) }
+static var hookEvents: [String]
+static func hookCommand(scriptPath: String) -> String?
+static func hookScriptBody(port: Int, token: String) -> String?
+static func hooksInstalled(settings: Data?, scriptPath: String) -> Bool
+static func hookInstallState(settings: Data?, scriptPath: String, scriptOnDisk: Data?,
+                             port: Int, token: String) -> HookInstaller.InstallState
+static func hookInstallEdit(settings: Data?, scriptPath: String) -> SettingsEdit?
+static func hookUninstallEdit(settings: Data?, scriptPath: String) -> SettingsEdit?
+```
+
+`HookInstaller` passes `hookScriptURL().path` as the script path, reads the
+settings (nil for no file; a read failure still throws `fileError`) and
+the script, and carries out the edit: `.unchanged` writes nothing and takes
+no backup, `.write` goes through `settingsBytes(fromCoreJSON:path:)` (the
+formatting half of the writer, no I/O) and the numbered backup and atomic
+write, and each refusal throws the error text the installer always threw.
+
+Failure policy for the hooks: a failed call never touches a file the
+person owns. No edit throws "couldn't rewrite … safely" and leaves
+settings.json alone; no script body throws `fileError` before anything is
+written, so an empty script is never installed; a failed state reads as
+`notInstalled` and a failed `hooksInstalled` as false, so Settings offers
+an install; a failed `hookEvents` is empty and a failed `hookCommand` nil
+(only tests read them: the app registers through the edits).
+
+`Sources/PowerUp/CoreBridgeTextSafety.swift` (#159) speaks the service's
+`CmuxWorkspace` and `RemoteControlService.CommandResult` (`Int64(status)`
+one way, `reference` as `ref` the other):
+
+```swift
+static func flattenLineBreaks(_ text: String) -> String?
+static func escapeSafeSegments(_ text: String) -> [String]?
+static func parseWorkspaces(_ output: String) -> [CmuxWorkspace]?
+static func stripStatusGlyph(_ title: String) -> String?
+static func condense(_ text: String, maxChars: Int) -> String?
+static func failureMessage(action: String, result: RemoteControlService.CommandResult) -> String
+```
+
+`sendText` flattens the text before any route, the injector seam included;
+the cmux route asks for the segments before it resolves the target and
+sends one `cmux send -- <segment>` per segment; `refreshStatus` and the
+send-time target choice read `list-workspaces` through `parseWorkspaces`;
+every failed cmux command is reported through `failureMessage`.
+`parseWorkspaces` already strips the glyph and `failureMessage` already
+condenses, so only the tests call those two wrappers directly.
+`flattenLineBreaks` runs on the main actor, inside `sendText`; the other
+calls run on the service's background queue; `CoreBridge` is safe from
+either.
+
+Failure policy for remote text: a failed call never lets raw text through,
+since a line break typed into a terminal is Enter. No flattened text or no
+segments means nothing is typed or sent, on any route, and the completion
+reads "PowerUp couldn't make that text safe to type, so it didn't send
+anything. Try again." (`textNotPreparedMessage`). A workspace list the
+core could not read is never taken for "no workspaces" and nothing in it
+is chosen as the target: at send time the send stops with "PowerUp
+couldn't read cmux's workspace list — pick a workspace in Settings →
+Remote.", and the status refresh shows no workspaces. A failed
+`failureMessage` reads "<action> failed.", so the failure is still
+reported; a failed `stripStatusGlyph` or `condense` is nil.
+
+`Sources/PowerUp/CoreBridgeSpeech.swift` (#160) speaks the services' own
+shapes (a tuple for the spoken reply, `Int` limits):
+
+```swift
+static func spokenReply(fromMarkdown markdown: String, maxChars: Int) -> (text: String, language: String)?
+static func speechText(fromMarkdown markdown: String, maxChars: Int) -> String?
+static func dominantLanguage(of text: String) -> String?
+static func voiceLanguage(for text: String, language: String?) -> String
+static func wantsSummary(of reply: String, speakSummaries: Bool) -> Bool
+static func usableSummary(_ summary: String?, for reply: String) -> String?
+static func summaryPrompt(for reply: String) -> String?
+```
+
+AppState's `speakReply` asks `wantsSummary` whether a completed reply goes
+to the summarizer, and speaks the full reply (`speakFullReply`), the
+summary (with a `maxChars` of 0) and Replay (`speakLastReply`) through
+`spokenReply`, handing its language to `TTSService.speak`; announcements
+keep passing `"en"`. `TTSService.resolveVoice` takes its language from
+`voiceLanguage` and keeps everything after it. SummaryService's detached
+task writes the stdin through `summaryPrompt`, runs the process and checks
+the answer with `usableSummary`. `speechText` and `dominantLanguage` serve
+the tests and the fixture runner. The reply rules run on the main actor,
+the prompt and the check on the detached task; `CoreBridge` is safe from
+either.
+
+Failure policy for speech: a failed call never speaks raw markdown or
+fenced code. A spoken reply the core could not make, for the full reply or
+Replay, speaks "Sorry, I couldn't read that reply aloud." in English
+(`AppState.unreadableReplyPhrase`, private) instead; a reply that is only
+markup still speaks nothing, and its Replay still buzzes. A summary whose
+spoken text fails falls back to the full reply, like an empty one; a
+failed `summaryPrompt` runs no process and the completion comes with nil;
+a failed `usableSummary` is nil and a failed `wantsSummary` false, so the
+full reply is spoken (with no model call for the latter); a failed
+`dominantLanguage` reads as undecided (English); a failed `voiceLanguage`
+is the caller's language, else `"en"`. No test can make the core fail, so
+these paths are pinned by their doc comments.
+
+## C. What moved and what stayed
+
+Moved into `powerup-core`, unchanged in behaviour: the schema and its
+defaults (the 0.5 speech rate as a literal, so the core never links
+AVFoundation; HK-159), every key's tolerance (HK-155 to HK-158, HK-018), the
+corrupt-file decision (HK-160), the pre-profiles backup decision (HK-014,
+now returned with the whole config), the exact save bytes (HK-162) and the
+pre-multi-project migration (HK-164), which AppState applies once at
+launch and writes only when it changes something.
+
+Stayed in Swift: the file, its path and the `ConfigStore(fileURL:)` test
+seam (HK-163), reading the bytes, the 0.5 s debounce and the atomic write
+with failures swallowed (HK-161), moving a corrupt file to
+config.json.bak, the once-only copy to config.pre-profiles.json, and
+minting the listener token (HK-168). `JSONValue` moved to the test target,
+its only user.
+
+Transcript (#157). Moved, unchanged in behaviour: how a line is written and
+read (HK-175), how a file loads, compacts past 2000 entries and returns the
+newest 200 (HK-176), and the file name: slug and SHA-256 prefix (HK-174).
+Stayed in Swift: the transcripts folder and the support-directory seam
+(HK-179), standardizing the project path with `URL.standardizedFileURL`
+(which on macOS also decomposes accents, voiced kana and Hangul; the core
+hashes the bytes it is given), the append handle, the atomic rewrite with
+the core's bytes, swallowing every I/O failure (HK-178), and AppState's
+800-entry window with the restore marker that is never persisted (HK-177).
+
+Hooks (#158). Moved, unchanged in behaviour: the five events and their
+order (HK-180), the quoted command (HK-181), the legacy upgrade
+(HK-182), what counts as ours (HK-183), the script's text, the token's
+escaping and the port clamp (HK-184 to HK-186), the install state
+(HK-187 to HK-189), the merge with its skip-write, pass-through and
+refusals (HK-190 to HK-192) and the uninstall with its pruning (HK-195).
+Stayed in Swift: the settings path and the support directory with their
+test seams (HK-196), reading both files, the numbered backup (HK-193),
+the settings writer (HK-194, HK-417: Foundation's `JSONSerialization`
+with sorted keys, whose collation and number spelling the core would need
+ICU to reproduce; it formats the core's JSON, whose number literals are
+the person's, so the bytes are the ones it wrote before), and the atomic
+0755 script write (HK-197). Ticket #158 asks that an install missing an
+event report not installed; today such an install reads `outOfDate`,
+which is what Settings turns into its reinstall prompt, and behaviour must
+not change, so the core keeps `outOfDate` and the tables prove that a
+missing event never reads `installed` (without Stop, `notInstalled`;
+HK-188).
+
+Remote text (#159). Moved, unchanged in behaviour: flattening every line
+break before any delivery route (HK-198), the escape-safe `cmux send`
+segments with their cap of 12 splits, which always join to the flattened
+text (HK-199 to HK-201, HK-419), parsing `cmux list-workspaces` with its
+selection markers and ref check (HK-202, HK-203; the legacy-notice guard of
+HK-299 moved with the parser), stripping a title's activity glyph
+(HK-205), condensing cmux output (HK-206, the cmux part of HK-173) and the
+failure message (HK-207). Stayed in Swift, the injector: the route for a
+target kind with its cmux fallback and the bundle id (HK-208, HK-209), the
+target choice and its `--workspace`/`--surface` arguments, which run
+`list-workspaces` (HK-204), running cmux (the `--` separator, the pauses,
+CMUX_QUIET, the socket password, binary resolution, the pipes and
+deadlines; HK-296 to HK-306), the exactly-once completion and the injector
+seam (HK-307, HK-308), and Accessibility typing (HK-309 to HK-314). Each
+OS has its own injector (CONTEXT.md), so these stay with the platform;
+HK-204, HK-208 and HK-209 had no test and `RemoteRoutingTests` now pins
+them. The one change in order: the cmux route asks for the segments before
+it lists the workspaces, so no `list-workspaces` runs for text that would
+not be sent; segmentation being pure, a working core sends exactly as
+before.
+
+Speech (#160). Moved, unchanged in behaviour: the code placeholder before
+the language decision (HK-214), the decision made once with only Chinese
+getting localized phrases (HK-211), the fixed stripping order (HK-215),
+the cut at the last sentence ender with its localized note (HK-216, the
+speech part of HK-173), the language decision's gates (HK-212, HK-213,
+with whatlang in place of NLLanguageRecognizer, CJK decided by its script
+alone and the accepted differences of D), the caller's language winning
+over detection (HK-210), and the summary rules: the 350-Character
+threshold, the prompt and which answer is spoken (HK-169, HK-170,
+HK-172). Stayed in Swift: voice
+resolution and ranking with the explicit voice, the exclusions and the
+fallback chain (HK-336, HK-337), the simplified or traditional Chinese
+region, which a recognizer constrained to the two scripts picks within the
+best quality tier (HK-335: it chooses a voice, not a language, so
+`TTSService` keeps it and `import NaturalLanguage`), the voice list
+(HK-338), the synthesizer, the routed render and audio routing (HK-329 to
+HK-334, HK-340), the recorder (HK-339), the summarizer process with its
+arguments, timeout and latest-wins (HK-280 to HK-285), and in AppState the
+English announcements (HK-210), the generation counter that drops a
+summary arriving after its moment, the "Summary: …" entry and the
+fallbacks to the full reply (HK-169, HK-171). The engines and voices are
+each OS's own (ADR 0011); the text rules are shared, so every OS reads a
+reply the same and routes it to the same language.
+
+## D. Recorded rules
+
+- config.json is read as `JSONDecoder` reads it, not as `JSONSerialization`
+  (HK-412). A scan of the structure can fail the whole file (encoding,
+  whitespace, nesting past 512 containers, a stray token, a non-object
+  root, a root key that does not convert); a value is converted only when a
+  field reads it, so a bad number or string costs that one field its
+  default. A nested object's keys convert only when a field reads that
+  object, so a bad key inside an unknown key's value is ignored while one
+  inside `sessionIDsByProject` fails that field. Found by the differential
+  below; the plan had assumed every key converted at scan time.
+- Numbers convert as measured (HK-413): an Int through its double below
+  2^53 (so `1e-400` reads as 0) and through Decimal from 2^53 to 2^63 (cut
+  toward zero); a Float rounded once from the decimal; Foundation's
+  true-zero check reads four bytes at a time, so `0.0e5` is zero but `0e5`
+  fails its field. A literal of more than 38 significant digits above 2^53
+  is cut where Decimal's own rounding was not measured.
+- The save is `JSONEncoder` with `[.prettyPrinted, .sortedKeys]`, byte for
+  byte (HK-414): keys in Unicode scalar order, `"key" : value`, empty
+  containers around a blank line, `\/`, Float in Swift's shortest digits
+  and layout. `config/round-trip.json` compares every case byte for byte,
+  the first being a config.json the macOS app wrote.
+- Canonically equivalent keys (`/é` precomposed and decomposed) are kept
+  apart; Swift's dictionaries merged them (HK-415).
+- Before the Swift path was deleted, a scratch differential compared it
+  with the core on 40,000 generated config.json files (four seeds: wrong
+  types, lazily invalid tokens, duplicates, trailing commas, BOM and
+  UTF-16/32, deep mapping payloads, structural damage): saved bytes,
+  corrupt or not, and the backup decision. After the nested-key fix it
+  found no disagreement.
+- Transcript lines (#157, HK-416, HK-175): the core writes a line's
+  members as id, kind, text, date. Swift's `JSONEncoder` without
+  `.sortedKeys` wrote them in a hash order that changed from launch to
+  launch, so no line was ever byte-stable, and lines read by key: every
+  line an older build wrote loads
+  (`TranscriptStoreTests.testPersistedLinesFromBeforeTheSwapLoad`). A line reads through the same
+  `json::decoder` as config.json; the id reads as `UUID(uuidString:)` reads
+  it, as a C string, so an id followed by a NUL and anything reads as that
+  id. A compaction writes each kept date as a `Date` holds it, through the
+  2001 reference date and back (0.1 becomes 0.10000002384185791), as
+  Swift's rewrite of its `Date` values did.
+- The file name (HK-174) follows Swift's `String` and `URL`: lowercasing
+  scalar by scalar (no final sigma), `Character.isLetter`/`isNumber` on
+  the first scalar (macOS also calls 35 scalars of Apple's private-use area
+  letters), each step re-reading the clusters, the cut at 40 Characters,
+  and one leading U+FEFF dropped as `URL.lastPathComponent` drops it.
+- Of two equally short spellings of a Float or Double, Swift's
+  `description` writes the one ending in an even digit, where Rust's
+  formatter rounds the tie up (HK-414). `json::encoder` breaks ties to even
+  since #157, which also corrects config.json's writer of #156 for a value
+  such as a `ttsRate` of 62117.3125.
+- Before the Swift transcript code was deleted, a scratch differential
+  compared it with the core over six seeds: every Unicode scalar as a
+  folder name, 60,000 generated folder names, 60,000 generated lines,
+  12,000 written entries, 360 loaded files (compactions included) and some
+  700,000 dates and rates chosen to land on rounding ties. It found the
+  NUL-terminated id, the dropped U+FEFF, the private-use letters and the
+  float ties; after the fixes, no disagreement.
+- The hooks merge (#158, HK-417): settings.json is read with the slice 2.3
+  `JSONSerialization` reader, and the edit comes back as compact JSON that
+  keeps every number's literal, writes only the first of two equal keys
+  (an edit never uncovers a later duplicate it removed) and doubles a
+  leading U+FEFF, because Foundation drops one when it reads the text
+  back. Recorded differences: a UTF-16 or UTF-32 settings.json is refused
+  as invalid JSON where Foundation read it (Claude Code reads UTF-8 only;
+  `hooks/install.json` "a UTF-16 file is refused", synthetic); a number
+  Foundation cannot read (more than 17 digits with an exponent Decimal
+  cannot hold) no longer fails the whole file in the core, so such a file
+  can read as installed or need no change, while any write still goes
+  through Foundation, which refuses it as invalid JSON as before; and
+  canonically equivalent keys spelled differently are both kept, where
+  Swift's dictionary merged them.
+- The command and the script are compared byte for byte (HK-418), where
+  Swift compared Strings by canonical equivalence; the app's own path and
+  token never tell the two apart.
+- Foundation's `replacingOccurrences` skips a single quote only when a
+  Grapheme_Cluster_Break=Extend scalar follows it; a spacing mark or ZWJ
+  after it, or a prepended scalar before it, does not stop the match,
+  though each joins the quote's Character (measured against every scalar;
+  HK-181). The token is escaped per Character as Swift walked it, so a
+  joined backslash, dollar or backtick stays as it is, and U+1FEF counts as
+  a backtick (HK-185).
+- Before the Swift installer code was deleted, a scratch differential
+  compared it, copied pure, with the core and the new writer over 90,000
+  generated settings files (nine seeds) for install, uninstall,
+  isInstalled and the state against random ports, tokens and scripts, and
+  over 60,000 random paths and tokens for the command and the script. It
+  found the quote rule above, which the core first had as a cluster rule;
+  after the fix only the three recorded classes remained, each counted.
+- Remote text follows Swift's `String` as the macOS app used it (#159):
+  flattening works on scalars, so a break that a combining mark follows is
+  flattened too; everything else works on Characters, and the trims are
+  Foundation's `whitespacesAndNewlines` for a list line and `whitespaces`
+  after a marker or a glyph. Segmentation compares whole Characters: a
+  backslash-n whose n a combining mark extends, or whose backslash a
+  prepended scalar (U+0600) joins, is not split, though its bytes still
+  hold backslash-n, which cmux may read as Enter (not verified live). Kept
+  for parity, so every implementation agrees (HK-419).
+- `cmux list-workspaces` lines are split on the LF Character only, so CRLF
+  output, which cmux on macOS never prints, is one row; any text after
+  `workspace:` is a ref, and a bare UUID is read as `UUID(uuidString:)`
+  reads it: the canonical 8-4-4-4-12 hex form, as a C string, so a valid
+  UUID that a NUL follows is accepted (measured on macOS 27.2; HK-203). The
+  activity glyphs are Braille and Dingbats less the 15 Dingbats with
+  Emoji_Presentation, a table measured with `Unicode.Scalar.Properties` on
+  macOS 27.2 (HK-205). A negative `condense` limit always cuts, to the
+  first Character and `…` (only `…` for empty text), as Swift's `Int` did;
+  the app passes 160 and 200.
+- Before the Swift helpers were deleted, `Tests/Fixtures/text-safety/`
+  gained the 48 Swift behaviours no case pinned, each captured from the
+  Swift code (196 cases in the six tables). A scratch differential then
+  compared the Swift functions, copied pure, with the core over 300,000
+  generated inputs in five seeds and found no difference.
+- Speech text follows NSRegularExpression (ICU) as the app used it (#160,
+  HK-215): `\s` is the White_Space property, line breaks included, so a
+  heading or quote marker swallows the blank lines after it; `(?m)^`
+  matches at the start and after U+000A to U+000D, U+0085, U+2028 and
+  U+2029, but not between a CR and its LF (measured with
+  NSRegularExpression on macOS 27.2), and is looked up in the text each
+  pass was given; no regex crate matches those line starts, so each
+  pattern is a hand-written pass. Star bullets pair as italic markers
+  before the bullet rule runs (`* a\n* b\n* c` reads "a b c"), as in
+  Swift. The placeholder becomes the phrase wherever a U+FFFC stands, the
+  input's own ones too, except one a combining scalar extends
+  (`replacingOccurrences`; HK-214); U+200B survives the whitespace
+  collapse but not the final trim; the cut counts Characters and compares
+  each ender as a whole Character, so an ender a combining mark extends
+  is no ender (HK-216, HK-173).
+- The language decision keeps Swift's gates (HK-212, HK-213): empty text
+  is undecided; CJK script decides from a 20% share of the Alphabetic
+  scalars (any kana ja, else any hangul ko, else zh, with the ranges of
+  `language.json`); else a statistical answer needs 25 Alphabetic scalars
+  and a check on how sure it is, and undecided reads as English. Swift
+  trusted the recognizer's zh, ja or ko before the script rule; whatlang's
+  zh, ja or ko is no statistical answer but a count of scripts, which takes
+  the whole Halfwidth and Fullwidth Forms block (U+FF00..U+FFEF) for hangul
+  (so "完成！！！" and "はい！！！" came out Korean) and weighs kana against
+  Han by a 5% share of its own, so the core decides CJK by the script rule
+  alone, and a zh, ja or ko the script does not back is undecided (HK-423).
+  The fence placeholder is a space to whatlang, which reads every scalar
+  outside ASCII punctuation and digits as part of a word, so a code block
+  adds nothing to the reply around it (HK-214). The statistical answer is
+  whatlang's, restricted to the 47 languages it shares with
+  NLLanguageRecognizer (listed from the recognizer's hypotheses for every
+  script on macOS 27.2), so the core never names a language the app could
+  not have chosen (HK-422).
+- Swift's check was a confidence above 0.7. whatlang's confidence is its
+  margin over the runner-up, not a probability, and it grows with the
+  length of text at the same lean (HK-424); on the short, terse prose
+  replies are made of it is confidently wrong (English code-review prose
+  French at 0.93 and Portuguese at 0.87, a Czech sentence Portuguese,
+  Swahili Indonesian) and unsure of right answers (Russian at 0.13), so in
+  a Latin or Cyrillic script no gate on it works. There the core checks
+  the answer against the text instead (HK-425): every letter of the
+  answer's script must be one its alphabet writes (ř is no Portuguese
+  letter, і and ў no Russian ones; ASCII fits every Latin alphabet), and
+  the text must hold more of the answer's commonest function words than
+  of any other listed language's whose alphabet the letters fit, and than
+  of English's whatever the letters. Words are runs of Alphabetic scalars,
+  lowercased, a capital İ to i alone (Unicode lowers it to i and a
+  combining dot above, which would end the word and give English an "i"
+  in every Turkish sentence opening with İ). Identifiers, acronyms and
+  labels are no words: a token runs on through letters, digits and a
+  `-`, `_`, `.` or `/` between two of them, and one holding a digit or a
+  joiner (M1, de-serialization, i.e., is_empty), one of two or more
+  letters none of them lowercase (OS, CI) and a single capital a dot
+  follows (the D. of "section D.") is skipped; read as words, they gave
+  Portuguese, Italian, French or Catalan the only function word in a
+  terse English status line. Each of the 24 listed Latin-
+  and Cyrillic-script languages has an alphabet and a list, and the check
+  takes no confidence. An answer in any other script (Arabic, Devanagari,
+  Greek, Hebrew, Thai, …) keeps a confidence gate, above 0.59 on
+  whatlang's scale (HK-421). The value was first tuned on Latin-script
+  sentences, when the gate still held them; the agreement corpus measures
+  it in the scripts it holds now, eleven of their languages: whatlang's
+  right answers there are mostly 1.00 and decide from 0.62, short Hindi
+  and Arabic replies around an identifier (0.48 to 0.57) and one Marathi
+  sentence (0.29) fall under it, and the neighbour whatlang names for a
+  language the core does not answer (Persian, Nepali, Central Kurdish,
+  Pashto) stays under it, at 0.37 or less.
+- Accepted differences, each a case of
+  `Tests/Fixtures/speech/language-agreement.json` with `expected.core`
+  (364 sentences, 85 of them differences), and of three kinds, which both
+  runners enforce: the core undecided; CJK decided by its script where the
+  recognizer named another CJK language; and the language a sentence is
+  written in, the one its case is named after, where the recognizer named
+  another or was undecided. So on the corpus, outside CJK, the core names
+  a language the app did not only when it is the sentence's own. That is
+  a measurement, here and in the differentials below, not a guarantee: no
+  rule keeps the evidence from backing a wrong answer on some other text.
+  The corpus holds at least four sentences of every listed Latin- and
+  Cyrillic-script language and of eleven languages the confidence gate
+  decides (ar, ur, hi, mr, he, el, th, ka, hy, bn, ta), terse English
+  code-review prose, English quoting accented loanwords (crème brûlée,
+  résumé) and terse English status lines whose acronyms, joined tokens,
+  digits and labels are no words (OS, CI, de-serialization, i.e., D1,
+  D.) among the English ones, Turkish opening with a capital İ, and
+  German, French and Swedish naming Café, Hauptstraße and Müller.
+  Han-only text with no kana is zh in the core, where the recognizer knew
+  Japanese words written in kanji (東京駅, 日本語, 新幹線 and
+  合計：１，２３４，５６７円 read ja in the app; 大丈夫 agrees; HK-420); a
+  Japanese reply holds kana, and any kana decides ja in the core, however
+  much Han is around it (株式会社日本経済新聞社代表取締役社長の挨拶 agrees,
+  where whatlang alone said Chinese). The script rule also decides where
+  the recognizer read the words around a quoted script (HK-423): Chinese
+  or Korean quoting a katakana word (「ログイン」) is ja in the core and was
+  zh or ko in the app, Korean with Han (大韓民國 헌법 제１조) is ko and was
+  zh, and Korean with full-width exclamation marks is ko and was ja. Text
+  whose only CJK-looking scalars are full-width forms is undecided in the
+  core where the recognizer said ja (（１２／１２）, ｶﾀｶﾅ), and so is
+  full-width English, which whatlang counts as hangul (HK-423). 73
+  sentences are undecided in the core (HK-421, HK-422, HK-423, HK-425):
+  26 the app read as English anyway, and 47 it read in another language,
+  among them German (the repeated 'Bitte prüfe…' too, which a confidence
+  gate alone read as French, HK-424), Dutch, Czech, Slovak, Croatian,
+  Swedish, Danish and Norwegian (which share most function words),
+  Russian, Bulgarian and Ukrainian, where whatlang's answer was another
+  language or the function words did not settle it (Bulgarian's т.е. is
+  an abbreviation, no word), German, French and Swedish naming Café,
+  Hauptstraße or Müller, where one letter the answer's alphabet does not
+  write vetoes it however long the reply (the veto that keeps whatlang's
+  Portuguese from a Czech reply whose one telling letter is ř), and
+  short Hindi, Arabic and Marathi under the confidence gate. Five languages only the recognizer names (Icelandic, Kazakh, Lao,
+  Tibetan, Cherokee) and languages the core does not answer that the
+  recognizer read as Arabic, Hindi or Urdu (Persian, Nepali, Central
+  Kurdish, Pashto, whose neighbour in whatlang stays under the gate) are
+  undecided in the core;
+  so are some sentences in unlisted languages the recognizer named a
+  Latin- or Cyrillic-script neighbour for (Slovene, Belarusian, Swahili,
+  Galician, Estonian, Serbian), where others agree; and Amharic, which
+  only whatlang names, is undecided in both (HK-422). Two
+  Russian sentences read as Russian in the core where the recognizer said
+  Kazakh, or was undecided (HK-425).
+- The summary rules count Characters (HK-169, HK-170, HK-173): a reply is
+  summarized from 350 Characters, untrimmed; an answer is spoken when,
+  trimmed of `whitespacesAndNewlines`, it is not empty and shorter than
+  max(200, reply Characters / 2, rounding down), the reply counted
+  untrimmed; the prompt is fixed English text with the reply appended as
+  it is (`summary-prompt.json` pins it whole, where the Swift test checked
+  four substrings).
+- Before the Swift speech code was deleted, `Tests/Fixtures/speech/` was
+  captured from it (eight tables), and a scratch differential compared the
+  Swift code, copied pure into an optimized binary, with the core: each of
+  the 13 markdown passes on 70,000 random markdown inputs (it found the
+  CR-LF line-start rule; after the fix no difference), the whole spoken
+  text on 120,000 inputs wherever both chose the same zh or other phrases
+  (no difference), and a debug build of the core on 80,000 inputs (same
+  output, no panic). The language decision was compared on text outside
+  the agreement corpus, with the base Swift `dominantLanguageCode` copied
+  into a scratch binary (HK-421, HK-425). On English: 4,378 distinct lines
+  of DESIGN.md, the docs and the contributor guides, 3,000 replies of one
+  to three of their prose lines, 2,159 lines of this repository's commit
+  messages and 5,535 lines of its source comments, a confidence gate alone
+  named a language the app did not 89 times (French, Catalan, Romanian,
+  Portuguese, German, …); with the evidence it names none, and 55 lines
+  the app read in another language (mostly code, which the recognizer
+  calls Norwegian or Dutch) read in English. On 153 held-out sentences in
+  32 languages, written after the evidence was tuned and none of them in
+  the corpus then, the core agrees 131 times and is undecided 21 times
+  where the app chose a language; it named a language the app did not
+  once, Russian the recognizer read as Kazakh (now a corpus case), and on
+  3,000 replies built from those sentences, a quarter of them with a code
+  block, it agrees 2,836 times, is undecided 136 times and reads that one
+  Russian sentence as Russian 28 times. On the 155 coding replies a
+  reviewer wrote in other languages, the core agrees 123 times and never
+  names a language the app did not, where a confidence gate alone did five
+  times (Czech as Portuguese twice, Slovene as Croatian where the app said
+  Czech, Belarusian as Russian where it said Kazakh, Swahili as Indonesian
+  where it was undecided). Terse English status lines were the exception
+  until identifiers, acronyms and labels stopped counting as words: on
+  7,000 templated change summaries (a verb and one to four nouns, with
+  acronyms, hyphenated and dotted tokens, labels and identifiers with
+  digits among them, the register of a short reply or a spoken summary),
+  the core named Portuguese, French, Italian, Romanian, Catalan or Dutch
+  161 times, 110 where the app read English and 51 where it was
+  undecided (OS as Portuguese "os", CI as Italian "ci", de-serialization
+  as French "de", D. as Catalan "d"); since, none. Re-run on that
+  change, the differentials above name no language they did not before:
+  the English corpora none, the 155 coding replies none the app did not,
+  the held-out sentences and replies the one Russian sentence, while a
+  few dozen English lines move between English and undecided. On 20,000 random strings mixing kana, Han,
+  hangul, full-width forms and CJK punctuation the decisions differ 3,924
+  times (8,143 while the core trusted whatlang's CJK answer, 5,495 of them
+  Japanese read as Korean), and with the full-width comma the only
+  full-width form, 3,412 times (3,836): the differences of HK-423 at
+  random, where the recognizer weighs words and the core scripts (Chinese
+  or Korean holding kana is ja in the core, Chinese holding hangul ko),
+  and text holding only CJK punctuation is undecided where the recognizer
+  said ja.
+
+## E. Left for the maintainer
+
+Ticket #156's acceptance criterion that a macOS-written configuration loads
+unchanged is pinned by the first case of `config/round-trip.json`; a
+maintainer's own config.json loading and saving unchanged on a real launch
+(`open build/PowerUp.app`) is the manual check, and no agent runs it.
+
+Ticket #157's acceptance criterion that transcripts persisted before the
+swap load unchanged is pinned by
+`TranscriptStoreTests.testPersistedLinesFromBeforeTheSwapLoad` (lines the
+old encoder wrote) and
+`transcript/lines.json`; opening a project with a real history from an
+earlier build and seeing it restored is the manual check, and no agent
+runs it.
+
+Ticket #158's acceptance criteria are met by the tables and suites above:
+the installer tests run through the bridge against temporary files and
+never touch the real settings file (`HermeticStorageTests`), and a missing
+event never reads as installed. Installing and removing the hooks from
+Settings on a real machine, and seeing a real Claude Code session read
+back, is the manual check; agents may not touch `~/.claude/settings.json`
+(CLAUDE.md), so no agent runs it.
+
+Ticket #159's first acceptance criterion, the 1.3 fixtures passing in both
+languages, is met: `rust/powerup-core/tests/text_safety.rs` and
+`TextSafetyFixtureTests` / `CmuxReportingFixtureTests`, through the
+bridge, play all six tables. The second, that dictated multi-line text
+injects as one line in remote mode, is the manual check on a real machine
+(cmux and a terminal target); agents may not run `cmux send` or
+`send-key` against real workspaces (CLAUDE.md), so no agent runs it.
+
+Ticket #160's first acceptance criterion, the speech text fixtures passing
+in Rust (and in Swift), is met: `rust/powerup-core/tests/speech.rs` and
+`SpeechFixtureTests`, through the bridge, play all eight tables. The
+second, that the agreement fixture lists any accepted differences, is met
+by `language-agreement.json`'s `expected.core` cases with HK-420 to
+HK-425. The third, that a mixed-language reply reads in the expected
+voices, is the manual check with the app launched as a bundle and speech
+on: a Chinese reply with English identifiers and a fenced code block reads
+in a Chinese voice and says 代码已省略 for the code, an English reply quoting
+a Chinese character or two stays in an English voice, and a Japanese reply
+with kana reads in a Japanese voice. Agents do not play audio (their tests
+record speech instead of speaking, AGENTS.md), so no agent runs it. With
+#160 every ticket of stage 2.5 has landed.

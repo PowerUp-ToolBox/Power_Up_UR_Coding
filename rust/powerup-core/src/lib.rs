@@ -8,16 +8,23 @@
 //! app that holds the microphone permission.
 
 pub mod action;
+pub mod config;
 pub mod harness;
 pub mod hold;
+pub mod hooks;
 pub mod intent;
+pub(crate) mod json;
 pub mod mapping;
 pub mod probe;
 pub mod profile;
 pub mod session;
+mod sha256;
 pub mod slots;
+pub mod speech;
 pub mod status;
 pub mod text;
+pub mod text_safety;
+pub mod transcript;
 pub mod wire;
 
 use std::fmt;

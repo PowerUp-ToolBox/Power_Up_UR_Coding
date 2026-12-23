@@ -31,7 +31,7 @@ jobs:
           count=$(find Tests/Fixtures -type f -name '*.json' | wc -l | tr -d ' ')
           echo "Tests/Fixtures holds $count JSON fixture(s)"
           test "$count" -gt 0 || { echo "::error::Tests/Fixtures holds no JSON fixtures"; exit 1; }
-          for area in session mapping device harness status; do
+          for area in session mapping device harness status text-safety config transcript hooks speech; do
             found=$(find "Tests/Fixtures/$area" -type f -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
             test "$found" -gt 0 || { echo "::error::Tests/Fixtures/$area holds no fixtures"; exit 1; }
           done
@@ -56,7 +56,9 @@ jobs:
           codesign --verify build/PowerUp.app
           # The launch probe, the device layer the app now runs on (2.2), the
           # claude stream parser, line buffer, adapter and session, the status
-          # derivation (2.3), and the ACP adapter and its presets (2.4).
+          # derivation (2.3), the ACP adapter and its presets (2.4), and the
+          # config schema, the transcript, the hooks merge, the remote text
+          # safety rules and the speech text rules (2.5).
           # nm writes to a file: piped into grep -q it dies of SIGPIPE, which
           # the runner's pipefail would report as a missing symbol.
           nm build/PowerUp.app/Contents/MacOS/PowerUp > "$RUNNER_TEMP/powerup-symbols.txt"
@@ -64,7 +66,8 @@ jobs:
                         func_claude_events_from_line method_corelinebuffer_ingest \
                         method_coreclaudeadapter_stdout_event method_coresession_harness_event \
                         func_derived_status method_coreacpadapter_stdout_line \
-                        func_acp_permission_choice; do
+                        func_acp_permission_choice func_load_config func_transcript_load \
+                        func_hook_install_edit func_flatten_line_breaks func_spoken_reply; do
             grep -q "uniffi_powerup_core_ffi_fn_$symbol" "$RUNNER_TEMP/powerup-symbols.txt" \
               || { echo "::error::the app bundle does not link the Rust core ($symbol)"; exit 1; }
           done
