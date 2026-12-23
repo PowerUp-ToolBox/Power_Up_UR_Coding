@@ -121,6 +121,12 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      # The Windows developer harness (DESIGN v2.30) lists the runner's
+      # devices: none, but every Windows device API it calls must work.
+      - name: Developer harness lists devices
+        if: runner.os == 'Windows'
+        run: cargo run --locked -p powerup-platform-windows --bin powerup-dev -- devices
+
   rust-licenses:
     name: Rust licenses
     runs-on: ubuntu-24.04

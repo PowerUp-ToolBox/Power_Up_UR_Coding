@@ -240,7 +240,7 @@ extension CoreBridge.ServerMessage {
 }
 
 extension AppStatus {
-    fileprivate var core: CoreAppStatus {
+    var core: CoreAppStatus {
         switch self {
         case .noController: return .noController
         case .idle: return .idle

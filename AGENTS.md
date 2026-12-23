@@ -69,8 +69,15 @@ Rust and a full Xcode are build requirements, and `scripts/build.sh` fails
 clearly without them. CI runs the cargo job on macOS, Windows and Linux.
 
 - **Workspace.** `rust/` holds `powerup-core` (the logic), `powerup-core-ffi`
-  (the uniffi bridge the macOS app links) and `uniffi-bindgen` (generates the
-  Swift side). The compiler is pinned in `rust/rust-toolchain.toml`.
+  (the uniffi bridge the macOS app links), `powerup-platform-windows` (the
+  Windows platform adapters and the `powerup-dev` harness; it builds on every
+  OS, its Windows code behind `cfg(windows)`) and `uniffi-bindgen` (generates
+  the Swift side). The compiler is pinned in `rust/rust-toolchain.toml`.
+- **Platform adapters.** `powerup_core::platform` defines them as traits, with
+  mocks in `platform::mock` and the rules on top of them in `platform::drive`.
+  Logic tests use the mocks, never hardware. To check Windows code from
+  another OS: `rustup target add x86_64-pc-windows-msvc`, then
+  `cargo clippy --target x86_64-pc-windows-msvc -p powerup-platform-windows --all-targets`.
 - **What lives there.** The device layer (intents, actions, mappings,
   profiles, the Controller slot rule and the hold rule) lives in
   `powerup-core` since slice 2.2; the app reaches it only through

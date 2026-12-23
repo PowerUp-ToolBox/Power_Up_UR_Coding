@@ -713,6 +713,28 @@ impl CoreSession {
     }
 }
 
+/// A status's light, each channel 0 to 1 (`platform::drive::light_color`,
+/// DESIGN v2.30).
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct CoreLightColor {
+    pub red: f64,
+    pub green: f64,
+    pub blue: f64,
+}
+
+/// The light the controller in the slot shows for a status.
+#[uniffi::export]
+pub fn status_light_color(
+    status: CoreAppStatus,
+    light_enabled: bool,
+) -> Result<CoreLightColor, CoreBridgeError> {
+    contain(|| {
+        let [red, green, blue] =
+            powerup_core::platform::drive::light_color(status.into(), light_enabled);
+        Ok(CoreLightColor { red, green, blue })
+    })
+}
+
 /// The status precedence (`status::derived_status`, HK-121).
 #[uniffi::export]
 pub fn derived_status(

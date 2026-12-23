@@ -1770,16 +1770,10 @@ final class AppState: ObservableObject {
                                     remoteTurnActive: remoteTurnActive)
     }
 
-    /// The light bar color of a status, dark when the light is off.
+    /// The light bar color of a status, dark when the light is off: the
+    /// core's table, which the Windows and Linux apps share (DESIGN v2.30).
     private func lightColor(for status: AppStatus) -> (r: Float, g: Float, b: Float) {
-        guard configStore.config.lightEnabled else { return (0.0, 0.0, 0.0) }
-        switch status {
-        case .noController: return (0.0, 0.0, 0.0)
-        case .idle:         return (0.0, 1.0, 0.2)
-        case .listening:    return (1.0, 0.0, 0.0)
-        case .thinking:     return (1.0, 0.45, 0.0)
-        case .speaking:     return (0.55, 0.0, 1.0)
-        }
+        CoreBridge.statusLightColor(status, lightEnabled: configStore.config.lightEnabled)
     }
 
     private func applyLight(for status: AppStatus) {

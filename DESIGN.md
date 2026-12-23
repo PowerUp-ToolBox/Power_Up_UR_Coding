@@ -4792,3 +4792,70 @@ only on registered devices).
 2. Turn Xbox off. Check that its tab leaves the mapping window and that an
    Xbox pad leaves the Controller menu unless it is pinned.
 
+# v2.30 addendum — platform adapter traits, mocks and the Windows skeleton (#164)
+
+Spec #102 step 3.1.1. Native Windows is assumed until spikes S4, S5 and S6
+say otherwise (the maintainer's decision, 2026-12-22).
+
+**A. The traits.** `powerup_core::platform` defines one trait per adapter,
+each documented with the macOS rule it mirrors:
+
+- `ControllerHost`: `connected`, `poll` → `ControllerEvent`, `set_light`
+  and `rumble`.
+- `AudioInput`: `devices`, `start(device, rate)` and `stop` → samples.
+- `SpeechRecognizer::transcribe`.
+- `SpeechSynthesizer`: `voices`, `speak`, `stop` and `is_speaking`.
+- `Injector`: `perform(steps, target)` and `shift_held`.
+- `ProcessHost`: `resolve`, `spawn`, `write`, `terminate` and `poll`. A
+  write to a gone child is an error, never a signal.
+- `SocketHost`: the listener's sockets and timers.
+- `HookInstallerHost`: the settings path, read, write and the relay
+  command.
+- `ModelStore`: `models`, `download` with progress, and `path`.
+
+Errors are `PlatformError::{Unsupported, Failed}`.
+
+**B. The rules on top** (`platform::drive`):
+
+- **`light_color(status, light_enabled)`** is the status color table,
+  moved from `AppState.applyLight`. macOS now calls it through
+  `CoreBridge.statusLightColor`.
+- **`show_status`** lights the controller in the slot and darkens every
+  other connected one (ADR 0013).
+- **`rumble_active`** sends a cue to the slot only, when haptics are on, and
+  clamps it.
+- **`typing_plan(text, submit)`**: line breaks are flattened (HK-198), then
+  `ClearModifiers`, then one `Unit` per UTF-16 unit, then Enter when
+  submitting, then `RestoreModifiers`. Text that is empty once flattened
+  types nothing.
+- **`key_plan(key, with_shift, shift_held)`** presses Shift around the key
+  only when it isn't held.
+- **`carry_out_listener_effects`** runs the listener's socket effects on a
+  `SocketHost` and returns the app's effects.
+
+**C. Mocks.** `platform::mock` has one mock per trait. Each records
+`Call`s and replays scripted events, so logic tests never touch hardware.
+
+- `tests/platform.rs` drives the rules through them. CI's Rust job runs it
+  on macOS, Windows and Linux.
+- `status/light-color.json` pins the color table in both languages.
+
+**D. The Windows crate.** `rust/powerup-platform-windows`:
+
+- **Stubs.** One stub per trait (`WindowsControllers`, …), each answering
+  `Unsupported` until its ticket lands (#165–#170).
+- **`devices`.** It lists microphones and speakers (winmm) and HID game
+  controllers (SetupAPI and HID, usage page 1, usage 4 or 5). It is
+  stack-neutral, so it holds whatever S4 picks. It is `Unsupported` off
+  Windows.
+- **`powerup-dev devices`.** The developer harness prints the lists, with
+  each pad's ids and its likely profile.
+- **Dependencies.** Its only one is `windows-sys` 0.61.2, already in the
+  lockfile, and only on `cfg(windows)`.
+- **CI** runs the harness on the Windows runner.
+
+**E. Left for the maintainer.** Run `cargo run -p powerup-platform-windows
+--bin powerup-dev -- devices` on the Windows 11 machine with a DualSense
+over USB, then over Bluetooth. Record the output in the PR: it should list
+the pad with profile `dualsense`.
+
