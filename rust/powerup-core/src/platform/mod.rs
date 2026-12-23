@@ -11,6 +11,7 @@ pub mod drive;
 pub mod gamepad;
 pub mod mock;
 pub mod resolve;
+pub mod speaking;
 pub mod voice;
 
 use std::fmt;

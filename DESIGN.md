@@ -5250,3 +5250,68 @@ the transcript and the time it took, or "nothing heard".
 Where `whisper-cli.exe` comes from in the shipped app (bundled or
 downloaded) is the release tickets' call (#182–#184).
 
+# v2.36 addendum — Windows text to speech and the hardware checklist (#170)
+
+Spec #102 step 3.1.7, the last Windows adapter. Every adapter of
+`powerup-platform-windows` is now real, and the `stubs` module is gone.
+
+**A. The rules** (`platform::speaking`, pure and tested on every OS):
+
+- **`sapi_rate`** maps `ttsRate` (AVSpeechUtterance's 0 to 1, where 0.5 is
+  normal) linearly onto SAPI's -10 to 10: 0.5 → 0, 0.6 → +2, 0 → -10,
+  1 → +10. Values outside the range are clamped, and NaN is 0.
+- **`pick_voice`** follows macOS's `TTSService.resolveVoice`. The language
+  is the core's `voice_language` decision.
+  - The chosen voice wins when it is installed and speaks that language;
+    otherwise the first installed voice that does; otherwise `None`, the
+    system default.
+  - For Chinese, a voice for the text's script region wins: CN or SG for
+    simplified, TW, HK or MO for traditional.
+- **`is_traditional_chinese`** counts 40 common characters written
+  differently in the two scripts. It stands in for macOS's
+  NLLanguageRecognizer choice, which exists only to pick the region; a
+  tie is simplified.
+
+**B. `ProcessSynthesizer`** (portable; `WindowsSynthesizer` is an alias,
+and `::windows()` its default):
+
+- Each utterance is one process, so stopping mid-sentence is killing it.
+  A new `speak` stops the one playing first, and blank text says nothing.
+- The text goes in on stdin. The voice and rate go in the
+  `POWERUP_TTS_VOICE` and `POWERUP_TTS_RATE` environment variables. The
+  script is a constant sent as `-EncodedCommand`, so no spoken text is
+  ever quoted onto a command line.
+- On Windows the script is PowerShell with System.Speech: `SelectVoice`
+  (an unknown name keeps the default), `Rate`, the default output, then
+  `Speak`. The voice list is a second constant script that prints
+  `name<TAB>culture` lines for the enabled voices.
+- `is_speaking` reaps the child through `try_wait`. The child sits in a
+  Mutex so `&self` can do that.
+- Routing to the Output slot's device is not in this step. SAPI speaks on
+  the default output, and the app step (3.2) decides the routing.
+
+**C. Tests:**
+
+- `tests/speaking.rs`, on every OS, uses a Python fake speaker. It checks
+  that text with quotes, `$` and CJK arrives byte for byte, that the voice
+  and rate arrive (0.6 → `2`), that a new utterance cuts off the old one,
+  that `stop` doesn't wait for the sentence, and that blank text is
+  nothing.
+- On the Windows runner, real SAPI lists at least one voice, then starts
+  and stops.
+
+**D. The harness:**
+
+- `powerup-dev voices` lists the installed voices.
+- `powerup-dev say [--voice NAME] [--rate R] TEXT | --demo` speaks in the
+  voice `pick_voice` chooses; `--demo` speaks an English sentence, then a
+  Chinese one. Enter stops it mid-sentence and prints how long it played.
+- `powerup-dev claude` also takes `/interrupt` now.
+
+**E. The hardware checklist** for 3.1.2 to 3.1.7 is
+`docs/research/windows-hardware-checklist.md`. It starts with a versions
+table, built from `collect-versions.ps1` plus the controller firmware,
+microphone, whisper and claude versions. Then each ticket's steps follow,
+each with the expected result and a blank for the observed one. The
+maintainer fills it in on Windows hardware and posts it to #102.
+
