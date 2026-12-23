@@ -218,7 +218,7 @@ final class CoreBridgeObjectTests: XCTestCase {
             return String(decoding: bytes.dropFirst(2), as: UTF8.self)
         }
         XCTAssertEqual(texts, [
-            #"{"type":"welcome","protocol":0,"app":"PowerUp","version":"1.0"}"#,
+            #"{"type":"welcome","protocol":1,"app":"PowerUp","version":"1.0"}"#,
             #"{"type":"status","status":"idle"}"#,
             #"{"type":"session","model":"default","effort":"high","permissionMode":"plan","controlMode":"local","costUSD":0}"#,
         ])

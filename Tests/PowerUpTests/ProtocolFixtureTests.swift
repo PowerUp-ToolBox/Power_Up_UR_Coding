@@ -164,6 +164,16 @@ final class ProtocolFixtureTests: XCTestCase {
             return .object(fields)
         case .success(.ping):
             return .object(["type": .string("ping")])
+        case .success(.registerDevice(let file)):
+            return .object([
+                "type": .string("registerDevice"),
+                "profileID": .string(file.profile.id),
+                "controls": .array(file.profile.controls.map { .string($0.id) }),
+                "defaultMapping": .object(file.defaultMapping.mapValues(\.fixtureDescriptor)),
+            ])
+        case .success(.control(let profileID, let controlID, let phase)):
+            return .object(["type": .string("control"), "profile": .string(profileID),
+                            "control": .string(controlID), "phase": .string(phase == .began ? "began" : "ended")])
         case .failure(let failure):
             return .object(["error": .string(failure.code), "message": .string(failure.message)])
         }

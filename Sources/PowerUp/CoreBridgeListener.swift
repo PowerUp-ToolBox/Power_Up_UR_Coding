@@ -67,6 +67,12 @@ extension CoreBridge {
         /// Hand an authenticated client's intent to the app, with the same
         /// generation rule.
         case deliverIntent(generation: UInt64, Intent)
+        /// Hand an authenticated client's device registration to the app,
+        /// with the same generation rule (DESIGN v2.25).
+        case deliverRegistration(generation: UInt64, connection: UInt64, ProfileFile)
+        /// Hand an authenticated client's control event to the app.
+        case deliverControl(generation: UInt64, connection: UInt64, profileID: String, controlID: String,
+                            phase: ControlPhase)
         /// The connection is authenticated: answer with
         /// `welcome(connection:appVersion:snapshot:)` (HK-234).
         case welcome(connection: UInt64)
@@ -295,6 +301,11 @@ extension CoreBridge.ListenerEffect {
                                 RemoteHookEvent(kind: RemoteHookEvent.Kind(hook.kind), text: hook.text,
                                                 sessionID: hook.sessionId, cwd: hook.cwd))
         case .deliverIntent(let generation, let intent): self = .deliverIntent(generation: generation, Intent(intent))
+        case .deliverRegistration(let generation, let connection, let profile):
+            self = .deliverRegistration(generation: generation, connection: connection, ProfileFile(profile))
+        case .deliverControl(let generation, let connection, let profileID, let controlID, let phase):
+            self = .deliverControl(generation: generation, connection: connection, profileID: profileID,
+                                   controlID: controlID, phase: phase == .began ? .began : .ended)
         case .welcome(let connection): self = .welcome(connection: connection)
         }
     }

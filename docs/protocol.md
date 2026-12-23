@@ -1,4 +1,4 @@
-# The PowerUp protocol — spec v0
+# The PowerUp protocol — spec v1
 
 *[← Back to README](../README.md) · [All docs](../README.md#documentation)*
 
@@ -15,9 +15,11 @@ need the transport-trust work in ADR 0010, which is deferred; nothing here
 should be read as a phone feature. See ADR 0012 for where the protocol sits
 in the architecture (beside the core, not between an app and its own logic).
 
-**Version: 0 (pre-1.0).** The protocol may change incompatibly between app
-versions until v1; the `hello`/`welcome` exchange carries the version so
-mismatches fail loudly, not weirdly.
+**Version: 1.** Version 1 added device registration: a script can present
+itself as a controller. A server speaking 1 refuses a `hello` that asks
+for 0, and a `hello` that names no version gets 1. The `hello`/`welcome`
+exchange carries the version, so a mismatch fails loudly instead of
+misbehaving. See Versioning rules below.
 
 ## Transport
 
@@ -40,7 +42,7 @@ Try it from a terminal (token is in **Settings → Remote → Read-back**):
 
 ```sh
 websocat ws://127.0.0.1:48738/ws
-{"type":"hello","token":"YOUR-TOKEN","protocol":0}
+{"type":"hello","token":"YOUR-TOKEN","protocol":1}
 {"type":"intent","intent":"sendPrompt","text":"run the tests"}
 ```
 
@@ -49,19 +51,20 @@ websocat ws://127.0.0.1:48738/ws
 The **first message** a client sends must be `hello`:
 
 ```json
-{"type": "hello", "token": "<listener token>", "protocol": 0}
+{"type": "hello", "token": "<listener token>", "protocol": 1}
 ```
 
 - `token` — required; the listener token from Settings (also stored in
   `config.json`). Wrong token → `error` (`auth_failed`) and the connection
   closes (WebSocket code 4001).
   A missing or empty token → `error` (`bad_hello`) and close (1002).
-- `protocol` — optional, defaults to the server's version. A version the
-  server doesn't speak → `error` (`unsupported_protocol`) and close (1002).
+- `protocol` — optional, defaults to the server's version (1). A version the
+  server doesn't speak, 0 included → `error` (`unsupported_protocol`) and
+  close (1002).
 - A client that hasn't authenticated **15 seconds** after it connected is
   disconnected, without a reply or a close frame.
-- An `intent` before authentication → `error` (`not_authenticated`) and
-  close (4003). A `ping` is answered, and a message that can't be read gets
+- An `intent`, `registerDevice` or `control` before authentication →
+  `error` (`not_authenticated`) and close (4003). A `ping` is answered, and a message that can't be read gets
   its error as it would after `hello` (unknown types and intents leave the
   connection open, until the 15 seconds are up).
 - A second `hello` on an authenticated connection is ignored.
@@ -70,7 +73,7 @@ On success the server replies with `welcome`, then a snapshot (current
 `status` and `session` messages), then live events as they happen:
 
 ```json
-{"type": "welcome", "protocol": 0, "app": "PowerUp", "version": "1.0"}
+{"type": "welcome", "protocol": 1, "app": "PowerUp", "version": "1.0"}
 {"type": "status", "status": "idle"}
 {"type": "session", "model": "default", "liveModel": "claude-sonnet-5", "effort": "high",
  "permissionMode": "acceptEdits", "controlMode": "builtin", "sessionID": "…", "costUSD": 0.42}
@@ -97,6 +100,37 @@ appear within v0.
 | `hello` | `token`, `protocol`? | Authenticate (first message only) |
 | `intent` | `intent`, `text`? | Perform one intent (below) |
 | `ping` | — | Liveness check |
+| `registerDevice` | `profile` | Present this connection as a device (below) |
+| `control` | `profile`, `control`, `phase` (`began` \| `ended`) | A press or release of the registered device's control (below) |
+
+### Devices
+
+A script or plugin can present itself as a controller. It registers a device
+with a [profile file](profiles.md) document, then sends its controls' presses
+and releases:
+
+```json
+{"type": "registerDevice", "profile": {"formatVersion": 1, "id": "fake-pedal",
+  "displayName": "Fake Pedal",
+  "controls": [{"id": "pedal", "kind": "button", "displayName": "Pedal", "symbolName": "circle"}],
+  "defaultMapping": {"pedal": {"pushToTalk": {}}}}}
+{"type": "control", "profile": "fake-pedal", "control": "pedal", "phase": "began"}
+{"type": "control", "profile": "fake-pedal", "control": "pedal", "phase": "ended"}
+```
+
+- **The profile.** It is read by exactly the rules of a file in the profiles
+  folder, and the built-in ids (`dualsense`, `xbox`, …) are refused. A
+  profile that can't be used gets `error` (`malformed_profile`) with the
+  reason, and the connection stays open.
+- **The control event.** A `control` without both ids, or with a phase other
+  than `began` or `ended`, is `malformed`.
+- **Actions only.** A registered device reaches only the actions the person
+  mapped to its controls, never intents directly.
+- **The microphone.** Its hold actions (push-to-talk) need the person's
+  permission. Without it the hold is refused with `untrusted_device`.
+
+How a registered device becomes the Controller, and when its registration
+ends, is described in [Device profile files](profiles.md).
 
 ### Intents
 
@@ -128,6 +162,8 @@ connection stays open. Nothing is ever performed for an unrecognized name.
 | `unsupported_protocol` | Connection closes (1002) |
 | `bad_hello`, `malformed` | Connection closes (1002) |
 | `unknown_type`, `unknown_intent` | Connection stays open |
+| `malformed_profile` | Connection stays open: a `registerDevice` whose profile can't be used |
+| `untrusted_device` | Connection stays open: a registered device's hold action the person hasn't allowed |
 | `server_busy` | Connection closes (1013) — client cap reached (16) |
 
 The `code` strings and their messages are contract: clients may branch on
@@ -217,11 +253,15 @@ devices — and are enforced by construction plus tests
 
 ## Versioning rules
 
-- v0 may break between app releases; `welcome.protocol` tells you what you got.
-- Additions (new message types, new fields, new intents) happen within v0 —
-  ignore what you don't know.
-- The version bumps to 1 when the shape stabilizes; from then on, breaking
-  changes bump the version and servers refuse `hello`s they can't honor.
+- `welcome.protocol` tells you what you got.
+- Additions (new message types, new fields, new intents, new error codes)
+  happen within a version — ignore what you don't know.
+- **Breaking changes bump the version**, and the server refuses a `hello`
+  it can't honor with `unsupported_protocol`.
+- Version 1 (device registration) is the first bump. A server speaking 1
+  refuses a `hello` asking for 0. A client written for 0 that sends no
+  version keeps working, because every v0 message means the same thing in
+  v1.
 
 ## Reference implementation notes
 

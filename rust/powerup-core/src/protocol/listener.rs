@@ -45,8 +45,9 @@ use super::message::{
     encode, parse_client_message, ClientMessage, ClientMessageFailure, ErrorCode, ServerMessage,
     AUTH_FAILED_MESSAGE, NOT_AUTHENTICATED_MESSAGE, SERVER_BUSY_MESSAGE,
 };
-use crate::intent::Intent;
+use crate::intent::{ControlPhase, Intent};
 use crate::json::{self, JsonValue};
+use crate::profile_file::ProfileFile;
 use crate::session::HookKind;
 use crate::text::trim;
 
@@ -236,6 +237,22 @@ pub enum ListenerEffect {
     /// Hand an authenticated client's intent to the app, with the same
     /// generation rule.
     DeliverIntent { generation: u64, intent: Intent },
+    /// Hand an authenticated client's device registration to the app, with
+    /// the same generation rule (DESIGN v2.25).
+    DeliverRegistration {
+        generation: u64,
+        connection: ConnectionId,
+        profile: Box<ProfileFile>,
+    },
+    /// Hand an authenticated client's control event to the app, with the
+    /// same generation rule.
+    DeliverControl {
+        generation: u64,
+        connection: ConnectionId,
+        profile_id: String,
+        control_id: String,
+        phase: ControlPhase,
+    },
     /// The connection is now an authenticated protocol client: call
     /// [`Listener::welcome`] for it with the app version and the snapshot
     /// messages (HK-234). It already receives broadcasts (HK-260).
@@ -873,6 +890,16 @@ impl Connection {
         }
     }
 
+    /// An intent, registration or control event before the hello: refused
+    /// with not_authenticated, then closed with 4003.
+    fn refuse_unauthenticated(&mut self, cx: &mut Context) {
+        cx.send_message(&ServerMessage::error(
+            ErrorCode::NotAuthenticated,
+            NOT_AUTHENTICATED_MESSAGE,
+        ));
+        self.close_websocket(close_code::NOT_AUTHENTICATED, cx);
+    }
+
     /// One client message (HK-224, HK-257). A refused message is answered
     /// with its error before anything else, authenticated or not; malformed,
     /// bad_hello and unsupported_protocol then close with 1002, the others
@@ -923,11 +950,35 @@ impl Connection {
                         intent,
                     });
                 } else {
-                    cx.send_message(&ServerMessage::error(
-                        ErrorCode::NotAuthenticated,
-                        NOT_AUTHENTICATED_MESSAGE,
-                    ));
-                    self.close_websocket(close_code::NOT_AUTHENTICATED, cx);
+                    self.refuse_unauthenticated(cx);
+                }
+            }
+            Ok(ClientMessage::RegisterDevice(profile)) => {
+                if self.authenticated {
+                    cx.effects.push(ListenerEffect::DeliverRegistration {
+                        generation: cx.generation,
+                        connection: cx.connection,
+                        profile,
+                    });
+                } else {
+                    self.refuse_unauthenticated(cx);
+                }
+            }
+            Ok(ClientMessage::Control {
+                profile_id,
+                control_id,
+                phase,
+            }) => {
+                if self.authenticated {
+                    cx.effects.push(ListenerEffect::DeliverControl {
+                        generation: cx.generation,
+                        connection: cx.connection,
+                        profile_id,
+                        control_id,
+                        phase,
+                    });
+                } else {
+                    self.refuse_unauthenticated(cx);
                 }
             }
             Ok(ClientMessage::Ping) => cx.send_message(&ServerMessage::Pong),

@@ -63,6 +63,14 @@ final class RemoteListener: ObservableObject {
     /// Tests/Fixtures/protocol/intent-names.json).
     var onIntent: ((Intent) -> Void)?
 
+    /// An authenticated client presented itself as a device with this
+    /// profile (DESIGN v2.25), by its connection id.
+    var onDeviceRegistration: ((UInt64, ProfileFile) -> Void)?
+
+    /// A registered device's control was pressed or released: (connection,
+    /// profile id, control id, phase).
+    var onDeviceControl: ((UInt64, String, String, ControlPhase) -> Void)?
+
     /// Messages sent to a client right after its `welcome` — the current
     /// status/session snapshot. Called on the main actor.
     var welcomeSnapshot: (() -> [CoreBridge.ServerMessage])?
@@ -128,6 +136,12 @@ final class RemoteListener: ObservableObject {
             case .deliverIntent(let generation, let intent):
                 guard generation == currentGeneration else { continue }
                 onIntent?(intent)
+            case .deliverRegistration(let generation, let connection, let profile):
+                guard generation == currentGeneration else { continue }
+                onDeviceRegistration?(connection, profile)
+            case .deliverControl(let generation, let connection, let profileID, let controlID, let phase):
+                guard generation == currentGeneration else { continue }
+                onDeviceControl?(connection, profileID, controlID, phase)
             case .welcome(let connection):
                 // The policy sends nothing to a connection that is gone or
                 // closing meanwhile, so a stale welcome needs no check here.
@@ -172,6 +186,9 @@ private final class ListenerSockets: @unchecked Sendable {
         case publish(CoreBridge.ListenerStatus, sequence: UInt64)
         case deliverHook(generation: UInt64, RemoteHookEvent)
         case deliverIntent(generation: UInt64, Intent)
+        case deliverRegistration(generation: UInt64, connection: UInt64, ProfileFile)
+        case deliverControl(generation: UInt64, connection: UInt64, profileID: String, controlID: String,
+                            phase: ControlPhase)
         case welcome(connection: UInt64)
     }
 
@@ -264,6 +281,11 @@ private final class ListenerSockets: @unchecked Sendable {
                 app.append(.deliverHook(generation: generation, event))
             case .deliverIntent(let generation, let intent):
                 app.append(.deliverIntent(generation: generation, intent))
+            case .deliverRegistration(let generation, let id, let profile):
+                app.append(.deliverRegistration(generation: generation, connection: id, profile))
+            case .deliverControl(let generation, let id, let profileID, let controlID, let phase):
+                app.append(.deliverControl(generation: generation, connection: id, profileID: profileID,
+                                           controlID: controlID, phase: phase))
             case .welcome(let id):
                 app.append(.welcome(connection: id))
             }

@@ -85,7 +85,8 @@ struct ProfileFileError: Error, Equatable {
     var message: String
 }
 
-private extension ProfileFile {
+extension ProfileFile {
+    /// The core's profile file record as the app's.
     init(_ core: CoreProfileFile) {
         self.init(profile: DeviceProfile(core.profile),
                   defaultMapping: core.defaultMapping.mapValues(Action.init),

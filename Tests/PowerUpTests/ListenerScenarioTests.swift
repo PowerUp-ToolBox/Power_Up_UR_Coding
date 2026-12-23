@@ -160,6 +160,15 @@ final class ListenerScenarioTests: XCTestCase {
             return object("deliverIntent", ["generation": .integer(Int64(generation)),
                                             "intent": intent.fixtureDescriptor])
         case .welcome(let connection): return object("welcome", ["connection": .integer(Int64(connection))])
+        case .deliverRegistration(let generation, let connection, let profile):
+            return object("deliverRegistration", ["generation": .integer(Int64(generation)),
+                                                  "connection": .integer(Int64(connection)),
+                                                  "profileID": .string(profile.profile.id)])
+        case .deliverControl(let generation, let connection, let profileID, let controlID, let phase):
+            return object("deliverControl", ["generation": .integer(Int64(generation)),
+                                             "connection": .integer(Int64(connection)),
+                                             "profile": .string(profileID), "control": .string(controlID),
+                                             "phase": .string(phase == .began ? "began" : "ended")])
         }
     }
 

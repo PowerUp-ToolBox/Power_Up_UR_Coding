@@ -80,7 +80,7 @@ final class PowerUpProtocolTests: XCTestCase {
     }
 
     func testHelloParses() {
-        XCTAssertEqual(parse(#"{"type":"hello","token":"secret","protocol":0}"#),
+        XCTAssertEqual(parse(#"{"type":"hello","token":"secret","protocol":1}"#),
                        .success(.hello(token: "secret")))
         XCTAssertEqual(parse(#"{"type":"hello","token":"secret"}"#),
                        .success(.hello(token: "secret")),
@@ -95,7 +95,7 @@ final class PowerUpProtocolTests: XCTestCase {
     func testFutureProtocolVersionIsRefused() {
         XCTAssertEqual(parse(#"{"type":"hello","token":"t","protocol":7}"#),
                        .failure(CoreBridge.ClientMessageFailure(
-                        code: "unsupported_protocol", message: "This server speaks protocol 0; you asked for 7.")))
+                        code: "unsupported_protocol", message: "This server speaks protocol 1; you asked for 7.")))
     }
 
     func testIntentMessagesParse() {
