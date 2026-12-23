@@ -13,6 +13,7 @@ pub mod harness;
 pub mod hold;
 pub mod hooks;
 pub mod intent;
+pub mod inventory;
 pub(crate) mod json;
 pub mod keys;
 pub mod mapping;

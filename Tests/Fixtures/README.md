@@ -106,7 +106,11 @@ built-in DualSense profile, all three built-in profiles by id
 also read back as a round trip), which control of each built-in profile a
 standard gamepad element is (`device/element-controls.json`, DESIGN v2.20),
 which connected controller fills the Controller slot, and the hold rule.
-`device/key-sequence.json` pins how key events from the keyboard (F13–F24)
+`device/plugin-inventory.json` pins the plugin list (every profile and
+harness adapter with its key, source, state and trust; the files are run
+through the loader first), and `device/plugin-write-through.json` how its
+toggles and trust switches change `disabledPlugins` and
+`trustedDeviceProfiles` (DESIGN v2.28). `device/key-sequence.json` pins how key events from the keyboard (F13–F24)
 and media-keys profiles become control phases (autorepeat and ⌘/⌃/⌥ ignored,
 DESIGN v2.21). `mapping/resolve-or-default.json` pins how a press resolves
 when an Xbox, generic, keyboard or media-keys profile has nothing stored (its built-in layout; the DualSense never

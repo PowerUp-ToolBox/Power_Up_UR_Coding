@@ -59,6 +59,22 @@ extension CoreBridge {
         }
     }
 
+    /// The configuration with a plugin turned on or off (DESIGN v2.28); nil
+    /// when the core fails.
+    static func settingPlugin(_ config: AppConfig, key: String, enabled: Bool) -> AppConfig? {
+        call("setPluginEnabled", fallback: nil) {
+            AppConfig(try PowerUpCore.setPluginEnabled(config: config.core, key: key, enabled: enabled))
+        }
+    }
+
+    /// The configuration with a registered device's profile trusted or not
+    /// (DESIGN v2.28); nil when the core fails.
+    static func settingDeviceTrust(_ config: AppConfig, profileID: String, trusted: Bool) -> AppConfig? {
+        call("setDeviceTrusted", fallback: nil) {
+            AppConfig(try PowerUpCore.setDeviceTrusted(config: config.core, profileId: profileID, trusted: trusted))
+        }
+    }
+
     /// The fixed vocabularies; nil when the core fails.
     static func configVocabulary() -> ConfigVocabulary? {
         call("configVocabulary", fallback: nil) {
@@ -115,6 +131,7 @@ fileprivate extension AppConfig {
             listenerToken: core.listenerToken,
             recentProjectDirs: core.recentProjectDirs,
             trustedDeviceProfiles: core.trustedDeviceProfiles,
+            disabledPlugins: core.disabledPlugins,
             sessionIDsByProject: core.sessionIdsByProject,
             deviceMappings: [String: DeviceMapping](core: core.deviceMappings)
         )
@@ -158,6 +175,7 @@ fileprivate extension AppConfig {
             listenerToken: listenerToken,
             recentProjectDirs: recentProjectDirs,
             trustedDeviceProfiles: trustedDeviceProfiles,
+            disabledPlugins: disabledPlugins,
             sessionIdsByProject: sessionIDsByProject,
             deviceMappings: deviceMappings.core
         )

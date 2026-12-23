@@ -172,7 +172,19 @@ final class AppState: ObservableObject {
     /// still physically held can't end or cancel the next capture.
     private var holdTracker = HoldTracker()
     /// The registered devices' profile files, by protocol connection.
-    private(set) var registeredDevices: [UInt64: ProfileFile] = [:]
+    @Published private(set) var registeredDevices: [UInt64: ProfileFile] = [:]
+
+    /// Every profile and harness adapter, with its source and state (DESIGN
+    /// v2.28): the list Settings shows, projected in the core from the
+    /// configuration, the profiles folder and the registered devices. macOS
+    /// runs every plugin, so none is unavailable here.
+    var pluginInventory: [CoreBridge.PluginEntry] {
+        CoreBridge.pluginInventory(
+            disabled: configStore.config.disabledPlugins,
+            trusted: configStore.config.trustedDeviceProfiles,
+            profiles: profileLibrary.profiles, problems: profileLibrary.problems,
+            registered: registeredDevices.map { (connection: $0.key, profile: $0.value.profile) })
+    }
     /// Mode of the capture `startPushToTalk` began; only meaningful while capturing.
     private var pttMode: VoiceCaptureMode = .send
     /// True when the active draft hold belongs to remote mode: the transcript

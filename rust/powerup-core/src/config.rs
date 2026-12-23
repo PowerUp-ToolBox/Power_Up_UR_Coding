@@ -79,6 +79,9 @@ pub struct AppConfig {
     /// microphone (DESIGN v2.26): sorted, no repeats, written only when not
     /// empty.
     pub trusted_device_profiles: Vec<String>,
+    /// The plugins the person turned off, as `<kind>:<id>` keys (DESIGN
+    /// v2.28): sorted, no repeats, written only when not empty.
+    pub disabled_plugins: Vec<String>,
     pub session_ids_by_project: BTreeMap<String, String>,
     pub device_mappings: DeviceMappings,
 }
@@ -146,6 +149,7 @@ impl Default for AppConfig {
             listener_token: String::new(),
             recent_project_dirs: Vec::new(),
             trusted_device_profiles: Vec::new(),
+            disabled_plugins: Vec::new(),
             session_ids_by_project: BTreeMap::new(),
             device_mappings: mapping::default_device_mappings(),
         }
@@ -285,10 +289,11 @@ pub fn load_config(bytes: &[u8]) -> ConfigLoad {
             .unwrap_or_default(),
         trusted_device_profiles: get("trustedDeviceProfiles")
             .and_then(Decoded::as_string_array)
-            .map(|ids| {
-                let set: std::collections::BTreeSet<String> = ids.into_iter().collect();
-                set.into_iter().collect()
-            })
+            .map(sorted_set)
+            .unwrap_or_default(),
+        disabled_plugins: get("disabledPlugins")
+            .and_then(Decoded::as_string_array)
+            .map(sorted_set)
             .unwrap_or_default(),
         session_ids_by_project: get("sessionIDsByProject")
             .and_then(Decoded::as_string_map)
@@ -324,6 +329,11 @@ struct ConfigFile<'a> {
     controller_device_id: Option<&'a str>,
     #[serde(rename = "deviceMappings")]
     device_mappings: &'a DeviceMappings,
+    #[serde(
+        rename = "disabledPlugins",
+        skip_serializing_if = "<[String]>::is_empty"
+    )]
+    disabled_plugins: &'a [String],
     effort: &'a str,
     #[serde(rename = "hapticsEnabled")]
     haptics_enabled: bool,
@@ -438,6 +448,7 @@ pub fn encode_config(config: &AppConfig) -> Result<String, CoreError> {
         speak_summaries: config.speak_summaries,
         summary_model: &config.summary_model,
         trusted_device_profiles: &config.trusted_device_profiles,
+        disabled_plugins: &config.disabled_plugins,
         tts_enabled: config.tts_enabled,
         tts_rate: config.tts_rate,
         tts_voice_id: config.tts_voice_id.as_deref(),
@@ -467,6 +478,12 @@ pub fn seed_project_bookkeeping(config: &AppConfig) -> AppConfig {
             .or_insert_with(|| last.clone());
     }
     seeded
+}
+
+/// The strings of a list, sorted, without repeats.
+fn sorted_set(list: Vec<String>) -> Vec<String> {
+    let set: std::collections::BTreeSet<String> = list.into_iter().collect();
+    set.into_iter().collect()
 }
 
 fn is_false(value: &bool) -> bool {

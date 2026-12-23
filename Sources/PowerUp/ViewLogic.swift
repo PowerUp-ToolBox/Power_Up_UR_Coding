@@ -179,4 +179,38 @@ enum ViewLogic {
         if tokens >= 1000 { return String(format: "%.1fk tok", Double(tokens) / 1000) }
         return "\(tokens) tok"
     }
+
+    // MARK: - Pickers read the plugin list (DESIGN v2.28)
+
+    /// The connected controllers the Controller menu lists: every one whose
+    /// profile is on, and the pinned one whatever its profile, so a pin is
+    /// never hidden from the person who made it.
+    static func pickableControllers(_ connected: [ConnectedController], pinnedID: String?,
+                                    config: AppConfig) -> [ConnectedController] {
+        connected.filter { config.isProfileEnabled($0.profileID) || $0.id == pinnedID }
+    }
+
+    /// The mapping window's profile tabs: the built-in ones that are on, and
+    /// the one in use or picked even when off.
+    static func shownMappingProfiles(_ ids: [String], keep: [String?], config: AppConfig) -> [String] {
+        ids.filter { id in config.isProfileEnabled(id) || keep.contains(id) }
+    }
+
+    /// The harness kinds Settings offers: `claude` when its adapter is on,
+    /// `acp` while any ACP agent is on, and the selected kind always.
+    static func shownHarnessKinds(config: AppConfig) -> [String] {
+        AppConfig.harnessKindOptions.filter { kind in
+            if kind == config.harnessKind { return true }
+            if kind == "acp" {
+                return AppConfig.acpAgentOptions.contains { config.isHarnessEnabled("acp:\($0)") }
+            }
+            return config.isHarnessEnabled(kind)
+        }
+    }
+
+    /// The ACP agents Settings offers: the ones that are on, and the
+    /// selected one always.
+    static func shownACPAgents(config: AppConfig) -> [String] {
+        AppConfig.acpAgentOptions.filter { $0 == config.acpAgent || config.isHarnessEnabled("acp:\($0)") }
+    }
 }
