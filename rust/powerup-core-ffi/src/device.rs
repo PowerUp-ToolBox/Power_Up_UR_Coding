@@ -1,12 +1,14 @@
 //! The device half of the device layer (slice 2.2): the Controller slot rule
-//! and the hold rule.
+//! and the hold rule, and the Buttons editor's test mode (DESIGN v2.55).
 //!
 //! As in `mapping`, the types are the uniffi faces of their `powerup-core`
 //! twins with a `Core` prefix (DESIGN v2.11 B), converted both ways with
 //! exhaustive matches. The hold state is a value: Swift passes it in and
 //! keeps the one that comes back, so the bridge holds no state of its own.
 
-use powerup_core::hold::{HoldEffect, HoldState, HoldStep};
+use powerup_core::hold::{
+    HoldEffect, HoldState, HoldStep, PressReport, TestModeState, TestModeStep,
+};
 use powerup_core::slots::{self, ConnectedController};
 
 use crate::mapping::{CoreAction, CoreControlPhase, CoreIntent, CoreVoiceCaptureMode};
@@ -111,6 +113,69 @@ impl From<HoldStep> for CoreHoldStep {
     }
 }
 
+/// Test mode's whole state (`hold::TestModeState`): the test tracker's
+/// owner and the hold-control ids that are down, sorted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct CoreTestModeState {
+    pub owner: Option<String>,
+    pub down: Vec<String>,
+}
+
+/// What one press or release in test mode would have done
+/// (`hold::PressReport`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct CorePressReport {
+    pub control_id: String,
+    pub phase: CoreControlPhase,
+    pub action: CoreAction,
+    pub effect: CoreHoldEffect,
+}
+
+/// One input's outcome in test mode: the state to keep and the report.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct CoreTestModeStep {
+    pub state: CoreTestModeState,
+    pub report: CorePressReport,
+}
+
+impl From<TestModeState> for CoreTestModeState {
+    fn from(state: TestModeState) -> Self {
+        CoreTestModeState {
+            owner: state.hold.owner,
+            down: state.down,
+        }
+    }
+}
+
+impl From<CoreTestModeState> for TestModeState {
+    fn from(state: CoreTestModeState) -> Self {
+        TestModeState {
+            hold: HoldState { owner: state.owner },
+            down: state.down,
+        }
+    }
+}
+
+impl From<PressReport> for CorePressReport {
+    fn from(report: PressReport) -> Self {
+        CorePressReport {
+            control_id: report.control_id,
+            phase: report.phase.into(),
+            action: report.action.into(),
+            effect: report.effect.into(),
+        }
+    }
+}
+
+impl From<TestModeStep> for CoreTestModeStep {
+    fn from(step: TestModeStep) -> Self {
+        CoreTestModeStep {
+            state: step.state.into(),
+            report: step.report.into(),
+        }
+    }
+}
+
 /// The controller that fills the Controller slot, or none when it is empty
 /// (`slots::select_active_controller`; HK-016, HK-017).
 #[uniffi::export]
@@ -182,6 +247,30 @@ pub fn hold_tracker_release_all(state: CoreHoldState) -> Result<CoreHoldStep, Co
     contain(|| Ok(HoldState::from(state).release_all().into()))
 }
 
+/// One input in the Buttons editor's test mode (`hold::TestModeState::step`):
+/// the state to keep and what the input would have done. Nothing is
+/// applied (DESIGN v2.55).
+#[uniffi::export]
+pub fn test_mode_step(
+    state: CoreTestModeState,
+    action: CoreAction,
+    control_id: String,
+    phase: CoreControlPhase,
+    toggle_capture_active: bool,
+) -> Result<CoreTestModeStep, CoreBridgeError> {
+    contain(|| {
+        let state = TestModeState::from(state);
+        Ok(state
+            .step(
+                &action.into(),
+                &control_id,
+                phase.into(),
+                toggle_capture_active,
+            )
+            .into())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use powerup_core::intent::{Intent, VoiceCaptureMode};
@@ -216,6 +305,87 @@ mod tests {
         assert_eq!(
             ConnectedController::from(CoreConnectedController::from(controller.clone())),
             controller
+        );
+    }
+
+    #[test]
+    fn test_mode_types_round_trip_through_the_bridge() {
+        for state in [
+            TestModeState::default(),
+            TestModeState {
+                hold: HoldState {
+                    owner: Some("r2".to_string()),
+                },
+                down: vec!["keyboard/f13".to_string(), "r2".to_string()],
+            },
+        ] {
+            assert_eq!(
+                TestModeState::from(CoreTestModeState::from(state.clone())),
+                state
+            );
+        }
+        let report = PressReport {
+            control_id: "r2".to_string(),
+            phase: powerup_core::intent::ControlPhase::Began,
+            action: powerup_core::action::Action::PushToTalk,
+            effect: HoldEffect::BeginCapture(VoiceCaptureMode::Send),
+        };
+        assert_eq!(
+            CorePressReport::from(report),
+            CorePressReport {
+                control_id: "r2".to_string(),
+                phase: CoreControlPhase::Began,
+                action: CoreAction::PushToTalk,
+                effect: CoreHoldEffect::BeginCapture {
+                    mode: CoreVoiceCaptureMode::Send
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn the_test_mode_rule_answers_like_the_core() {
+        let began = test_mode_step(
+            CoreTestModeState::default(),
+            CoreAction::PushToTalk,
+            "r2".to_string(),
+            CoreControlPhase::Began,
+            false,
+        );
+        let owned = CoreTestModeState {
+            owner: Some("r2".to_string()),
+            down: vec!["r2".to_string()],
+        };
+        assert_eq!(
+            began,
+            Ok(CoreTestModeStep {
+                state: owned.clone(),
+                report: CorePressReport {
+                    control_id: "r2".to_string(),
+                    phase: CoreControlPhase::Began,
+                    action: CoreAction::PushToTalk,
+                    effect: CoreHoldEffect::BeginCapture {
+                        mode: CoreVoiceCaptureMode::Send
+                    },
+                },
+            })
+        );
+        let cancelled = test_mode_step(
+            owned,
+            CoreAction::PushToTalk,
+            "l2".to_string(),
+            CoreControlPhase::Began,
+            false,
+        );
+        assert_eq!(
+            cancelled.map(|step| (step.state, step.report.effect)),
+            Ok((
+                CoreTestModeState {
+                    owner: None,
+                    down: vec!["l2".to_string(), "r2".to_string()],
+                },
+                CoreHoldEffect::CancelCapture
+            ))
         );
     }
 

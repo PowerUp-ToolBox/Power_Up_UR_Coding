@@ -88,7 +88,8 @@ fn bluetooth(app: &AppHandle) {
     }
 }
 
-/// The window went to the tray or came back: the runtime's meter follows.
+/// The window went to the tray or came back: the runtime's meter follows,
+/// and test mode turns off when it goes.
 fn window_shown(app: &AppHandle, shown: bool) {
     let events = match app.state::<Shared>().lock() {
         Ok(mut runtime) => runtime.set_window_shown(shown),
@@ -477,7 +478,7 @@ fn main() {
             // With a tray, closing the window keeps PowerUp listening in
             // the background; Quit is in the tray. Either way the window
             // is gone from the screen, so the input level meter stops
-            // (DESIGN v2.53).
+            // (DESIGN v2.53) and Buttons' test mode turns off (v2.55).
             if let WindowEvent::CloseRequested { api, .. } = event {
                 window_shown(window.app_handle(), false);
                 if window.app_handle().try_state::<Tray>().is_some() {

@@ -411,4 +411,48 @@ enum ViewLogic {
         guard drawnBottom > 0 else { return picture.height }
         return min(picture.height, picture.height - (fullBottom - drawnBottom))
     }
+
+    // MARK: - Settings → Buttons test mode (DESIGN v2.55)
+
+    /// The banner over the editor while test mode is on.
+    static let testModeBanner = "Test mode — presses show here and nothing is sent."
+
+    /// Try it's help while test mode is on (it is off then: it would send).
+    static let testModeTryHelp = "Turn off Test buttons to try it: test mode sends nothing."
+
+    /// What one reported press would have done, in one line (Tauri:
+    /// `testPressLine`, pinned by view/test-press.json). `actionName` is the
+    /// action's name in the menu's words, or nil for a control with no job.
+    /// The line never depends on which intent a delivery carries beyond its
+    /// name.
+    static func testPressLine(phase: ControlPhase, effect: HoldEffect, actionName: String?) -> String {
+        switch effect {
+        case .beginCapture(.send):
+            return "Would start recording — sent when you let go"
+        case .beginCapture(.draft):
+            return "Would start dictating into the prompt box"
+        case .endCapture:
+            return "Would stop recording"
+        case .cancelCapture:
+            return "Would cancel both recordings — nothing sent"
+        case .deliver:
+            return "Would run \(actionName ?? "its action")"
+        case .ignore:
+            if phase == .ended { return "Released" }
+            return actionName == nil ? "Has no job yet" : "Ignored — a recording is already running"
+        }
+    }
+
+    /// Whether test mode has a control down (Tauri: `isTestHeld`). `down`
+    /// holds hold-control ids: a key profile's control is
+    /// `<profile>/<control>` (`KeySourceService.holdControl`); a pad's is its
+    /// raw id, which counts only on the profile of the controller in the
+    /// slot, so the Xbox tab doesn't light when the DualSense is pressed.
+    static func isTestHeld(profileID: String, control: String, activeProfileID: String?,
+                           down: [String]) -> Bool {
+        if profileID == DeviceProfile.keyboardID || profileID == DeviceProfile.mediaKeysID {
+            return down.contains("\(profileID)/\(control)")
+        }
+        return profileID == activeProfileID && down.contains(control)
+    }
 }

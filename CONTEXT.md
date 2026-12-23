@@ -97,6 +97,13 @@ _Avoid_: long press, press-and-hold, hold control
 The per-profile table from control id to the action a person assigned it.
 _Avoid_: binding, config (when meaning the table), keymap
 
+**Test mode**:
+The Buttons editor's state in which each press still resolves to its
+action and runs through the hold rule on a tracker of its own, and the
+result is reported on screen, never dispatched: nothing is sent, recorded
+or buzzed. It is not "capture", which means voice capture.
+_Avoid_: capture mode, capture-only mode, dry run, preview mode
+
 **Built-in mode**:
 The control mode in which PowerUp runs the harness itself. The same name on
 every operating system.

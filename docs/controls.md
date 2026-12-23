@@ -112,7 +112,34 @@ the picture. Hover a control to see what it does now.
 - A device without a picture always uses the list. That covers devices
   that registered over the protocol and profile files.
 
-Edits save the moment you make them, in either view. The **All Buttons…** button under the
+Edits save the moment you make them, in either view.
+
+### Testing your buttons
+
+Turn on **Test buttons** (under the tabs in Settings → Buttons) to see what
+each control does before you rely on it. While it's on:
+
+- **Nothing is sent.** Presses don't reach Claude, nothing records, the pad
+  doesn't rumble and nothing is added to the conversation. **Try it** is
+  off too.
+- The control you hold lights up, in the picture and in the list. Hold R2
+  and then L2 and both light, as they would mid-recording.
+- One line says what the last press would have done: "Would start
+  recording — sent when you let go", "Would cancel both recordings —
+  nothing sent", "Would run Approve (Yes)", "Has no job yet" and so on.
+  The control that would own the recording is ringed (macOS adds a
+  **Would record** badge in the list).
+- Pedals and macro keys (F13–F24) light the Keys tab; on macOS the media
+  keys light the Media Keys tab.
+
+It can't be turned on while you're recording ("Finish the recording
+first."). It turns off by itself when you switch to another Settings tab,
+close Settings, or the window goes out of sight (minimized, hidden or
+closed to the tray), so your controller never stays silent without you
+seeing why. The mic button and the ⌘D/Ctrl+D shortcuts keep working while
+it's on; only button presses are tested.
+
+The **All Buttons…** button under the
 Controls card (left sidebar) opens a full cheat-sheet sheet listing every
 button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
 what's where.

@@ -10,6 +10,7 @@ import {
   linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
+  actionName, TEST_MODE_BANNER, TEST_MODE_TRY_HELP, testPressLine, testPressInput, isTestHeld,
 } from './view.js';
 
 const TABS = [
@@ -36,6 +37,14 @@ let listChosen = false;
 // v2.53).
 let lastLevel = null;
 let meterTimer = null;
+// Settings → Buttons' test mode (DESIGN v2.55): the runtime's last
+// `testMode` state (null when off), whether the switch just asked for it
+// (so a refusal can say why), and the profiles the shown editor matches
+// held controls against.
+let testState = null;
+let testAsked = false;
+let testRefused = false;
+let buttonsView = null;
 const METER_RENEW_MS = 1000;
 const $ = (id) => document.getElementById(id);
 
@@ -337,15 +346,6 @@ function pictureShape(part, className) {
   return svg('rect', { x, y, width, height, rx: radius, ry: radius, class: className });
 }
 
-/** What a control does now, in the action menu's words. */
-function actionName(control) {
-  for (const [, rows] of ACTION_GROUPS) {
-    const found = rows.find(([kind]) => kind === control.kind);
-    if (found) return control.kind === 'sendPrompt' && control.text ? `Send Prompt: ${control.text}` : found[1];
-  }
-  return 'None';
-}
-
 /** The profile drawn as plain shapes: click, Enter or Space on a control
  * selects it (DESIGN v2.54). Text is set only through textContent, and no
  * style attribute is used (the CSP has style-src 'self'). */
@@ -431,13 +431,15 @@ function actionEditor(profile, control, values) {
     if (starters.value) setAction({ kind: 'sendPrompt', text: starters.value });
   });
   const tryIt = button('Try it', () => send({ type: 'intent', name: 'sendPrompt', text: input.value }), 'secondary');
+  tryIt.dataset.key = `try:${control.id}`;
   const warning = note('', 'prompt-warning');
   // The box is never redrawn while typed in, so its tools follow the text
-  // in place.
+  // in place; test mode turning on or off replays this too (it says
+  // nothing is sent, so Try it is off).
   const follow = () => {
     const view = promptEditor({ text: input.value, canAcceptInput: accepts });
-    tryIt.disabled = !view.canTry;
-    tryIt.title = view.tryHelp;
+    tryIt.disabled = !view.canTry || testState !== null;
+    tryIt.title = testState ? TEST_MODE_TRY_HELP : view.tryHelp;
     warning.textContent = view.warning ?? '';
     warning.hidden = !view.warning;
   };
@@ -483,6 +485,7 @@ function buttons(settings) {
   switcher.dataset.key = 'mapping-mode';
   switcher.disabled = !canPicture;
   head.append(switcher);
+  buttonsView = { profile, activeId: choices.find((choice) => choice.inUse)?.id ?? null };
 
   let body;
   if (editor.mode === 'picture') {
@@ -512,9 +515,82 @@ function buttons(settings) {
   foot.append(note('Edits apply immediately and save automatically.'),
     button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'secondary danger'));
   return [
-    section('Buttons', head, profile.inUse || profile.id === 'keyboard' ? null : pairing(profile.id, settings.platform, false)),
+    section('Buttons', head, testStrip(), profile.inUse || profile.id === 'keyboard' ? null : pairing(profile.id, settings.platform, false)),
     section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, body, foot),
   ];
+}
+
+/** The Test buttons switch, what test mode does and the last press's line
+ * (DESIGN v2.55). markTestPresses fills them in place. */
+function testStrip() {
+  const box = element('input');
+  box.type = 'checkbox';
+  box.dataset.key = 'test-mode';
+  box.checked = testState !== null;
+  box.addEventListener('change', () => {
+    testAsked = box.checked;
+    send({ type: 'setTestMode', on: box.checked });
+  });
+  const strip = element('div', 'test-strip');
+  strip.id = 'test-strip';
+  const label = element('label', 'settings-inline');
+  label.append(box, element('span', 'settings-label', 'Test buttons'));
+  const words = element('div');
+  const caption = note('');
+  caption.id = 'test-caption';
+  const line = element('p', 'test-line');
+  line.id = 'test-line';
+  line.setAttribute('aria-live', 'polite');
+  words.append(caption, line);
+  strip.append(label, words);
+  return strip;
+}
+
+/** The last reported press as `<profile> · <control> — <what it would do>`. */
+function testLine(press) {
+  const profile = (current?.profiles ?? []).find((choice) => choice.id === press.profile);
+  const control = profile?.controls.find((choice) => choice.id === press.control);
+  const name = PROFILE_TABS[press.profile] ?? profile?.displayName ?? press.profile;
+  return `${name} · ${control?.displayName ?? press.control} — ${testPressLine(testPressInput(press))}`;
+}
+
+/** Test mode drawn in place, never by a redraw (render() keeps away from
+ * a prompt box being typed in): the switch, the caption and line, and the
+ * `pressed` and `owner` classes on the list rows and the picture's
+ * controls. */
+function markTestPresses() {
+  const body = $('settings-body');
+  if (!body || tab !== 'buttons' || !buttonsView) return;
+  const { profile, activeId } = buttonsView;
+  for (const node of body.querySelectorAll('[data-control]')) {
+    const id = node.dataset.control;
+    node.classList.toggle('pressed', testState !== null && isTestHeld(profile.id, id, activeId, testState.down));
+    node.classList.toggle('owner', Boolean(testState?.owner) && isTestHeld(profile.id, id, activeId, [testState.owner]));
+  }
+  const box = body.querySelector('[data-key="test-mode"]');
+  if (box) box.checked = testState !== null;
+  $('test-strip')?.classList.toggle('on', testState !== null);
+  const caption = $('test-caption');
+  if (caption) {
+    caption.textContent = testState ? TEST_MODE_BANNER
+      : testRefused ? 'Finish the recording first.'
+        : 'Press a control to see what it would do. Nothing is sent.';
+  }
+  const line = $('test-line');
+  if (line) {
+    line.textContent = testState?.last ? testLine(testState.last) : '';
+    line.hidden = !testState?.last;
+  }
+}
+
+/** Turns test mode off when it is on: leaving Buttons, closing Settings
+ * or the page going out of sight. */
+function stopTestMode() {
+  testAsked = false;
+  testRefused = false;
+  if (testState === null) return;
+  testState = null;
+  send({ type: 'setTestMode', on: false });
 }
 
 function feedback(values) {
@@ -596,6 +672,7 @@ function render() {
   body.scrollTop = scroll;
   const key = focused?.dataset?.key;
   if (key) body.querySelector(`[data-key="${key}"]`)?.focus();
+  markTestPresses();
 }
 
 export async function refreshSettings() {
@@ -611,6 +688,7 @@ export async function refreshSettings() {
 /** Shows another tab. Whatever runs only while a tab is on screen (the
  * input level meter) follows here; later tabs hook in the same way. */
 function switchTab(next) {
+  if (tab === 'buttons' && next !== 'buttons') stopTestMode();
   tab = next;
   render();
   syncMeter();
@@ -619,6 +697,7 @@ function switchTab(next) {
 /** Settings was closed: whatever runs only while it shows stops. */
 function onSettingsHidden() {
   syncMeter();
+  stopTestMode();
 }
 
 /** The input level meter runs while Settings → Devices is on screen: its
@@ -663,6 +742,23 @@ export function showInputLevel(event) {
   }
 }
 
+/** Test mode's state from the runtime (`testMode`; null when off or
+ * refused), drawn in place. Turning on or off also replays each prompt
+ * box's tools, so Try it follows. */
+export function showTestMode(test) {
+  const was = testState !== null;
+  testState = test ?? null;
+  testRefused = testAsked && testState === null;
+  testAsked = false;
+  if (!current || $('settings').hidden || tab !== 'buttons') return;
+  if (was !== (testState !== null)) {
+    for (const input of $('settings-body').querySelectorAll('[data-key^="prompt:"]')) {
+      input.dispatchEvent(new Event('input'));
+    }
+  }
+  markTestPresses();
+}
+
 export function isSettingsOpen() {
   return !$('settings').hidden;
 }
@@ -686,4 +782,7 @@ export function initSettings(api, sender) {
     }
   });
   document.addEventListener('visibilitychange', syncMeter);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') stopTestMode();
+  });
 }

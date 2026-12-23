@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use powerup_core::action::Action;
 use powerup_core::config::AppConfig;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
-use powerup_core::hold::{HoldEffect, HoldState};
+use powerup_core::hold::{HoldEffect, HoldState, TestModeState};
 use powerup_core::intent::{ControlPhase, Intent};
 use powerup_core::mapping::{
     built_in_default_mapping, default_mapping, resolve_action_or_default, DeviceMapping,
@@ -45,9 +45,9 @@ use powerup_core::transcript::TranscriptEntry;
 use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
 
 use crate::ipc::{
-    intent_from_command, Setting, Snapshot, UiAudioChoice, UiCommand, UiController,
-    UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiSettingValues, UiSettings,
-    UiStatus, UiVoice, UiVoiceChoice, VoiceMode,
+    intent_from_command, Setting, Snapshot, UiAction, UiAudioChoice, UiCommand, UiController,
+    UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress, UiSettingValues,
+    UiSettings, UiStatus, UiTestMode, UiVoice, UiVoiceChoice, VoiceMode,
 };
 use crate::store::{new_uuid, Store};
 
@@ -117,6 +117,10 @@ pub const KEY_HOLD_PREFIX: &str = "keyboard/";
 
 /// The notice when two holds cancel a recording (#175).
 pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
+
+/// Why Test buttons didn't turn on (DESIGN v2.55): a capture is running or
+/// being transcribed, and its release must stay live.
+pub const TEST_MODE_REFUSED: &str = "Finish the recording first.";
 
 /// Why Settings → Plugins shows the ACP harnesses unavailable: this app
 /// refuses to start them (DESIGN v2.52). The web view puts "Unavailable
@@ -299,6 +303,24 @@ const CAPTURE_HAPTIC: (f64, f64) = (0.5, 0.05);
 const ERROR_BUZZ: (f64, f64) = (0.9, 0.06);
 const ERROR_BUZZ_GAP: Duration = Duration::from_millis(140);
 
+/// Settings → Buttons' test mode while it is on (DESIGN v2.55): the core's
+/// test state and the last press reported.
+#[derive(Debug, Clone, Default)]
+struct TestMode {
+    state: TestModeState,
+    last: Option<UiPress>,
+}
+
+impl TestMode {
+    fn view(&self) -> UiTestMode {
+        UiTestMode {
+            owner: self.state.hold.owner.clone(),
+            down: self.state.down.clone(),
+            last: self.last.clone(),
+        }
+    }
+}
+
 /// The platform adapters a runtime drives.
 pub struct Platform<P, A, C, S, M = NoMeter> {
     pub processes: P,
@@ -351,6 +373,9 @@ pub struct Runtime<
     battery: BTreeMap<String, (f64, bool)>,
     /// Which control owns a hold-to-talk capture (the core's hold rule).
     hold: HoldState,
+    /// Settings → Buttons' test mode (DESIGN v2.55): `None` when off. While
+    /// on, presses step this state instead of `hold` and nothing runs.
+    test_mode: Option<TestMode>,
     /// The light last shown: the slot, the status and the setting.
     shown_light: Option<(Option<String>, AppStatus, bool)>,
     /// When the error cue's second buzz is due.
@@ -434,6 +459,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             slot: None,
             battery: BTreeMap::new(),
             hold: HoldState::default(),
+            test_mode: None,
             shown_light: None,
             second_buzz: None,
             voices: None,
@@ -580,6 +606,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 } else {
                     self.meter_until = None;
                 }
+                Vec::new()
+            }
+            UiCommand::SetTestMode { on } => {
+                self.set_test_mode(on, &mut out);
                 Vec::new()
             }
             UiCommand::OpenBluetoothSettings => {
@@ -969,7 +999,77 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let mut out = Vec::new();
         self.window_shown = shown;
         self.sync_meter(&mut out);
+        // Nobody sees test mode's reports on a hidden window, and the pad
+        // would seem dead: it turns off (DESIGN v2.55).
+        if !shown {
+            self.set_test_mode(false, &mut out);
+        }
         out
+    }
+
+    /// Settings → Buttons' Test buttons (DESIGN v2.55). Turning it on is
+    /// refused while a capture runs or is being transcribed, so a live hold
+    /// keeps its release; the window hears `test: None` and a notice.
+    /// Turning it off drops the test state: a control still held then
+    /// releases into the live hold rule, which has no owner, so nothing
+    /// happens.
+    fn set_test_mode(&mut self, on: bool, out: &mut Vec<UiEvent>) {
+        if !on {
+            if self.test_mode.take().is_some() {
+                out.push(UiEvent::TestMode { test: None });
+            }
+            return;
+        }
+        if self.voice.mode.is_some() || self.voice.transcribing {
+            out.push(UiEvent::TestMode { test: None });
+            out.push(UiEvent::Notice {
+                text: String::from(TEST_MODE_REFUSED),
+            });
+            return;
+        }
+        let test = self.test_mode.get_or_insert_with(TestMode::default);
+        out.push(UiEvent::TestMode {
+            test: Some(test.view()),
+        });
+    }
+
+    /// While test mode is on, one press or release is reported instead of
+    /// run: it steps the test state and the window hears what it would have
+    /// done. Nothing else happens: no capture, haptic, light, notice or
+    /// session effect. False when test mode is off.
+    fn report_test_press(
+        &mut self,
+        press: (&str, &str),
+        hold_control: &str,
+        action: &Action,
+        phase: ControlPhase,
+        out: &mut Vec<UiEvent>,
+    ) -> bool {
+        let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
+        let Some(test) = self.test_mode.as_mut() else {
+            return false;
+        };
+        let step = test.state.step(action, hold_control, phase, toggle_active);
+        test.state = step.state;
+        let effect = step.report.effect;
+        test.last = Some(UiPress {
+            profile: press.0.to_owned(),
+            control: press.1.to_owned(),
+            phase: match phase {
+                ControlPhase::Began => "began",
+                ControlPhase::Ended => "ended",
+            },
+            action: UiAction::from_core(action),
+            effect: effect.name(),
+            mode: match effect {
+                HoldEffect::BeginCapture(mode) => Some(VoiceMode::from_core(mode)),
+                _ => None,
+            },
+        });
+        out.push(UiEvent::TestMode {
+            test: Some(test.view()),
+        });
+        true
     }
 
     /// Whether this system can open its Bluetooth settings (the app finds
@@ -1187,6 +1287,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             ControlPhase::Ended
         };
         let owner = format!("{KEY_HOLD_PREFIX}{control}");
+        if self.report_test_press(
+            (KEYBOARD_PROFILE_ID, control),
+            &owner,
+            &action,
+            phase,
+            &mut out,
+        ) {
+            return out;
+        }
         let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
         let step = self.hold.step(&action, &owner, phase, toggle_active);
         self.hold = step.state;
@@ -1257,6 +1366,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 } else {
                     ControlPhase::Ended
                 };
+                if self.report_test_press((&profile, &control), &control, &action, phase, out) {
+                    return;
+                }
                 let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
                 let step = self.hold.step(&action, &control, phase, toggle_active);
                 self.hold = step.state;
@@ -1297,6 +1409,17 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .map(|pad| pad.id.clone());
         if active == self.slot {
             return;
+        }
+        // Test mode: the pad that left has nothing down any more, and a test
+        // hold it owned is gone; a key's stays (DESIGN v2.55).
+        if let Some(test) = self.test_mode.as_mut() {
+            let released = test.state.release_controller(KEY_HOLD_PREFIX);
+            if released != test.state {
+                test.state = released;
+                out.push(UiEvent::TestMode {
+                    test: Some(test.view()),
+                });
+            }
         }
         // A hold the keyboard owns is the keyboard's: a pad coming or going
         // never ends it (macOS `isKeySourceHold`).

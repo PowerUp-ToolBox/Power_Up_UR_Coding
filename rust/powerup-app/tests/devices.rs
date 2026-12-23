@@ -3,14 +3,16 @@
 //! ADR 0013), the hold rule, the light and haptics on the slot's controller
 //! only, spoken replies, and Settings changes; and Settings → Devices'
 //! input level meter, Play Test Sound and Open Bluetooth Settings (DESIGN
-//! v2.53).
+//! v2.53); and Settings → Buttons' test mode (DESIGN v2.55).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use powerup_app::devices::NoSpeech;
 use powerup_app::ipc::{Setting, UiCommand, UiEvent};
-use powerup_app::runtime::{placed_folder, Platform, Runtime, TEST_SPEAKER_PHRASE};
+use powerup_app::runtime::{
+    placed_folder, Platform, Runtime, TEST_MODE_REFUSED, TEST_SPEAKER_PHRASE,
+};
 use powerup_core::config::AppConfig;
 use powerup_core::harness::HarnessEvent;
 use powerup_core::platform::mock::{
@@ -1060,5 +1062,194 @@ fn open_bluetooth_settings_is_taken_once_where_it_works() {
         runtime.settings(Vec::new()).bluetooth_problem,
         None,
         "a new try clears the old problem"
+    );
+}
+
+// MARK: Buttons test mode (DESIGN v2.55)
+
+/// The `testMode` events' `test` objects, in order.
+fn test_reports(events: &[Value]) -> Vec<Value> {
+    events
+        .iter()
+        .filter(|event| event["type"] == "testMode")
+        .map(|event| event["test"].clone())
+        .collect()
+}
+
+/// Anything a press that ran would have shown.
+fn ran(events: &[Value]) -> Vec<Value> {
+    events
+        .iter()
+        .filter(|event| {
+            ["voice", "notice", "entry", "sendDraft", "dictated"]
+                .contains(&event["type"].as_str().unwrap_or_default())
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn test_mode_reports_presses_and_runs_nothing() {
+    let mut runtime = runtime("test-mode", |_| {});
+    connect(&mut runtime, FIRST);
+    let on = command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    assert_eq!(
+        test_reports(&on),
+        [json!({"owner": null, "down": [], "last": null})]
+    );
+    let host_calls = runtime.host.calls.len();
+    let audio_calls = runtime.audio.calls.len();
+    let controller_calls = runtime.controllers.calls.len();
+    let tts = runtime.config().tts_enabled;
+
+    let began = press(&mut runtime, FIRST, "r2", true);
+    assert_eq!(
+        test_reports(&began),
+        [json!({
+            "owner": "r2",
+            "down": ["r2"],
+            "last": {"profile": "dualsense", "control": "r2", "phase": "began",
+                     "action": {"kind": "pushToTalk"}, "effect": "beginCapture", "mode": "send"},
+        })]
+    );
+    let cancelled = press(&mut runtime, FIRST, "l2", true);
+    let report = &test_reports(&cancelled)[0];
+    assert_eq!(report["last"]["effect"], "cancelCapture");
+    assert_eq!(report["owner"], Value::Null);
+    assert_eq!(report["down"], json!(["l2", "r2"]), "both triggers held");
+    let approve = press(&mut runtime, FIRST, "cross", true);
+    assert_eq!(test_reports(&approve)[0]["last"]["effect"], "deliver");
+    let prompt = press(&mut runtime, FIRST, "square", true);
+    assert_eq!(
+        test_reports(&prompt)[0]["last"]["action"],
+        json!({"kind": "sendPrompt", "text": "Continue"})
+    );
+    let toggle = press(&mut runtime, FIRST, "r1", true);
+    let mut released = Vec::new();
+    for control in ["r2", "l2", "cross", "square", "r1"] {
+        released.extend(press(&mut runtime, FIRST, control, false));
+    }
+    assert_eq!(test_reports(&released).last().unwrap()["down"], json!([]));
+
+    for events in [&began, &cancelled, &approve, &prompt, &toggle, &released] {
+        assert!(ran(events).is_empty(), "nothing shows as run: {events:?}");
+    }
+    assert_eq!(
+        runtime.host.calls.len(),
+        host_calls,
+        "no process or stdin call"
+    );
+    assert_eq!(
+        runtime.audio.calls.len(),
+        audio_calls,
+        "the microphone never starts"
+    );
+    assert_eq!(
+        runtime.controllers.calls.len(),
+        controller_calls,
+        "no rumble, no light change"
+    );
+    assert!(rumbles(&runtime).is_empty());
+    assert!(runtime.take_job().is_none());
+    assert_eq!(
+        runtime.config().tts_enabled,
+        tts,
+        "R1 didn't toggle replies"
+    );
+    assert_eq!(runtime.snapshot().status.status, "idle");
+
+    let off = command(&mut runtime, json!({"type": "setTestMode", "on": false}));
+    assert_eq!(test_reports(&off), [Value::Null]);
+    let live = press(&mut runtime, FIRST, "r1", true);
+    assert!(test_reports(&live).is_empty(), "off: nothing is reported");
+    assert_ne!(runtime.config().tts_enabled, tts, "off: R1 runs again");
+}
+
+#[test]
+fn test_mode_is_refused_while_recording() {
+    let mut runtime = runtime("test-refused", |_| {});
+    connect(&mut runtime, FIRST);
+    press(&mut runtime, FIRST, "r2", true);
+    let refused = command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    assert_eq!(test_reports(&refused), [Value::Null]);
+    assert!(
+        refused
+            .iter()
+            .any(|event| event["type"] == "notice" && event["text"] == TEST_MODE_REFUSED),
+        "{refused:?}"
+    );
+    press(&mut runtime, FIRST, "r2", false);
+    let job = runtime
+        .take_job()
+        .unwrap_or_else(|| panic!("the live hold kept its release"));
+    let transcribing = command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    assert_eq!(
+        test_reports(&transcribing),
+        [Value::Null],
+        "nor while the words are on their way"
+    );
+    runtime.transcribed(job.mode, Ok(String::new()));
+    let on = command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    assert_eq!(test_reports(&on)[0]["down"], json!([]));
+}
+
+#[test]
+fn a_keyboard_key_in_test_mode_is_reported_not_run() {
+    let mut runtime = runtime("test-keys", |_| {});
+    command(
+        &mut runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "keyboardKeysEnabled", "value": true}]}),
+    );
+    command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    let audio_calls = runtime.audio.calls.len();
+    let began = wire(&runtime.key_event("f13", true));
+    assert_eq!(
+        test_reports(&began),
+        [json!({
+            "owner": "keyboard/f13",
+            "down": ["keyboard/f13"],
+            "last": {"profile": "keyboard", "control": "f13", "phase": "began",
+                     "action": {"kind": "pushToTalk"}, "effect": "beginCapture", "mode": "send"},
+        })]
+    );
+    let ended = wire(&runtime.key_event("f13", false));
+    assert_eq!(test_reports(&ended)[0]["last"]["effect"], "endCapture");
+    assert!(ran(&began).is_empty() && ran(&ended).is_empty());
+    assert_eq!(runtime.audio.calls.len(), audio_calls);
+    assert!(runtime.take_job().is_none());
+}
+
+#[test]
+fn test_mode_follows_the_slot_and_ends_with_the_window() {
+    let mut runtime = runtime("test-slot", |config| config.keyboard_keys_enabled = true);
+    connect(&mut runtime, FIRST);
+    command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    press(&mut runtime, FIRST, "r2", true);
+    runtime.key_event("f14", true);
+    let left = disconnect(&mut runtime, FIRST);
+    assert_eq!(
+        test_reports(&left),
+        [json!({"owner": null, "down": ["keyboard/f14"], "last": test_reports(&left)[0]["last"]})],
+        "the pad's controls are up; the key is still down"
+    );
+    assert!(
+        runtime.take_job().is_none(),
+        "a test hold never ends a capture"
+    );
+
+    let hidden = wire(&runtime.set_window_shown(false));
+    assert_eq!(
+        test_reports(&hidden),
+        [Value::Null],
+        "a hidden window ends it"
+    );
+    connect(&mut runtime, FIRST);
+    let tts = runtime.config().tts_enabled;
+    let live = press(&mut runtime, FIRST, "r1", true);
+    assert!(test_reports(&live).is_empty());
+    assert_ne!(runtime.config().tts_enabled, tts, "presses run again");
+    assert!(
+        wire(&runtime.set_window_shown(false)).is_empty(),
+        "off already: no event"
     );
 }

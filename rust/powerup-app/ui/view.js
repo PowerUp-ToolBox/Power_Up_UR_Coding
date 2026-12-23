@@ -568,6 +568,64 @@ export function promptEditor({ text, canAcceptInput: accepts }) {
   };
 }
 
+/** What a control does, in the action menu's words; a prompt shows its
+ * text (macOS `ActionKind.summary`). */
+export function actionName(action) {
+  for (const [, rows] of ACTION_GROUPS) {
+    const found = rows.find(([kind]) => kind === action?.kind);
+    if (found) return action.kind === 'sendPrompt' && action.text ? `Send Prompt: ${action.text}` : found[1];
+  }
+  return 'None';
+}
+
+// MARK: Buttons test mode (DESIGN v2.55)
+
+/** The banner over the editor while test mode is on. */
+export const TEST_MODE_BANNER = 'Test mode — presses show here and nothing is sent.';
+
+/** Try it's help while test mode is on (it is off then: it would send). */
+export const TEST_MODE_TRY_HELP = 'Turn off Test buttons to try it: test mode sends nothing.';
+
+/** What one reported press would have done, in one line (macOS
+ * `ViewLogic.testPressLine`, pinned by view/test-press.json). `actionName`
+ * is null for a control with no job. */
+export function testPressLine({ phase, effect, mode, actionName: name }) {
+  switch (effect) {
+    case 'beginCapture':
+      return mode === 'draft' ? 'Would start dictating into the prompt box' : 'Would start recording — sent when you let go';
+    case 'endCapture':
+      return 'Would stop recording';
+    case 'cancelCapture':
+      return 'Would cancel both recordings — nothing sent';
+    case 'deliver':
+      return `Would run ${name ?? 'its action'}`;
+    default:
+      if (phase === 'ended') return 'Released';
+      return name == null ? 'Has no job yet' : 'Ignored — a recording is already running';
+  }
+}
+
+/** The test line's input for one reported press (`UiPress`). */
+export function testPressInput(press) {
+  return {
+    phase: press.phase,
+    effect: press.effect,
+    mode: press.mode ?? null,
+    actionName: press.action?.kind === 'none' ? null : actionName(press.action),
+  };
+}
+
+const KEY_PROFILES = new Set(['keyboard', 'media-keys']);
+
+/** Whether test mode has a control down (macOS `ViewLogic.isTestHeld`).
+ * `down` holds hold ids: a key profile's control is `<profile>/<control>`;
+ * a pad's is its raw id, which counts only on the slot's profile. */
+export function isTestHeld(profileId, controlId, activeProfileId, down) {
+  const ids = down ?? [];
+  if (KEY_PROFILES.has(profileId)) return ids.includes(`${profileId}/${controlId}`);
+  return profileId === activeProfileId && ids.includes(controlId);
+}
+
 const BLUETOOTH = {
   windows: 'Open Settings → Bluetooth & devices → Add device → Bluetooth on your PC.',
   linux: 'Open your desktop’s Bluetooth settings (or run bluetoothctl and scan).',

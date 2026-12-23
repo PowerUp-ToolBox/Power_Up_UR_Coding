@@ -161,3 +161,25 @@ Windows or Linux:
 - [ ] **Show as list** lists every control with its menu; **Show picture**
       goes back. A screen reader (Narrator, Orca) reads each control's name
       and action on the picture.
+
+### Settings → Buttons test mode checks
+
+**Test buttons** in Settings → Buttons shows what each press would do
+without doing it (DESIGN v2.55). On Windows or Linux, with a pad connected
+and a project folder chosen:
+
+- [ ] Turn on **Test buttons** and press R2, then L2. Both controls light
+      (in the picture and with **Show as list**), R2 is ringed until L2
+      goes down, and the line says "Would cancel both recordings — nothing
+      sent". Nothing records, the mic button stays idle and the pad doesn't
+      rumble.
+- [ ] Press ✕ (or A) and the d-pad: the line names the action ("Would run
+      Approve (Yes)", "Would run Send Prompt: …") and nothing appears in
+      the conversation. **Try it** is off while test mode is on.
+- [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Keys tab lights
+      that key.
+- [ ] Turn test mode off, or switch to another tab, close Settings,
+      minimize the window or close it to the tray: test mode is off, and
+      pressing ✕ approves for real again.
+- [ ] Hold R2 to record, then try to turn on **Test buttons**: it stays off
+      and says "Finish the recording first."
