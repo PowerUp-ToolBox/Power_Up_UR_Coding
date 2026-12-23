@@ -4988,3 +4988,92 @@ WindowsTerminal` and check that the line arrives whole and is submitted.
 Then run `powerup-dev type` while holding Ctrl, with Notepad in front: the
 text stays text.
 
+# v2.33 addendum — Windows hooks: installer host, hook relay, loopback sockets (#167)
+
+Spec #102 step 3.1.4. This addendum amends v2.30 A's `SocketEvent`.
+
+**A. One merge, any registration.** `hooks::Registration { command,
+legacy }` names what PowerUp's entries run.
+
+- `Registration::script(path)` is macOS's quoted script, with its legacy
+  unquoted path.
+- `Registration::relay(program)` is Windows's.
+- `register_edit`, `unregister_edit`, `is_registered` and
+  `registration_state` are the old functions with the registration as a
+  parameter. The old functions are wrappers over them, so macOS and every
+  `hooks/` fixture are unchanged.
+- `registration_state` compares the file the command reads (the script,
+  or the relay configuration) with the expected body, byte for byte.
+
+**B. The Windows command.** `relay_command(program)` returns
+`"C:/…/powerup.exe" hook-relay`: double quotes and forward slashes, which
+mean the same in Git Bash and in `cmd`.
+
+- A path containing `"`, `$`, a backtick, `%`, `!` or a control character
+  is refused with a friendly "move PowerUp" message. Either shell would
+  still expand those characters.
+- The port and token live in the relay configuration
+  (`%LOCALAPPDATA%\PowerUp\hook-relay.json`), never on the command line.
+  `relay_config_body(port, token)` is one compact JSON line with the port
+  clamped. `parse_relay_config` refuses an empty token or port 0.
+
+**C. The relay** (`hook_relay`): `hook-relay` reads the event from stdin.
+
+- It hands the event to a detached copy of itself, `hook-relay --post
+  --config <path>`, then exits 0 at once.
+  - The copy is detached with `DETACHED_PROCESS`,
+    `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`.
+  - Its stdout and stderr are null, so Claude never waits on its pipes.
+- The copy sends `POST /event` to 127.0.0.1 with `X-PowerUp-Token`, as the
+  macOS script's curl does, and gives up after 1 s.
+- Every failure is silent.
+
+**D. The installer host** (`WindowsHookHost`). Its settings, relay
+configuration and program paths are all fields, so tests never touch the
+real `%USERPROFILE%\.claude\settings.json`.
+
+- Install writes the relay configuration, then merges.
+- Uninstall removes PowerUp's entries and the configuration.
+- Every write follows macOS's steps:
+  1. a numbered `settings.json.powerup-backup-N`;
+  2. the core's compact JSON indented string by string, so no number or
+     escape is re-spelled;
+  3. an atomic rename.
+
+**E. The loopback socket host** (`LoopbackSockets`, which `WindowsSockets`
+is an alias for) uses `std::net` only, so it runs on every OS.
+
+- Accept, read, flush, close-after-flush, deadlines and the bind retry are
+  all non-blocking and driven by `poll`.
+- Accepted streams wait in a queue for the policy's `Admit` or `Refuse`.
+- `SocketEvent::Failed` now carries a `BindError`, so a taken port is
+  `AddressInUse` and the policy retries it. The new
+  `SocketEvent::RetryFired` reports a due retry.
+- `drive::listener_step(listener, event)` feeds a socket event to the
+  policy.
+
+**F. Tests** (`tests/hooks.rs`, on every OS):
+
+- the installer against a sandboxed file: foreign hooks kept, a backup
+  taken, state, removal, and a refused path;
+- the built `powerup-dev hook-relay` returns in under 2 s, and its
+  detached copy's Stop event reaches the core listener through
+  `LoopbackSockets` on a free port, never the default;
+- a wrong token is never delivered;
+- a taken port reports `AddressInUse`.
+
+**G. The harness.** `powerup-dev hooks install|uninstall|status
+[--settings PATH] [--port N]`, `powerup-dev listen [seconds]` and
+`powerup-dev hook-relay`.
+
+**H. Left for the maintainer.** On the Windows 11 machine:
+
+1. Run `powerup-dev hooks install`.
+2. Run `powerup-dev listen`.
+3. Run one Claude turn in Windows Terminal.
+
+The log should show UserPromptSubmit, then Stop. Afterwards run
+`powerup-dev hooks uninstall`. Whether Claude Code on Windows runs hook
+commands through Git Bash or `cmd` was not checked here; B is written to
+work under both.
+

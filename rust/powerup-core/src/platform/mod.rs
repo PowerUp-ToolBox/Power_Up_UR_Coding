@@ -13,7 +13,7 @@ pub mod mock;
 use std::fmt;
 use std::path::PathBuf;
 
-use crate::protocol::listener::ConnectionId;
+use crate::protocol::listener::{BindError, ConnectionId};
 
 /// Why an adapter could not do something.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,9 +239,15 @@ pub enum SocketEvent {
     Ready {
         generation: u64,
     },
+    /// The bind failed; a taken port is [`BindError::AddressInUse`], which
+    /// the policy retries.
     Failed {
         generation: u64,
-        detail: String,
+        error: BindError,
+    },
+    /// A retry the policy scheduled is due.
+    RetryFired {
+        generation: u64,
     },
     Accepted {
         generation: u64,

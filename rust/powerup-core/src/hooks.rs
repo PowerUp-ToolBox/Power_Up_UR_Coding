@@ -105,6 +105,78 @@ fn shell_double_quoted(value: &str) -> String {
     escaped
 }
 
+/// What PowerUp's hook entries run: the command, and older spellings of
+/// it that are PowerUp's too (removed on install, counted as out of date).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registration {
+    pub command: String,
+    pub legacy: Option<String>,
+}
+
+impl Registration {
+    /// macOS: the quoted hook script, and its legacy unquoted path
+    /// (HK-181, HK-183).
+    pub fn script(script_path: &str) -> Registration {
+        Registration {
+            command: hook_command(script_path),
+            legacy: Some(script_path.to_owned()),
+        }
+    }
+
+    /// Windows: the app's own `hook-relay` subcommand (DESIGN v2.33), or
+    /// `None` for a path [`relay_command`] can't quote.
+    pub fn relay(program_path: &str) -> Option<Registration> {
+        Some(Registration {
+            command: relay_command(program_path)?,
+            legacy: None,
+        })
+    }
+
+    fn every_spelling(&self) -> Vec<&str> {
+        let mut spellings = vec![self.command.as_str()];
+        spellings.extend(self.legacy.as_deref());
+        spellings
+    }
+}
+
+/// The hook command on Windows (DESIGN v2.33): the program in double
+/// quotes with forward slashes, then `hook-relay`. Claude Code may run it
+/// through Git Bash or `cmd`, and this spelling means the same in both. A
+/// path with a character either shell would still expand (`"`, `$`, a
+/// backtick, `%`, `!`) or a line break is `None`: the installer says so
+/// rather than register a command that breaks.
+pub fn relay_command(program_path: &str) -> Option<String> {
+    let unsafe_character = |character: char| {
+        matches!(character, '"' | '$' | '`' | '%' | '!' | '\n' | '\r') || character.is_control()
+    };
+    if program_path.trim().is_empty() || program_path.chars().any(unsafe_character) {
+        return None;
+    }
+    Some(format!(
+        "\"{}\" hook-relay",
+        program_path.replace('\\', "/")
+    ))
+}
+
+/// The relay's configuration file (DESIGN v2.33), the Windows counterpart
+/// of the hook script's baked-in port and token: compact JSON, one line.
+/// The port is clamped to 1...65535 as the script's is.
+pub fn relay_config_body(port: i64, token: &str) -> String {
+    let port = port.clamp(1, 65535);
+    format!("{}\n", serde_json::json!({ "port": port, "token": token }))
+}
+
+/// The port and token a relay configuration names, or `None` for a file
+/// that isn't one (an empty token included: the listener would refuse it).
+pub fn parse_relay_config(bytes: &[u8]) -> Option<(u16, String)> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let port = u16::try_from(value.get("port")?.as_u64()?)
+        .ok()
+        .filter(|port| *port > 0)?;
+    let token = value.get("token")?.as_str()?.to_owned();
+    (!token.is_empty()).then_some((port, token))
+}
+
 /// How the registered hooks relate to the port and token the app uses now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallState {
@@ -156,15 +228,18 @@ pub enum SettingsEdit {
 /// unquoted path (HK-189). `settings` is the file's bytes, `None` for no
 /// file.
 pub fn is_installed(settings: Option<&[u8]>, script_path: &str) -> bool {
+    is_registered(settings, &Registration::script(script_path))
+}
+
+/// [`is_installed`] for any registration: the Stop hook runs its command
+/// or a legacy spelling of it.
+pub fn is_registered(settings: Option<&[u8]>, registration: &Registration) -> bool {
     let Ok(root) = read_settings(settings) else {
         return false;
     };
-    let command = hook_command(script_path);
-    stop_groups(&root).is_some_and(|groups| {
-        groups
-            .iter()
-            .any(|group| group_references(group, &[&command, script_path]))
-    })
+    let ours = registration.every_spelling();
+    stop_groups(&root)
+        .is_some_and(|groups| groups.iter().any(|group| group_references(group, &ours)))
 }
 
 /// The full state for Settings (HK-187 to HK-189): not just "is the path
@@ -177,19 +252,36 @@ pub fn install_state(
     port: i64,
     token: &str,
 ) -> InstallState {
+    registration_state(
+        settings,
+        &Registration::script(script_path),
+        script_on_disk,
+        &hook_script_body(port, token),
+    )
+}
+
+/// [`install_state`] for any registration: `file_on_disk` is the file the
+/// command reads its port and token from (the macOS script, the Windows
+/// relay configuration), compared byte for byte with `expected_file`.
+pub fn registration_state(
+    settings: Option<&[u8]>,
+    registration: &Registration,
+    file_on_disk: Option<&[u8]>,
+    expected_file: &str,
+) -> InstallState {
     let Ok(root) = read_settings(settings) else {
         return InstallState::NotInstalled;
     };
     let Some(groups) = stop_groups(&root) else {
         return InstallState::NotInstalled;
     };
-    let command = hook_command(script_path);
+    let command = registration.command.as_str();
+    let legacy: Vec<&str> = registration.legacy.iter().map(String::as_str).collect();
     let has_quoted = groups
         .iter()
-        .any(|group| group_references(group, &[&command]));
-    let has_legacy = groups
-        .iter()
-        .any(|group| group_references(group, &[script_path]));
+        .any(|group| group_references(group, &[command]));
+    let has_legacy =
+        !legacy.is_empty() && groups.iter().any(|group| group_references(group, &legacy));
     if !has_quoted {
         // A legacy registration never runs (the space splits the command).
         return if has_legacy {
@@ -207,16 +299,14 @@ pub fn install_state(
             .is_some_and(|groups| {
                 groups
                     .iter()
-                    .any(|group| group_references(group, &[&command]))
+                    .any(|group| group_references(group, &[command]))
             })
     });
     if !every_event {
         return InstallState::OutOfDate;
     }
-    match script_on_disk {
-        Some(script) if String::from_utf8_lossy(script) == hook_script_body(port, token) => {
-            InstallState::Installed
-        }
+    match file_on_disk {
+        Some(file) if String::from_utf8_lossy(file) == expected_file => InstallState::Installed,
         _ => InstallState::OutOfDate,
     }
 }
@@ -227,11 +317,21 @@ pub fn install_state(
 /// command, `{"hooks":[{"type":"command","command":…}]}` is appended.
 /// Idempotent, and `Unchanged` when nothing changed.
 pub fn install_edit(settings: Option<&[u8]>, script_path: &str) -> Result<SettingsEdit, CoreError> {
+    register_edit(settings, &Registration::script(script_path))
+}
+
+/// [`install_edit`] for any registration: legacy spellings are removed and
+/// the command added to each event that lacks it.
+pub fn register_edit(
+    settings: Option<&[u8]>,
+    registration: &Registration,
+) -> Result<SettingsEdit, CoreError> {
     let mut root = match read_settings(settings) {
         Ok(root) => root,
         Err(refusal) => return Ok(SettingsEdit::Refused(refusal)),
     };
-    let command = hook_command(script_path);
+    let command = registration.command.as_str();
+    let legacy: Vec<&str> = registration.legacy.iter().map(String::as_str).collect();
     let JsonValue::Object(members) = &mut root else {
         return Ok(SettingsEdit::Refused(SettingsRefusal::InvalidJson));
     };
@@ -256,14 +356,14 @@ pub fn install_edit(settings: Option<&[u8]>, script_path: &str) -> Result<Settin
                 }))
             }
         };
-        if remove_entries(&mut groups, &[script_path]) {
+        if !legacy.is_empty() && remove_entries(&mut groups, &legacy) {
             changed = true;
         }
         if !groups
             .iter()
-            .any(|group| group_references(group, &[&command]))
+            .any(|group| group_references(group, &[command]))
         {
-            groups.push(our_group(&command));
+            groups.push(our_group(command));
             changed = true;
         }
         put_member(&mut hooks, event, JsonValue::Array(groups));
@@ -288,6 +388,14 @@ pub fn uninstall_edit(
     settings: Option<&[u8]>,
     script_path: &str,
 ) -> Result<SettingsEdit, CoreError> {
+    unregister_edit(settings, &Registration::script(script_path))
+}
+
+/// [`uninstall_edit`] for any registration: every spelling of it goes.
+pub fn unregister_edit(
+    settings: Option<&[u8]>,
+    registration: &Registration,
+) -> Result<SettingsEdit, CoreError> {
     if settings.is_none() {
         return Ok(SettingsEdit::Unchanged);
     }
@@ -295,7 +403,7 @@ pub fn uninstall_edit(
         Ok(root) => root,
         Err(refusal) => return Ok(SettingsEdit::Refused(refusal)),
     };
-    let command = hook_command(script_path);
+    let ours = registration.every_spelling();
     let JsonValue::Object(members) = &mut root else {
         return Ok(SettingsEdit::Refused(SettingsRefusal::InvalidJson));
     };
@@ -310,7 +418,7 @@ pub fn uninstall_edit(
     let mut changed = false;
     for (_, value) in &mut hooks {
         if let JsonValue::Array(groups) = value {
-            if remove_entries(groups, &[&command, script_path]) {
+            if remove_entries(groups, &ours) {
                 changed = true;
             }
         }
