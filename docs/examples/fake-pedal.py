@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """A fake foot pedal for PowerUp (docs/profiles.md): python3 fake-pedal.py TOKEN [PORT]
+Launched by PowerUp as a plugin, it reads POWERUP_TOKEN and POWERUP_PORT instead.
 Press Enter to hold the pedal down, Enter again to let it go. Standard library only."""
 import base64, json, os, socket, struct, sys, threading
 
-token, port = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 48738
+token = sys.argv[1] if len(sys.argv) > 1 else os.environ["POWERUP_TOKEN"]
+port = int(sys.argv[2] if len(sys.argv) > 2 else os.environ.get("POWERUP_PORT", "48738"))
 sock = socket.create_connection(("127.0.0.1", port))
 key = base64.b64encode(os.urandom(16)).decode()
 sock.sendall(f"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"

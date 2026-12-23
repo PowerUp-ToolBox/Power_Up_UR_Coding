@@ -174,7 +174,8 @@ final class FakePedalScriptTests: XCTestCase {
         XCTAssertTrue(condition(), "condition never became true", file: file, line: line)
     }
 
-    func testTheFakePedalRegistersPressesHearsARefusalAndGoesAway() async throws {
+    /// A listener on a random high port, never the default, with its token.
+    private func startListener() async throws -> (RemoteListener, String, UInt16) {
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: Self.python), "python3 unavailable")
         let listener = RemoteListener()
         let token = "test-token-\(UUID().uuidString)"
@@ -185,8 +186,18 @@ final class FakePedalScriptTests: XCTestCase {
             try await Task.sleep(nanoseconds: 200_000_000)
             if listener.isRunning { break }
         }
-        defer { listener.stop() }
+        if !listener.isRunning { listener.stop() }
         try XCTSkipUnless(listener.isRunning, "couldn't bind a loopback listener")
+        return (listener, token, port)
+    }
+
+    private static let pedalScript = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("docs/examples/fake-pedal.py")
+
+    func testTheFakePedalRegistersPressesHearsARefusalAndGoesAway() async throws {
+        let (listener, token, port) = try await startListener()
+        defer { listener.stop() }
 
         var registered: [String] = []
         var controls: [String] = []
@@ -198,12 +209,9 @@ final class FakePedalScriptTests: XCTestCase {
         }
         listener.onDeviceGone = { gone.append($0) }
 
-        let script = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("docs/examples/fake-pedal.py")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: Self.python)
-        process.arguments = [script.path, token, String(port)]
+        process.arguments = [Self.pedalScript.path, token, String(port)]
         let input = Pipe(), output = Pipe()
         process.standardInput = input
         process.standardOutput = output
@@ -225,5 +233,85 @@ final class FakePedalScriptTests: XCTestCase {
         let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         XCTAssertTrue(printed.contains("\"type\":\"welcome\""), printed)
         XCTAssertTrue(printed.contains("\"code\":\"untrusted_device\""), printed)
+    }
+
+    // MARK: Launched as a plugin (DESIGN v2.27)
+
+    func testALaunchedFakePedalMirrorsTheStatusWithThePluginToken() async throws {
+        let (listener, token, _) = try await startListener()
+        defer { listener.stop() }
+        var config = AppConfig.defaultConfig()
+        config.listenerToken = token
+        config.ttsEnabled = false
+        config.controllerDeviceID = "Registered/fake-pedal"
+        config.trustedDeviceProfiles = ["fake-pedal"]
+        let env = try AppStateTestEnvironment(config: config)
+        defer { env.tearDown() }
+        let speech = SpeechService(engine: ScriptedSpeechEngine())
+        let app = env.makeAppState(controller: ControllerService(), speech: speech, listener: listener)
+
+        let input = Pipe(), output = Pipe()
+        let process = try PluginLauncher.launch(
+            executable: URL(fileURLWithPath: Self.python), arguments: [Self.pedalScript.path],
+            listener: listener) { process in
+                process.standardInput = input
+                process.standardOutput = output
+                process.standardError = FileHandle.nullDevice
+            }
+        defer { if process.isRunning { process.terminate() } }
+        XCTAssertFalse(process.arguments?.contains(where: { $0.contains(listener.pluginToken) }) ?? true,
+                       "the plugin token is never an argument")
+        XCTAssertFalse(process.arguments?.contains(where: { $0.contains(token) }) ?? true)
+        XCTAssertEqual(process.environment?[PluginLauncher.tokenVariable], listener.pluginToken)
+
+        await wait { app.registeredDevices.count == 1 }
+        await wait { app.status == .idle }
+        input.fileHandleForWriting.write(Data("\n".utf8))
+        await wait { app.status == .listening }
+        input.fileHandleForWriting.write(Data("\n".utf8))
+        await wait { app.status != .listening }
+        try input.fileHandleForWriting.close()
+        await wait { app.registeredDevices.isEmpty }
+        process.waitUntilExit()
+
+        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertTrue(printed.contains(##"{"type":"deviceState","status":"idle","light":"#00ff33"}"##), printed)
+        XCTAssertTrue(printed.contains(##""type":"deviceState","status":"listening","light":"#ff0000""##), printed)
+        XCTAssertFalse(printed.contains("untrusted_device"), "trusted, so its hold worked")
+
+        // The plugin token never reaches the configuration file.
+        app.configStore.save()
+        let saved = try String(contentsOf: env.configURL, encoding: .utf8)
+        XCTAssertFalse(saved.contains(listener.pluginToken), "the plugin token is never configuration")
+        XCTAssertNotEqual(listener.pluginToken, token, "a separate token from the listener's")
+    }
+
+    func testAPluginIsNotLaunchedWhileTheListenerIsOff() {
+        XCTAssertThrowsError(try PluginLauncher.launch(executable: URL(fileURLWithPath: "/usr/bin/true"),
+                                                       listener: RemoteListener())) { error in
+            XCTAssertEqual(error as? PluginLauncher.LaunchError, .listenerStopped)
+        }
+    }
+
+    func testAPluginTokenInTheArgumentsIsRefused() async throws {
+        let (listener, _, _) = try await startListener()
+        defer { listener.stop() }
+        XCTAssertThrowsError(try PluginLauncher.launch(executable: URL(fileURLWithPath: "/usr/bin/true"),
+                                                       arguments: ["--token=\(listener.pluginToken)"],
+                                                       listener: listener)) { error in
+            XCTAssertEqual(error as? PluginLauncher.LaunchError, .tokenInArguments)
+        }
+    }
+
+    func testThePluginTokenIsFreshEachLaunchAndLong() {
+        let first = RemoteListener().pluginToken, second = RemoteListener().pluginToken
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(first.count, 64)
+    }
+
+    func testThePluginEnvironmentReplacesAnInheritedTokenAndPort() {
+        let environment = PluginLauncher.environment(
+            base: ["PATH": "/usr/bin", "POWERUP_TOKEN": "stale", "POWERUP_PORT": "1"], port: 50001, token: "fresh")
+        XCTAssertEqual(environment, ["PATH": "/usr/bin", "POWERUP_TOKEN": "fresh", "POWERUP_PORT": "50001"])
     }
 }

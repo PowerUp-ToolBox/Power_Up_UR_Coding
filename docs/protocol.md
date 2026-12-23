@@ -57,6 +57,11 @@ The **first message** a client sends must be `hello`:
 - `token` — required; the listener token from Settings (also stored in
   `config.json`). Wrong token → `error` (`auth_failed`) and the connection
   closes (WebSocket code 4001).
+  A plugin PowerUp starts itself gets a separate **plugin token** instead,
+  in its environment: `POWERUP_TOKEN`, with the port in `POWERUP_PORT`.
+  The plugin token is made fresh each time PowerUp starts and is never
+  written to `config.json` or passed as an argument, so it never shows in
+  `ps`. Scripts you start yourself keep using the listener token.
   A missing or empty token → `error` (`bad_hello`) and close (1002).
 - `protocol` — optional, defaults to the server's version (1). A version the
   server doesn't speak, 0 included → `error` (`unsupported_protocol`) and
@@ -89,6 +94,7 @@ On success the server replies with `welcome`, then a snapshot (current
 | `session` | `model`, `liveModel`?, `effort`, `permissionMode`, `controlMode` (`builtin` \| `remote`), `sessionID`?, `costUSD`, `tokens`? (present when the harness reports usage) | On any session-fact change. `model` is the configured alias (`"default"` = adapter default); `liveModel` is what the running session reports |
 | `pong` | — | Answer to a JSON `ping` |
 | `error` | `code`, `message` | See error codes below |
+| `deviceState` | `status`, `light` (`#rrggbb`), `haptic`? (`intensity` 0–1, `seconds`) | Only to a connection that registered a device: on registration and whenever the status, the Controller or the light changes, and with each haptic cue. The device in the Controller slot gets the light a pad would show and the cues; any other registered device is dark (`#000000`) and gets no cues |
 
 Clients MUST ignore unknown message types and unknown fields — new ones will
 appear within v0.

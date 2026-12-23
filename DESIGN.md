@@ -4620,3 +4620,65 @@ anything but strings reads as empty.
 
 The `deviceState` broadcast is #195.
 
+# v2.27 addendum — deviceState and the plugin token (#195)
+
+Spec #108 step 4.3.4. It builds on v2.25 and v2.26.
+
+**A. `deviceState`.** A new server message:
+`{"type":"deviceState","status","light"}`, plus a `haptic` member while a
+cue plays.
+
+- **`status`** is the app's status by its wire name.
+- **`light`** is `#rrggbb` in lowercase hex. Each channel is clamped to
+  0…1 and rounded to the nearest of 256 steps; a NaN channel is 0.
+- **`haptic`** is `{"intensity","seconds"}`, with the intensity clamped to
+  0…1 and the length to at least 0. Its numbers are written as every Double
+  is.
+- **Pinned by** six cases in `protocol/server-message.json`.
+
+**B. Who gets it.** `Listener::device_state(connection, state)` sends only
+to a connection that registered a device and is not closing; otherwise it
+sends nothing. A text client never sees device output.
+
+AppState's `sendDeviceStates` decides when, and with what:
+
+- **When.** On registration and on device gone, through the derived
+  update. After that, whenever the status, the slot, the light or the set
+  of devices changes (memoized on all four), and on every haptic cue that
+  `haptic(intensity:duration:)` plays while a registered device is in the
+  slot. A cue is gated by `hapticsEnabled` like a pad's.
+- **What.** The device in the slot gets `lightColor(for: status)` (the
+  pad's colors, dark when `lightEnabled` is off) and the cue. Any other
+  registered device gets `#000000` and no cue, like a second pad on the
+  desk.
+
+**C. The plugin token.**
+
+- `RemoteListener.pluginToken` is 32 bytes from `SecRandomCopyBytes`, as
+  hex. It is made in `init`, kept only in memory, and set on the policy with
+  `Listener::set_plugin_token`.
+- A hello whose token equals a non-empty plugin token authenticates like
+  the listener token. It survives a start or stop, and an empty plugin
+  token accepts none. Trust stays keyed by profile id, never by token
+  (spec #108 notes).
+
+**D. `PluginLauncher`.** It starts a plugin with `POWERUP_PORT` and
+`POWERUP_TOKEN` set in its environment (replacing inherited ones).
+
+- It throws `listenerStopped` when the listener isn't running.
+- It throws `tokenInArguments` when an argument contains the plugin token.
+
+Nothing in the app launches plugins yet. Installable plugins are stage 5,
+and the Settings inventory is #196/#197. `docs/examples/fake-pedal.py` reads
+the environment when it is given no arguments.
+
+**E. Pinned by.**
+
+- `listener/a-plugin-token-authenticates-and-devices-hear-their-state.json`.
+- `FakePedalScriptTests`. It launches the fake pedal through
+  `PluginLauncher` against an AppState and a listener on a random port, and
+  checks three things:
+  - the pedal mirrors idle and listening;
+  - the token is in neither argv nor the saved config;
+  - the launcher's refusals.
+

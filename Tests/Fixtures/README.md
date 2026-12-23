@@ -639,6 +639,8 @@ generation is the one a `listen` effect carried.
 | `receive` | `{connection, bytes}`, `bytes` a bytes descriptor of [`protocol/`](#protocol-the-powerup-protocols-messages-and-websocket-framing) |
 | `endOfStream`, `closed`, `deadlineFired` | a connection |
 | `untrustedHold` | a connection: the app refused its registered device's hold (sends `untrusted_device`) |
+| `pluginToken` | a string: the token app-launched plugins say hello with; empty accepts none |
+| `deviceState` | `{connection, state}`, `state` a `deviceState` server message as `protocol/server-message.json` writes its input |
 | `broadcast` | a server message as `protocol/server-message.json` writes its input (`{type, ...}`) |
 | `welcome` | `{connection, appVersion, snapshot}`, `snapshot` a list of server messages |
 

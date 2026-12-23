@@ -21,7 +21,7 @@ use powerup_core::protocol::message::ServerMessage;
 
 use crate::mapping::{CoreControlPhase, CoreIntent};
 use crate::profile_file::CoreProfileFile;
-use crate::protocol::CoreServerMessage;
+use crate::protocol::{CoreDeviceState, CoreServerMessage};
 use crate::session::CoreHookKind;
 use crate::{contain, locked, CoreBridgeError};
 
@@ -376,6 +376,24 @@ impl CoreListener {
     ) -> Result<Vec<CoreListenerEffect>, CoreBridgeError> {
         let message = ServerMessage::from(message);
         self.run(|listener| listener.broadcast(&message))
+    }
+
+    /// The token app-launched plugins say hello with (DESIGN v2.27).
+    pub fn set_plugin_token(
+        &self,
+        token: String,
+    ) -> Result<Vec<CoreListenerEffect>, CoreBridgeError> {
+        self.run(|listener| listener.set_plugin_token(&token))
+    }
+
+    /// Sends a registered device its state (DESIGN v2.27).
+    pub fn device_state(
+        &self,
+        connection: u64,
+        state: CoreDeviceState,
+    ) -> Result<Vec<CoreListenerEffect>, CoreBridgeError> {
+        let state = powerup_core::protocol::message::DeviceState::from(state);
+        self.run(|listener| listener.device_state(connection, &state))
     }
 
     /// The answer to a `Welcome` effect: the welcome, then the snapshot.

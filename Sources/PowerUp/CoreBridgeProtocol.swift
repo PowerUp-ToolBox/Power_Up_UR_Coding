@@ -80,6 +80,27 @@ extension CoreBridge {
         case session(SessionMessage)
         case pong
         case error(code: String, message: String)
+        /// What a registered device would show and feel (DESIGN v2.27).
+        case deviceState(DeviceState)
+    }
+
+    /// A registered device's state: the app's status, the light a pad in
+    /// its place would show (each channel 0 to 1), and the haptic cue
+    /// playing now, if any.
+    struct DeviceState: Equatable {
+        var status: AppStatus
+        var light: (red: Double, green: Double, blue: Double)
+        var haptic: (intensity: Double, seconds: Double)?
+
+        static func == (a: DeviceState, b: DeviceState) -> Bool {
+            a.status == b.status && a.light == b.light
+                && a.haptic?.intensity == b.haptic?.intensity && a.haptic?.seconds == b.haptic?.seconds
+        }
+
+        var core: CoreDeviceState {
+            CoreDeviceState(status: status.core, red: light.red, green: light.green, blue: light.blue,
+                            haptic: haptic.map { CoreHaptic(intensity: $0.intensity, seconds: $0.seconds) })
+        }
     }
 
     /// The text of a server message's frame: one compact line in the
@@ -213,6 +234,7 @@ extension CoreBridge.ServerMessage {
                 sessionId: session.sessionID, costUsd: session.costUSD, tokens: Int64(session.tokens)))
         case .pong: return .pong
         case .error(let code, let message): return .error(code: code, message: message)
+        case .deviceState(let state): return .deviceState(state: state.core)
         }
     }
 }

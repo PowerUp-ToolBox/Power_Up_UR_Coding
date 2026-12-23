@@ -29,7 +29,8 @@ final class ListenerScenarioTests: XCTestCase {
         // left unplayed.
         XCTAssertEqual(inputsPlayed, ["start", "stop", "bindReady", "bindWaiting", "bindFailed", "bindCancelled",
                                       "listenRefused", "retryFired", "accept", "receive", "endOfStream", "closed",
-                                      "deadlineFired", "untrustedHold", "broadcast", "welcome"])
+                                      "deadlineFired", "untrustedHold", "pluginToken", "deviceState", "broadcast",
+                                      "welcome"])
         XCTAssertEqual(effectsSeen, ["publish", "listen", "stopListening", "scheduleBindRetry", "admit", "refuse",
                                      "armIdleDeadline", "send", "broadcast", "close", "cancel", "deliverHook",
                                      "deliverIntent", "deliverRegistration", "deliverControl", "deviceGone", "welcome"])
@@ -115,6 +116,14 @@ final class ListenerScenarioTests: XCTestCase {
         case "closed": return policy.closed(connection: try Self.id(value))
         case "deadlineFired": return policy.deadlineFired(connection: try Self.id(value))
         case "untrustedHold": return policy.untrustedHold(connection: try Self.id(value))
+        case "pluginToken":
+            guard let token = value.stringValue else { throw FixtureValueError(description: "pluginToken \(value)") }
+            return policy.setPluginToken(token)
+        case "deviceState":
+            guard case .deviceState(let state) = try ProtocolFixtureTests.serverMessageValue(value["state"] ?? .null) else {
+                throw FixtureValueError(description: "a deviceState step needs a deviceState: \(value)")
+            }
+            return policy.deviceState(connection: try Self.id(value["connection"] ?? .null), state)
         case "broadcast": return policy.broadcast(try ProtocolFixtureTests.serverMessageValue(value))
         case "welcome":
             guard case .array(let snapshot)? = value["snapshot"] else {

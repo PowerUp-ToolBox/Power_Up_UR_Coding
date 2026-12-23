@@ -87,7 +87,11 @@ is a complete one in about 40 lines of standard-library Python:
 python3 docs/examples/fake-pedal.py <listener token> [port]
 ```
 
-Press Enter to hold the pedal down and Enter again to let it go.
+Press Enter to hold the pedal down and Enter again to let it go. The script
+prints what PowerUp sends it, so you can watch its `deviceState` follow the
+status: green while idle, red while listening. Started by PowerUp as a
+plugin, it reads the token and port from `POWERUP_TOKEN` and
+`POWERUP_PORT` instead of its arguments.
 
 - **It is listed, not picked.** The device joins the Controller menu as
   **Fake Pedal**. Automatic never chooses a registered device, so a script

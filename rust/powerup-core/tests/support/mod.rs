@@ -21,7 +21,7 @@ use powerup_core::harness::{HarnessEvent, HarnessState};
 use powerup_core::hold::HoldEffect;
 use powerup_core::intent::{ControlPhase, Intent};
 use powerup_core::mapping::{default_device_mappings, DeviceMappings};
-use powerup_core::protocol::message::{ServerMessage, SessionMessage};
+use powerup_core::protocol::message::{DeviceState, Haptic, ServerMessage, SessionMessage};
 use powerup_core::slots::ConnectedController;
 use powerup_core::status::AppStatus;
 use powerup_core::transcript::{TranscriptEntry, TranscriptKind};
@@ -100,7 +100,7 @@ pub struct ListenerStep {
 }
 
 /// The inputs a listener step may make, one per step.
-pub const LISTENER_INPUTS: [&str; 16] = [
+pub const LISTENER_INPUTS: [&str; 18] = [
     "start",
     "stop",
     "bindReady",
@@ -115,6 +115,8 @@ pub const LISTENER_INPUTS: [&str; 16] = [
     "closed",
     "deadlineFired",
     "untrustedHold",
+    "pluginToken",
+    "deviceState",
     "broadcast",
     "welcome",
 ];
@@ -776,6 +778,27 @@ pub fn server_message_from(input: &Value) -> ServerMessage {
             code: string(input, "code").to_owned(),
             message: string(input, "message").to_owned(),
         },
+        "deviceState" => {
+            let light = input["light"]
+                .as_array()
+                .filter(|light| light.len() == 3)
+                .unwrap_or_else(|| panic!("a deviceState needs a light of three numbers: {input}"));
+            ServerMessage::DeviceState(DeviceState {
+                status: status_from(string(input, "status")),
+                light: [
+                    double_from(&light[0]),
+                    double_from(&light[1]),
+                    double_from(&light[2]),
+                ],
+                haptic: input
+                    .get("haptic")
+                    .filter(|cue| !cue.is_null())
+                    .map(|cue| Haptic {
+                        intensity: double_from(&cue["intensity"]),
+                        seconds: double_from(&cue["seconds"]),
+                    }),
+            })
+        }
         other => panic!("unknown server message {other}"),
     }
 }
