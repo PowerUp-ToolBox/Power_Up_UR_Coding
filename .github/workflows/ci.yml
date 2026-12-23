@@ -168,7 +168,7 @@ jobs:
 
       - name: Front-end view rules
         working-directory: rust/powerup-app
-        run: node --test ui-tests/
+        run: node --test "ui-tests/*.test.js"
 
   rust-licenses:
     name: Rust licenses

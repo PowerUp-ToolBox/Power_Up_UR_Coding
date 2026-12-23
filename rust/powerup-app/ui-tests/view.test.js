@@ -1,5 +1,5 @@
 // The view rules of ui/view.js (#171), with node's own test runner:
-// `node --test ui-tests/` (no dependencies).
+// `node --test "ui-tests/*.test.js"` (no dependencies).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

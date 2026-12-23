@@ -78,7 +78,7 @@ The rules for core work:
   `cargo build -p powerup-app` (Linux needs WebKitGTK 4.1:
   `libwebkit2gtk-4.1-dev`). Its front end is static files in `ui/`, with no
   build step and no npm dependencies, and it reaches the Rust side only
-  through the typed IPC in `src/ipc.rs`. `node --test ui-tests/` (run from
+  through the typed IPC in `src/ipc.rs`. `node --test "ui-tests/*.test.js"` (run from
   `rust/powerup-app`) checks the view rules. On a Mac, build it with
   `TAURI_CONFIG='{"identifier":"com.powerup.tauri-dev"}'` so its web view
   data never shares the macOS app's bundle id. It keeps its files in

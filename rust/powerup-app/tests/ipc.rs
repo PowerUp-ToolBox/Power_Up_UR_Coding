@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use powerup_app::ipc::{UiCommand, UiEvent};
-use powerup_app::runtime::{Runtime, RESTORED_MARKER};
+use powerup_app::runtime::{placed_folder, Runtime, RESTORED_MARKER};
 use powerup_app::store::Store;
 use powerup_core::config::AppConfig;
 use powerup_core::platform::mock::{Call, MockProcesses};
@@ -18,7 +18,10 @@ fn project(name: &str) -> PathBuf {
     let folder =
         std::env::temp_dir().join(format!("powerup-app-ipc-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::canonicalize(folder).unwrap_or_else(|e| panic!("{e}"))
+    // As the app places it: on Windows without canonicalize's `\\?\`.
+    PathBuf::from(
+        placed_folder(&folder.to_string_lossy()).unwrap_or_else(|| panic!("{}", folder.display())),
+    )
 }
 
 fn host() -> MockProcesses {
