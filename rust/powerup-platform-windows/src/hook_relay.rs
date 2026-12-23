@@ -1,5 +1,5 @@
-//! The hook relay (#167, DESIGN v2.33): what a Claude Code hook runs on
-//! Windows, `powerup.exe hook-relay`.
+//! The hook relay (#167, DESIGN v2.33, v2.58): what a Claude Code hook
+//! runs on Windows and Linux, `"<powerup>" hook-relay`.
 //!
 //! It reads the event from stdin, starts a detached copy of itself to post
 //! it, and exits 0 at once, so Claude never waits for PowerUp and a closed
@@ -91,6 +91,13 @@ pub fn relay(program: &Path, config_path: &Path) {
         // Never Claude's pipes: it waits for every holder of them to close.
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Its own process group, so a hook runner that kills the hook's group
+    // when the hook returns can't take the post with it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -108,6 +115,60 @@ pub fn relay(program: &Path, config_path: &Path) {
     // Not waited for: the copy outlives this process.
 }
 
+/// 16 bytes from the operating system's secure random source:
+/// `BCryptGenRandom` with the system-preferred generator on Windows,
+/// `/dev/urandom` on unix. `None` when the source fails.
+fn random_bytes() -> Option<[u8; 16]> {
+    let mut bytes = [0u8; 16];
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Security::Cryptography::{
+            BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        };
+        // SAFETY: the buffer is 16 writable bytes and its length is passed;
+        // a null algorithm handle is what the system-preferred flag asks for.
+        let status = unsafe {
+            BCryptGenRandom(
+                std::ptr::null_mut(),
+                bytes.as_mut_ptr(),
+                bytes.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        };
+        (status >= 0).then_some(bytes)
+    }
+    #[cfg(unix)]
+    {
+        let mut source = std::fs::File::open("/dev/urandom").ok()?;
+        source.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = &mut bytes;
+        None
+    }
+}
+
+/// A fresh listener token (DESIGN v2.58 A): a version-4 UUID in upper
+/// case, as macOS `UUID().uuidString` spells it, from the system's secure
+/// random source. `None` when that source fails: the app then has no
+/// token, no listener and says why, rather than mint a guessable one.
+pub fn new_token() -> Option<String> {
+    let mut bytes = random_bytes()?;
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+    Some(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +181,23 @@ mod tests {
         assert!(request.contains("\r\nX-PowerUp-Token: tok\r\n"));
         assert!(request.contains("\r\nContent-Length: 7\r\n"));
         assert!(request.ends_with("\r\n\r\n{\"a\":1}"));
+    }
+
+    #[test]
+    fn new_token_is_a_random_v4_uuid() {
+        let token = new_token().unwrap_or_default();
+        assert_eq!(token.len(), 36, "{token}");
+        let parts: Vec<&str> = token.split('-').collect();
+        assert_eq!(
+            parts.iter().map(|part| part.len()).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
+        assert!(token.chars().all(|c| c == '-'
+            || c.is_ascii_digit()
+            || c.is_ascii_uppercase() && c.is_ascii_hexdigit()));
+        assert_eq!(&token[14..15], "4", "version 4");
+        assert!(matches!(&token[19..20], "8" | "9" | "A" | "B"), "{token}");
+        assert_ne!(new_token(), new_token());
     }
 
     #[test]

@@ -65,6 +65,7 @@ fn the_installer_merges_backs_up_and_removes_only_its_own_hooks() {
         settings: settings.clone(),
         relay_config: sandbox.0.join("PowerUp").join("hook-relay.json"),
         program: sandbox.0.join("Power Up").join("powerup.exe"),
+        command_record: sandbox.0.join("PowerUp").join("hook-command.txt"),
     };
     assert_ne!(host.settings, real_settings_path(), "never the real file");
 
@@ -128,6 +129,7 @@ fn a_program_path_the_shells_would_mangle_is_refused_kindly() {
         settings: sandbox.0.join("settings.json"),
         relay_config: sandbox.0.join("hook-relay.json"),
         program: sandbox.0.join("100%").join("powerup.exe"),
+        command_record: sandbox.0.join("hook-command.txt"),
     };
     let error = host
         .install(4242, "secret")
@@ -136,6 +138,225 @@ fn a_program_path_the_shells_would_mangle_is_refused_kindly() {
         .unwrap_or_default();
     assert!(error.contains("Move PowerUp"), "{error}");
     assert!(!host.settings.exists(), "nothing written");
+}
+
+/// A host whose every path is under the sandbox, running `program`.
+fn sandboxed(sandbox: &Sandbox, program: &str) -> WindowsHookHost {
+    let host = WindowsHookHost {
+        settings: sandbox.0.join(".claude").join("settings.json"),
+        relay_config: sandbox.0.join("PowerUp").join("hook-relay.json"),
+        program: sandbox.0.join(program).join("powerup.exe"),
+        command_record: sandbox.0.join("PowerUp").join("hook-command.txt"),
+    };
+    assert_ne!(host.settings, real_settings_path(), "never the real file");
+    host
+}
+
+const FOREIGN: &[u8] =
+    br#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"other.exe"}]}]}}"#;
+
+fn write_settings(host: &WindowsHookHost, bytes: &[u8]) {
+    if let Some(folder) = host.settings.parent() {
+        std::fs::create_dir_all(folder).unwrap_or_else(|e| panic!("{e}"));
+    }
+    std::fs::write(&host.settings, bytes).unwrap_or_else(|e| panic!("{e}"));
+}
+
+fn backups(host: &WindowsHookHost) -> usize {
+    let folder = host
+        .settings
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .contains(".powerup-backup-")
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+/// Every hook command registered for `event`.
+fn commands(host: &WindowsHookHost, event: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(&host.settings).unwrap_or_default();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    value["hooks"][event]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|group| group["hooks"].as_array().into_iter().flatten())
+        .filter_map(|hook| hook["command"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn command_of(host: &WindowsHookHost) -> String {
+    host.registration()
+        .map(|registration| registration.command)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+#[test]
+fn refreshing_the_port_rewrites_only_the_relay_config() {
+    let sandbox = Sandbox::new("refresh");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    write_settings(&host, FOREIGN);
+    // Not registered yet: nothing is written at all.
+    assert_eq!(host.refresh_config(4242, "secret"), Ok(false));
+    assert!(!host.relay_config.exists());
+
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let settings = std::fs::read(&host.settings).unwrap_or_default();
+    let taken = backups(&host);
+    assert_eq!(host.refresh_config(4242, "secret"), Ok(false), "in step");
+    assert_eq!(host.refresh_config(5151, "secret"), Ok(true));
+    assert_eq!(
+        std::fs::read_to_string(&host.relay_config).ok(),
+        Some(relay_config_body(5151, "secret"))
+    );
+    assert_eq!(
+        std::fs::read(&host.settings).unwrap_or_default(),
+        settings,
+        "settings.json is byte for byte the same"
+    );
+    assert_eq!(backups(&host), taken, "no backup for a refresh");
+    assert_eq!(host.state(5151, "secret"), Ok(InstallState::Installed));
+}
+
+#[test]
+fn a_moved_program_is_out_of_date_and_install_replaces_its_entry() {
+    let sandbox = Sandbox::new("moved");
+    let mut before = sandboxed(&sandbox, "Downloads");
+    write_settings(&before, FOREIGN);
+    before
+        .install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let old = command_of(&before);
+
+    let mut after = sandboxed(&sandbox, "Apps");
+    let new = command_of(&after);
+    assert_ne!(old, new);
+    assert_eq!(after.state(4242, "secret"), Ok(InstallState::OutOfDate));
+    let taken = backups(&after);
+    after
+        .install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    for event in HOOK_EVENTS {
+        let registered = commands(&after, event);
+        assert!(registered.contains(&new), "{event}: {registered:?}");
+        assert!(!registered.contains(&old), "{event}: {registered:?}");
+    }
+    assert!(commands(&after, "Stop").contains(&String::from("other.exe")));
+    assert_eq!(backups(&after), taken + 1, "backed up first");
+    assert_eq!(after.state(4242, "secret"), Ok(InstallState::Installed));
+}
+
+#[test]
+fn remove_takes_out_the_recorded_command_too() {
+    let sandbox = Sandbox::new("remove-moved");
+    let mut before = sandboxed(&sandbox, "Downloads");
+    write_settings(&before, FOREIGN);
+    before
+        .install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let old = command_of(&before);
+    // A second copy elsewhere registers itself beside the first, by hand.
+    let mut after = sandboxed(&sandbox, "Apps");
+    let new = command_of(&after);
+    let text = std::fs::read_to_string(&after.settings).unwrap_or_default();
+    let mut merged: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    if let Some(stop) = merged["hooks"]["Stop"].as_array_mut() {
+        stop.push(serde_json::json!({"hooks":[{"type":"command","command":new}]}));
+    }
+    write_settings(&after, merged.to_string().as_bytes());
+    assert!(commands(&after, "Stop").contains(&old));
+    assert!(commands(&after, "Stop").contains(&new));
+
+    after.uninstall().unwrap_or_else(|error| panic!("{error}"));
+    for event in HOOK_EVENTS {
+        let left = commands(&after, event);
+        assert!(
+            !left.contains(&old) && !left.contains(&new),
+            "{event}: {left:?}"
+        );
+    }
+    assert_eq!(commands(&after, "Stop"), ["other.exe"]);
+    assert!(!after.relay_config.exists());
+    assert!(!after.command_record.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_relay_config_and_record_are_private_and_settings_keep_their_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let sandbox = Sandbox::new("modes");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    write_settings(&host, FOREIGN);
+    std::fs::set_permissions(&host.settings, std::fs::Permissions::from_mode(0o640))
+        .unwrap_or_else(|e| panic!("{e}"));
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mode = |path: &PathBuf| {
+        std::fs::metadata(path)
+            .map(|metadata| metadata.permissions().mode() & 0o777)
+            .unwrap_or(0o777)
+    };
+    assert_eq!(mode(&host.relay_config) & 0o077, 0, "the token is private");
+    assert_eq!(mode(&host.command_record) & 0o077, 0);
+    assert_eq!(mode(&host.settings), 0o640, "the settings keep their mode");
+    host.refresh_config(5151, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(mode(&host.relay_config) & 0o077, 0, "a refresh too");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_settings_file_stays_a_symlink() {
+    let sandbox = Sandbox::new("symlink");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    let dotfiles = sandbox.0.join("dotfiles").join("claude-settings.json");
+    std::fs::create_dir_all(dotfiles.parent().unwrap_or(&sandbox.0))
+        .unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&dotfiles, FOREIGN).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir_all(host.settings.parent().unwrap_or(&sandbox.0))
+        .unwrap_or_else(|e| panic!("{e}"));
+    std::os::unix::fs::symlink(&dotfiles, &host.settings).unwrap_or_else(|e| panic!("{e}"));
+
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let link = std::fs::symlink_metadata(&host.settings).unwrap_or_else(|e| panic!("{e}"));
+    assert!(link.file_type().is_symlink(), "still a link");
+    let target = std::fs::read_to_string(&dotfiles).unwrap_or_default();
+    assert!(
+        target.contains("hook-relay") && target.contains("other.exe"),
+        "{target}"
+    );
+    let backup = host
+        .settings
+        .with_file_name("settings.json.powerup-backup-1");
+    assert_eq!(std::fs::read(&backup).ok().as_deref(), Some(FOREIGN));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_backslash_in_the_program_path_is_refused() {
+    let sandbox = Sandbox::new("backslash");
+    let mut host = sandboxed(&sandbox, r"odd\name");
+    let error = host
+        .install(4242, "secret")
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(error.contains("Move PowerUp"), "{error}");
+    assert!(!host.settings.exists(), "nothing written");
+    assert!(!host.relay_config.exists());
 }
 
 fn run_until_hook(
