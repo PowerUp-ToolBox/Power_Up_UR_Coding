@@ -236,7 +236,8 @@ enum CoreBridge {
 // Exhaustive switches with no `default:`, so a case added on either side is
 // a compile error here instead of a silently wrong answer.
 
-fileprivate extension Action {
+extension Action {
+    /// The core's action record as the app's action.
     init(_ core: CoreAction) {
         switch core {
         case CoreAction.none: self = Action.none
@@ -341,7 +342,8 @@ fileprivate extension ControlDescriptor.Kind {
     }
 }
 
-fileprivate extension DeviceProfile {
+extension DeviceProfile {
+    /// The core's profile record as the app's profile.
     init(_ core: CoreDeviceProfile) {
         self.init(id: core.id, displayName: core.displayName, controls: core.controls.map {
             ControlDescriptor(id: $0.id, kind: ControlDescriptor.Kind($0.kind),

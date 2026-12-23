@@ -44,6 +44,8 @@ final class AppState: ObservableObject {
     /// The media keys beside the Controller slot, taken from other apps once
     /// given an action (DESIGN v2.23).
     let mediaKeySource: KeySourceService
+    /// The person's profile files (DESIGN v2.24).
+    let profileLibrary: ProfileLibrary
     let speech: SpeechService
     let tts: TTSService
     let claude: ClaudeService
@@ -263,10 +265,13 @@ final class AppState: ObservableObject {
         /// Following `keyboardKeysEnabled` with the key source's tap. A test
         /// that turns it on injects a key source with a fake tap.
         static let keySources = SideEffects(rawValue: 1 << 6)
+        /// Reading the profiles folder at start-up. A test that needs it
+        /// passes a library on a sandbox folder and rescans it itself.
+        static let scanProfiles = SideEffects(rawValue: 1 << 7)
 
         static let all: SideEffects = [.startController, .startAudioDevices, .syncListener,
                                        .keyboardMonitor, .terminateObserver, .cmuxProbe,
-                                       .keySources]
+                                       .keySources, .scanProfiles]
     }
 
     /// Which side effects this instance performs; fixed at construction.
@@ -301,6 +306,7 @@ final class AppState: ObservableObject {
          controller: ControllerService? = nil,
          keySource: KeySourceService? = nil,
          mediaKeySource: KeySourceService? = nil,
+         profileLibrary: ProfileLibrary? = nil,
          speech: SpeechService? = nil,
          tts: TTSService? = nil,
          claude: ClaudeService? = nil,
@@ -322,6 +328,7 @@ final class AppState: ObservableObject {
         self.remote = remote ?? RemoteControlService()
         self.keySource = keySource ?? KeySourceService()
         self.mediaKeySource = mediaKeySource ?? KeySourceService.mediaKeys(remote: self.remote)
+        self.profileLibrary = profileLibrary ?? ProfileLibrary()
         self.listener = listener ?? RemoteListener()
         self.audioDevices = audioDevices ?? AudioDeviceStore()
         self.transcriptStore = transcriptStore ?? TranscriptStore()
@@ -348,6 +355,9 @@ final class AppState: ObservableObject {
 
         // Before the controller starts, so the pads it seeds already land in
         // the pinned slot.
+        if sideEffects.contains(.scanProfiles) {
+            self.profileLibrary.rescan()
+        }
         syncControllerSlot()
         syncKeySources()
         if sideEffects.contains(.startController) {

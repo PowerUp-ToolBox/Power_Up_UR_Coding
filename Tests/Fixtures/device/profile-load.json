@@ -1,0 +1,242 @@
+{
+  "description": "Loading the profiles folder (DESIGN v2.24): which files are read (names ending .json in any case, not starting with a dot), in byte order of their names; each invalid file reported by name and skipped; a built-in id or an id an earlier file took reported and skipped. A file's text is a string, or {hex} for bytes that are not UTF-8.",
+  "function": "profile_file::load_profiles — input the folder's files, expected the kept profiles (file and id) and the problems (file and message), each in name order",
+  "verifiedBy": "rust/powerup-core/tests/profile_file.rs and Tests/PowerUpTests/ProfileFileFixtureTests.swift",
+  "capturedAgainst": "DESIGN v2.24",
+  "cases": [
+    {
+      "name": "files load in name order",
+      "input": {
+        "files": [
+          {
+            "name": "b.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal-b\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          },
+          {
+            "name": "a.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal-a\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [
+          {
+            "file": "a.json",
+            "id": "pedal-a"
+          },
+          {
+            "file": "b.json",
+            "id": "pedal-b"
+          }
+        ],
+        "problems": []
+      },
+      "reason": "A stable order makes collisions and ties predictable."
+    },
+    {
+      "name": "only .json files are read",
+      "input": {
+        "files": [
+          {
+            "name": "notes.txt",
+            "text": "hello"
+          },
+          {
+            "name": ".DS_Store",
+            "text": "\u0000"
+          },
+          {
+            "name": "PEDAL.JSON",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [
+          {
+            "file": "PEDAL.JSON",
+            "id": "pedal"
+          }
+        ],
+        "problems": []
+      },
+      "reason": "Other files in the folder are not profiles and are not reported."
+    },
+    {
+      "name": "a hidden json file is skipped",
+      "input": {
+        "files": [
+          {
+            "name": ".draft.json",
+            "text": "{"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [],
+        "problems": []
+      },
+      "reason": "Editors' swap files start with a dot."
+    },
+    {
+      "name": "an invalid file is reported by name and the rest load",
+      "input": {
+        "files": [
+          {
+            "name": "bad.json",
+            "text": "{"
+          },
+          {
+            "name": "good.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [
+          {
+            "file": "good.json",
+            "id": "pedal"
+          }
+        ],
+        "problems": [
+          {
+            "file": "bad.json",
+            "message": "It isn't valid JSON (line 1, column 1)."
+          }
+        ]
+      },
+      "reason": "One broken file never hides the others."
+    },
+    {
+      "name": "a built-in id loses to the bundled profile",
+      "input": {
+        "files": [
+          {
+            "name": "mine.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"dualsense\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [],
+        "problems": [
+          {
+            "file": "mine.json",
+            "message": "Its id \"dualsense\" belongs to a built-in profile, which wins."
+          }
+        ]
+      },
+      "reason": "Bundled profiles win on id collision (spec #108)."
+    },
+    {
+      "name": "every built-in id is reserved",
+      "input": {
+        "files": [
+          {
+            "name": "k.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"keyboard\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          },
+          {
+            "name": "m.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"media-keys\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          },
+          {
+            "name": "x.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"xbox\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          },
+          {
+            "name": "g.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"generic-gamepad\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [],
+        "problems": [
+          {
+            "file": "g.json",
+            "message": "Its id \"generic-gamepad\" belongs to a built-in profile, which wins."
+          },
+          {
+            "file": "k.json",
+            "message": "Its id \"keyboard\" belongs to a built-in profile, which wins."
+          },
+          {
+            "file": "m.json",
+            "message": "Its id \"media-keys\" belongs to a built-in profile, which wins."
+          },
+          {
+            "file": "x.json",
+            "message": "Its id \"xbox\" belongs to a built-in profile, which wins."
+          }
+        ]
+      },
+      "reason": "BUILT_IN_PROFILE_IDS, all five."
+    },
+    {
+      "name": "two files with one id keep the first",
+      "input": {
+        "files": [
+          {
+            "name": "2-copy.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          },
+          {
+            "name": "1-original.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [
+          {
+            "file": "1-original.json",
+            "id": "pedal"
+          }
+        ],
+        "problems": [
+          {
+            "file": "2-copy.json",
+            "message": "Its id \"pedal\" is already used by 1-original.json."
+          }
+        ]
+      },
+      "reason": "The first in name order wins; the second is reported."
+    },
+    {
+      "name": "a file that is not UTF-8 is reported",
+      "input": {
+        "files": [
+          {
+            "name": "latin1.json",
+            "text": {
+              "hex": "7b22e9227d"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "profiles": [],
+        "problems": [
+          {
+            "file": "latin1.json",
+            "message": "It isn't UTF-8 text."
+          }
+        ]
+      },
+      "reason": "Profile files are UTF-8; anything else is reported, not guessed at."
+    },
+    {
+      "name": "an empty folder loads nothing",
+      "input": {
+        "files": []
+      },
+      "expected": {
+        "profiles": [],
+        "problems": []
+      },
+      "reason": "No files, no profiles and no problems."
+    }
+  ]
+}

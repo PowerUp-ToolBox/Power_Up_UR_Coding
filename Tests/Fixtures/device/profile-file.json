@@ -1,0 +1,523 @@
+{
+  "description": "Reading one profile file (spec #108 step 4.3.1, DESIGN v2.24): formatVersion 1, the profile fields of device/profile-decode.json, an optional defaultMapping (control id to action, in config.json's action shape), an optional match object and the reserved report object, kept and ignored. Expected is the file read back in its normalized form, {formatVersion, profile, defaultMapping, match, report}, or {error} with the sentence shown beside the file's name.",
+  "function": "profile_file::parse_profile_file — input the file's text, expected its normalized form or {error}",
+  "verifiedBy": "rust/powerup-core/tests/profile_file.rs and Tests/PowerUpTests/ProfileFileFixtureTests.swift",
+  "capturedAgainst": "DESIGN v2.24",
+  "cases": [
+    {
+      "name": "a minimal profile file",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "formatVersion, id, displayName and controls are all a file needs."
+    },
+    {
+      "name": "a default layout is read",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"defaultMapping\": {\"left\": {\"pushToTalk\": {}}, \"right\": {\"sendPrompt\": {\"_0\": \"Run the tests\"}}}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {
+          "left": {
+            "pushToTalk": {}
+          },
+          "right": {
+            "sendPrompt": {
+              "_0": "Run the tests"
+            }
+          }
+        },
+        "match": null,
+        "report": null
+      },
+      "reason": "defaultMapping uses config.json's action shape."
+    },
+    {
+      "name": "an action from a newer build drops its binding",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"defaultMapping\": {\"left\": {\"teleport\": {}}, \"right\": {\"approve\": {}}}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {
+          "right": {
+            "approve": {}
+          }
+        },
+        "match": null,
+        "report": null
+      },
+      "reason": "A newer action never breaks an older app; the rest of the layout loads."
+    },
+    {
+      "name": "a binding for a control the profile lacks fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"defaultMapping\": {\"middle\": {\"approve\": {}}}}",
+      "expected": {
+        "error": "defaultMapping names \"middle\", which isn't one of its controls."
+      },
+      "reason": "A typo in a control id would silently do nothing."
+    },
+    {
+      "name": "a defaultMapping that is not an object fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"defaultMapping\": [1]}",
+      "expected": {
+        "error": "Its defaultMapping must be an object."
+      },
+      "reason": "The layout is keyed by control id."
+    },
+    {
+      "name": "every match rule is read",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": {\"vendorID\": 4660, \"productID\": 22136, \"productCategory\": \"HID\", \"namePattern\": \"Acme*\"}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": {
+          "vendorID": 4660,
+          "productID": 22136,
+          "productCategory": "HID",
+          "namePattern": "Acme*"
+        },
+        "report": null
+      },
+      "reason": "vendorID, productID, productCategory, namePattern (DESIGN v2.7 D)."
+    },
+    {
+      "name": "an unknown match rule is ignored",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": {\"serial\": \"123\", \"namePattern\": \"Acme*\"}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": {
+          "namePattern": "Acme*"
+        },
+        "report": null
+      },
+      "reason": "A rule from a newer format is read past."
+    },
+    {
+      "name": "a match with no known rule is kept and matches nothing",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": {\"serial\": \"123\"}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": {},
+        "report": null
+      },
+      "reason": "An empty rule set must never attach to every device (device/profile-match.json)."
+    },
+    {
+      "name": "a vendor id past 65535 fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": {\"vendorID\": 65536}}",
+      "expected": {
+        "error": "match.vendorID must be a whole number from 0 to 65535."
+      },
+      "reason": "USB ids are 16 bits."
+    },
+    {
+      "name": "a vendor id written as a string fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": {\"vendorID\": \"0x054C\"}}",
+      "expected": {
+        "error": "match.vendorID must be a whole number from 0 to 65535."
+      },
+      "reason": "Ids are JSON numbers."
+    },
+    {
+      "name": "an empty name pattern fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": {\"namePattern\": \" \"}}",
+      "expected": {
+        "error": "match.namePattern must be a non-empty string."
+      },
+      "reason": "A blank pattern would only match a blank name; it is a mistake."
+    },
+    {
+      "name": "a match that is not an object fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"match\": \"Acme\"}",
+      "expected": {
+        "error": "Its match must be an object."
+      },
+      "reason": "The rules are named keys."
+    },
+    {
+      "name": "the reserved report object is kept and ignored",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"report\": {\"layout\": \"usb\", \"fields\": [{\"offset\": 8, \"length\": 1}]}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": {
+          "layout": "usb",
+          "fields": [
+            {
+              "offset": 8,
+              "length": 1
+            }
+          ]
+        }
+      },
+      "reason": "DESIGN v2.7 D reserves report; this version neither interprets nor drops it."
+    },
+    {
+      "name": "unknown keys are read past",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}], \"author\": \"someone\", \"homepage\": \"https://example.com\"}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "A newer file never breaks an older app."
+    },
+    {
+      "name": "a byte order mark is skipped",
+      "input": "﻿{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "Some editors write one."
+    },
+    {
+      "name": "a missing formatVersion fails",
+      "input": "{\"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "It has no formatVersion; this PowerUp reads format 1."
+      },
+      "reason": "The version is what lets the format change safely."
+    },
+    {
+      "name": "a newer format fails by name",
+      "input": "{\"formatVersion\": 2, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "It is format 2, made for a newer PowerUp; this one reads format 1."
+      },
+      "reason": "The person learns to update rather than to fix the file."
+    },
+    {
+      "name": "a formatVersion that is not 1 fails",
+      "input": "{\"formatVersion\": \"1\", \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "Its formatVersion must be the number 1."
+      },
+      "reason": "The version is a number, never a string."
+    },
+    {
+      "name": "format 0 fails",
+      "input": "{\"formatVersion\": 0, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "Its formatVersion must be the number 1."
+      },
+      "reason": "There is no format 0."
+    },
+    {
+      "name": "an uppercase id fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"Acme\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "The id \"Acme\" must be 1 to 64 lowercase letters, digits and dashes."
+      },
+      "reason": "Ids key config.json and the hold rule; one spelling each."
+    },
+    {
+      "name": "an id with a slash fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme/pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "The id \"acme/pedal\" must be 1 to 64 lowercase letters, digits and dashes."
+      },
+      "reason": "The hold rule joins profile and control with /."
+    },
+    {
+      "name": "an id ending in a dash fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "The id \"acme-\" must be 1 to 64 lowercase letters, digits and dashes."
+      },
+      "reason": "Ids start and end with a letter or digit."
+    },
+    {
+      "name": "an id of 65 characters fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "error": "The id \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" must be 1 to 64 lowercase letters, digits and dashes."
+      },
+      "reason": "Ids are at most 64 characters."
+    },
+    {
+      "name": "an id of 64 characters loads",
+      "input": "{\"formatVersion\": 1, \"id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "left",
+              "kind": "button",
+              "displayName": "Left",
+              "symbolName": "l.circle"
+            },
+            {
+              "id": "right",
+              "kind": "button",
+              "displayName": "Right",
+              "symbolName": "r.circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "64 is the limit, inclusive."
+    },
+    {
+      "name": "no controls fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": []}",
+      "expected": {
+        "error": "It has no controls."
+      },
+      "reason": "A profile with nothing to press is a mistake."
+    },
+    {
+      "name": "a duplicate control id fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"circle\"}, {\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"circle\"}]}",
+      "expected": {
+        "error": "The control id \"left\" is used twice."
+      },
+      "reason": "A mapping could not tell them apart."
+    },
+    {
+      "name": "a control id with a space fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left pedal\", \"kind\": \"button\", \"displayName\": \"Left Pedal\", \"symbolName\": \"circle\"}]}",
+      "expected": {
+        "error": "The control id \"left pedal\" must be 1 to 64 characters with no spaces or \"/\"."
+      },
+      "reason": "Control ids name the control in config.json and the protocol; no spaces."
+    },
+    {
+      "name": "an axis and a key control load",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"wheel\", \"kind\": \"axis\", \"displayName\": \"Wheel\", \"symbolName\": \"circle\"}, {\"id\": \"f13\", \"kind\": \"key\", \"displayName\": \"F13\", \"symbolName\": \"circle\"}]}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pedal",
+          "displayName": "Acme Pedal",
+          "controls": [
+            {
+              "id": "wheel",
+              "kind": "axis",
+              "displayName": "Wheel",
+              "symbolName": "circle"
+            },
+            {
+              "id": "f13",
+              "kind": "key",
+              "displayName": "F13",
+              "symbolName": "circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "Every kind of device/control-kind.json."
+    },
+    {
+      "name": "a control without symbolName fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\"}]}",
+      "expected": {
+        "error": "Its profile fields are wrong: missing field `symbolName`."
+      },
+      "reason": "The profile fields follow device/profile-decode.json."
+    },
+    {
+      "name": "an unknown control kind fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pedal\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"lever\", \"displayName\": \"Left\", \"symbolName\": \"circle\"}]}",
+      "expected": {
+        "error": "Its profile fields are wrong: unknown control kind \"lever\"."
+      },
+      "reason": "Kinds follow device/control-kind.json."
+    },
+    {
+      "name": "a list root fails",
+      "input": "[]",
+      "expected": {
+        "error": "It isn't a JSON object."
+      },
+      "reason": "A profile file is one object."
+    },
+    {
+      "name": "text that is not JSON fails with its position",
+      "input": "{\n  \"formatVersion\": 1,\n  oops\n}",
+      "expected": {
+        "error": "It isn't valid JSON (line 3, column 3)."
+      },
+      "reason": "The person can find the mistake."
+    }
+  ]
+}

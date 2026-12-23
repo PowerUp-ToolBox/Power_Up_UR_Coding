@@ -1,0 +1,223 @@
+{
+  "description": "Which loaded profile attaches to a device (DESIGN v2.24): every rule given must hold (vendorID, productID, productCategory without case, namePattern with * and ? over the whole name without case); of those that hold, the one with the most rules wins, and of equals the first in load order. A match is given in profile-file.json's normalized form, or null for none.",
+  "function": "profile_file::matching_profile — input the loaded profiles' ids and matches in load order and the device, expected the id that attaches or null",
+  "verifiedBy": "rust/powerup-core/tests/profile_file.rs and Tests/PowerUpTests/ProfileFileFixtureTests.swift",
+  "capturedAgainst": "DESIGN v2.24",
+  "cases": [
+    {
+      "name": "a name pattern attaches",
+      "input": {
+        "profiles": [
+          {
+            "id": "acme",
+            "match": {
+              "namePattern": "Acme*"
+            }
+          }
+        ],
+        "device": {
+          "name": "ACME Foot Pedal"
+        }
+      },
+      "expected": "acme",
+      "reason": "Compared without case over the whole name."
+    },
+    {
+      "name": "a pattern must cover the whole name",
+      "input": {
+        "profiles": [
+          {
+            "id": "acme",
+            "match": {
+              "namePattern": "Acme"
+            }
+          }
+        ],
+        "device": {
+          "name": "Acme Pedal"
+        }
+      },
+      "expected": null,
+      "reason": "No implicit trailing *."
+    },
+    {
+      "name": "? is one character",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": {
+              "namePattern": "Pedal ?"
+            }
+          }
+        ],
+        "device": {
+          "name": "Pedal 2"
+        }
+      },
+      "expected": "p",
+      "reason": "The pattern's single-character wildcard."
+    },
+    {
+      "name": "vendor and product ids must both hold",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": {
+              "vendorID": 1,
+              "productID": 2
+            }
+          }
+        ],
+        "device": {
+          "vendorID": 1,
+          "productID": 3,
+          "name": "x"
+        }
+      },
+      "expected": null,
+      "reason": "Every rule given must hold."
+    },
+    {
+      "name": "vendor and product ids attach",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": {
+              "vendorID": 1,
+              "productID": 2
+            }
+          }
+        ],
+        "device": {
+          "vendorID": 1,
+          "productID": 2,
+          "name": "x"
+        }
+      },
+      "expected": "p",
+      "reason": "Both rules hold."
+    },
+    {
+      "name": "a rule on a fact the platform lacks does not hold",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": {
+              "vendorID": 1
+            }
+          }
+        ],
+        "device": {
+          "name": "x"
+        }
+      },
+      "expected": null,
+      "reason": "macOS GameController reports no vendor id; such a rule never guesses."
+    },
+    {
+      "name": "the category compares without case",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": {
+              "productCategory": "hid"
+            }
+          }
+        ],
+        "device": {
+          "productCategory": "HID",
+          "name": "x"
+        }
+      },
+      "expected": "p",
+      "reason": "Platforms differ in the category's case."
+    },
+    {
+      "name": "the most specific match wins",
+      "input": {
+        "profiles": [
+          {
+            "id": "loose",
+            "match": {
+              "namePattern": "*"
+            }
+          },
+          {
+            "id": "exact",
+            "match": {
+              "namePattern": "Acme*",
+              "productCategory": "HID"
+            }
+          }
+        ],
+        "device": {
+          "productCategory": "HID",
+          "name": "Acme"
+        }
+      },
+      "expected": "exact",
+      "reason": "More rules, more specific."
+    },
+    {
+      "name": "of equals the first in load order wins",
+      "input": {
+        "profiles": [
+          {
+            "id": "first",
+            "match": {
+              "namePattern": "A*"
+            }
+          },
+          {
+            "id": "second",
+            "match": {
+              "namePattern": "*e"
+            }
+          }
+        ],
+        "device": {
+          "name": "Acme"
+        }
+      },
+      "expected": "first",
+      "reason": "Load order is file-name order (device/profile-load.json)."
+    },
+    {
+      "name": "a profile without match never attaches",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": null
+          }
+        ],
+        "device": {
+          "name": "x"
+        }
+      },
+      "expected": null,
+      "reason": "Such a profile is for registered devices (step 4.3.3)."
+    },
+    {
+      "name": "an empty match never attaches",
+      "input": {
+        "profiles": [
+          {
+            "id": "p",
+            "match": {}
+          }
+        ],
+        "device": {
+          "name": "x"
+        }
+      },
+      "expected": null,
+      "reason": "A match with no known rule matches nothing (device/profile-file.json)."
+    }
+  ]
+}

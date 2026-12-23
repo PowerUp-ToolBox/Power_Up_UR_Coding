@@ -295,6 +295,11 @@ pressed with ⌘, ⌃ or ⌥. Turn the switch off to give the keys back.
 Taking a key from other apps needs **Accessibility** access. It is the same
 access Remote Control uses, asked for with the same **Grant Access** button.
 
+## Your own devices
+
+A device PowerUp doesn't know can get its own names, glyphs and default
+layout from a profile file you write. See [Device profile files](profiles.md).
+
 ## Session control actions
 
 Three actions step through a value instead of sending a fixed message —

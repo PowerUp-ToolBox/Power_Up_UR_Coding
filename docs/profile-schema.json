@@ -1,0 +1,320 @@
+{
+  "$id": "https://github.com/PowerUp-ToolBox/Power_Up_UR_Coding/blob/main/docs/profile-schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A device profile a person drops in their profiles folder (DESIGN v2.24). Keys not listed here are read past.",
+  "properties": {
+    "controls": {
+      "items": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\s/]+$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "button",
+              "axis",
+              "key"
+            ]
+          },
+          "symbolName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "displayName",
+          "symbolName"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "defaultMapping": {
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "properties": {
+              "none": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "none"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "pushToTalk": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "pushToTalk"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "sendPrompt": {
+                "properties": {
+                  "_0": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_0"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "sendPrompt"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "approve": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "approve"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "reject": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "reject"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "interrupt": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "interrupt"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "stopSpeaking": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "stopSpeaking"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "replayLastReply": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "replayLastReply"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "toggleTTS": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "toggleTTS"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "newSession": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "newSession"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "showWindow": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "showWindow"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "cycleModel": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "cycleModel"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "cycleEffort": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "cycleEffort"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "cyclePermissionMode": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "cyclePermissionMode"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "cycleProject": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "cycleProject"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "cycleFocus": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "cycleFocus"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "pushToTalkDraft": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "pushToTalkDraft"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "sendDraft": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "sendDraft"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "toggleControlMode": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "toggleControlMode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "description": "Control id to action, used while the person has stored no mapping for this profile. Every key must be one of the profile's control ids.",
+      "type": "object"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "id": {
+      "not": {
+        "enum": [
+          "dualsense",
+          "xbox",
+          "generic-gamepad",
+          "keyboard",
+          "media-keys"
+        ]
+      },
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$",
+      "type": "string"
+    },
+    "match": {
+      "description": "Every rule given must hold. namePattern: * is any run of characters, ? one character, compared without case over the whole name.",
+      "properties": {
+        "namePattern": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "productCategory": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "productID": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vendorID": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "report": {
+      "description": "Reserved for a raw HID report layout; kept and ignored by this version."
+    }
+  },
+  "required": [
+    "formatVersion",
+    "id",
+    "displayName",
+    "controls"
+  ],
+  "title": "PowerUp device profile file",
+  "type": "object"
+}
