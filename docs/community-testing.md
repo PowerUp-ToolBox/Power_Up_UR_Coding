@@ -227,8 +227,12 @@ a throwaway workspace and close it afterwards.
       — two holds at once".
 - [ ] Press the PS (or Xbox) button, or F19 with **Use F13–F24 keys** on:
       "has no job yet".
+- [ ] Press L1 (Send Prompt Box) with words in the prompt box: the line
+      says what was sent. Press it with the box empty: "the prompt box is
+      empty" (in Remote Control: "pressed Enter in …").
 - [ ] The mic button, Ctrl+D and Settings → Buttons' **Test buttons** add
       no lines. More than 20 presses keep the newest 20.
 - [ ] In Remote Control, a press names the target ("cmux ws 3",
       "WindowsTerminal" or "frontmost"); a press that can't be delivered
-      adds a "Remote Control · …" line in amber.
+      adds a "Remote Control · …" line in amber, naming the target the
+      press went to even if the target changed meanwhile.

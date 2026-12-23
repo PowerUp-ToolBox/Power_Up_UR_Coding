@@ -25,6 +25,8 @@ final class CoreActivityBridgeTests: XCTestCase {
         let unmapped = try activityPressEntry(control: "F19", action: .none, steps: [], target: target)
         XCTAssertEqual(unmapped.line, "F19 · has no job yet")
         XCTAssertEqual(try activityActionLabel(action: .sendPrompt(prompt: "x")), "Send prompt")
+        XCTAssertEqual(try activityRefusal(refusal: .promptBoxEmpty), "the prompt box is empty")
+        XCTAssertEqual(try activityRefusal(refusal: .nothingToReplay), "there's no reply to replay yet")
     }
 
     func testTargetsHooksAndTheFeedCross() throws {

@@ -7481,13 +7481,17 @@ steps of a press at its own effect funnel.
 Exports, each inside `contain`: `activity_limit`, `activity_action_label`,
 `activity_harness_target`, `activity_remote_target`,
 `activity_press_entry`, `activity_hook_entry(kind, text, cwd)`,
-`activity_delivery_failed_entry`, `activity_record`. Swift:
+`activity_delivery_failed_entry`, `activity_record`, and
+`activity_refusal(CoreActivityRefusal) -> String`
+(`CoreActivityRefusal { PromptBoxEmpty, NothingToReplay, NoFolderYet, StillTranscribing }`),
+so macOS words its refusals with the core's constants, not copies. Swift:
 `CoreBridgeActivity.swift` has `CoreBridge.ActivityEntry` (`Identifiable`,
 with the app's own `UUID`, kept across `activityRecord`),
 `CoreBridge.ActivityStep`, `CoreBridge.ActivityTarget` and the wrappers
 `activityHarnessTarget`, `activityRemoteTarget`, `activityPressEntry`,
 `activityHookEntry(_ hook: RemoteHookEvent)`, `activityDeliveryFailed`,
-`activityRecord` and `activityLimit`. A core failure makes no entry and
+`activityRecord`, `activityLimit` and `activityRefusal(_:)`
+(`.promptBoxEmpty`, `.nothingToReplay`). A core failure makes no entry and
 leaves the feed as it was: an entry is never worth a crash or an alert.
 
 **C. What records an entry (both apps).**
@@ -7496,7 +7500,13 @@ leaves the feed as it was: an entry is never worth a crash or an alert.
   keyboard or media keys, or a registered device's control, after test
   mode's early return (v2.55). The label is the profile's
   `ControlDescriptor` display name ("R2 Trigger", "F19"), else the id.
-  A release records nothing.
+  A release records nothing. macOS: a key of the keyboard or media keys
+  with no action records nothing, because PowerUp didn't take it (the
+  F13–F20 tap only listens, and an unmapped media key goes on to macOS,
+  v2.23), so the key did its usual job; `wireKeySource` calls
+  `dispatchPress` only for a mapped key. Tauri registers all of F13–F24
+  as global shortcuts, so an unmapped key there was taken and records
+  "has no job yet".
 - The press opens a scope (`activitySteps` / `activity_steps`), runs its
   hold effect, closes it and records `press_entry`. Exceptions: a
   `BeginCapture` stores the control and action as the capture's owner and
@@ -7514,9 +7524,18 @@ leaves the feed as it was: an entry is never worth a crash or an alert.
   `PressedKey` where the remote text or key is handed on
   (`sendRemoteText`/`sendRemoteKey`, `queue_remote_text`/`queue_remote_key`);
   `Drafted` when dictated words reach the prompt box; `Refused` for an
-  empty prompt box on Send Prompt Box (macOS, built-in mode), nothing to
+  empty prompt box on Send Prompt Box (built-in mode), nothing to
   replay, and (Tauri) a hold refused for no folder or a capture still being
   written down.
+- Tauri's Send Prompt Box: the runtime can't see the prompt box, so a
+  `Deliver(Intent::SendDraft)` press runs its effect (the `sendDraft`
+  event), records nothing yet and stores itself as `send_draft_activity`.
+  The web view's answer is the press's scope: `command(nothingToSend)`
+  gathers `PressedKey { Enter }` (remote mode) or
+  `Refused { PROMPT_BOX_EMPTY }` (built-in mode), and
+  `command(intent sendPrompt)` gathers the send. Any other press forgets
+  the waiting one; a `sendPrompt` with none waiting (the Send button)
+  records nothing.
 - A hold records when its capture ends, with a scope around the ending:
   the words sent or drafted, heard nothing, the microphone failing or
   vanishing, speech permission refused. The owner is taken when the
@@ -7530,8 +7549,14 @@ leaves the feed as it was: an entry is never worth a crash or an alert.
   `activityHookEntry`, PostToolUse excepted. A remote delivery failure
   that answers while its press is still open is that press's result (its
   Error note); a later one records `delivery_failed_entry` with the target
-  as it is now. Tauri's jobs always answer later, so `remote_done(Err)`
-  always records the Failure entry.
+  as it was when the words were handed on (`sendRemoteText`/`sendRemoteKey`
+  keep the label for their completion), not as it is when the failure
+  answers. Tauri's jobs always answer later, so `remote_done(Err)` always
+  records the Failure entry, naming the label `queue_remote_text`/
+  `queue_remote_key` kept for that job: a FIFO `remote_labels`, one per
+  text or key job, popped by each `RemoteOutcome::Done` (the worker
+  answers every text or key job once, in order; an empty queue falls back
+  to the target now).
 - The target: harness from the config's harness kind and ACP agent; remote
   from the target kind, the pinned cmux workspace else the one cmux has
   selected (macOS `remote.cmuxWorkspaces`, Tauri `remote_cmux`), the app's
@@ -7573,11 +7598,14 @@ Prompt text in it is kept as sent. `docs/privacy.md` says so.
 - Swift: `Tests/PowerUpCoreTests/CoreActivityBridgeTests.swift` (the
   generated API); `AppStateActivityTests` through the seam: R2 Talk,
   L2 Dictate, heard nothing, two holds, D-Pad Up Send prompt, ✕ with and
-  without a permission request, ○ Interrupt, PS Button and F19 unmapped,
-  the mic button and Send Prompt Box making none, test mode making none,
+  without a permission request, ○ Interrupt, PS Button unmapped, an
+  unmapped F19 and media key making none and a mapped F18 making its
+  line, the refusals for an empty prompt box and nothing to replay, the
+  mic button and Send Prompt Box making none, test mode making none,
   the cap with ids kept, remote mode with a pinned `workspace:11`
   (Send prompt and Interrupt), a failure answering at once and one
-  answering later (a deferred injector), an accepted Stop hook and the
+  answering later (a deferred injector) that names `workspace:11` though
+  the pin moved to `workspace:3` meanwhile, an accepted Stop hook and the
   PostToolUse heartbeat, a built-in mode hook making none, and nothing of
   the feed in any broadcast (`RemoteListener.broadcastObserver`, a test
   seam) or the welcome snapshot, with a new AppState starting empty.
@@ -7585,8 +7613,11 @@ Prompt text in it is kept as sent. `docs/privacy.md` says so.
   remote sink): Talk and its `activity` event, Dictate and heard nothing,
   two holds, Send prompt, Approve answered, Interrupt, PS and F19
   unmapped, the mic button and test mode making none, remote Send prompt
-  and Interrupt naming `cmux ws 11` and a failed job's own line, remote
-  dictation typed into the target, the cap; `ipc.rs` pins the event's
+  and Interrupt naming `cmux ws 11` and a failed job's own line, a failed
+  job naming its own target after the pin moved, Send Prompt Box recorded
+  when the window answers (Enter in the target, the empty-box refusal,
+  the box's words, and the Send button making none), remote dictation
+  typed into the target, the cap; `ipc.rs` pins the event's
   shape; node pins `reduce`, `fromSnapshot` and `activityRows`.
 - Ledger: HK-436.
 

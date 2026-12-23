@@ -42,7 +42,11 @@ final class AppStateActivityTests: XCTestCase {
         config.mapping[.cross] = .approve
         config.mapping[.circle] = .interrupt
         config.mapping[.ps] = Action.none
+        config.mapping[.l1] = .sendDraft
+        config.mapping[.triangle] = .replayLastReply
         config.setAction(Action.none, onProfile: DeviceProfile.keyboardID, control: "f19")
+        config.setAction(.sendPrompt("Continue"), onProfile: DeviceProfile.keyboardID, control: "f18")
+        config.setAction(Action.none, onProfile: DeviceProfile.mediaKeysID, control: "volume-up")
         if remote {
             config.controlMode = "remote"
             config.remoteTargetKind = "cmux"
@@ -151,14 +155,39 @@ final class AppStateActivityTests: XCTestCase {
         XCTAssertEqual(rig.app.activity.count, 4)
     }
 
-    func testAControlOrKeyWithNoJobSaysSo() async throws {
+    func testAPadControlWithNoJobSaysSo() async throws {
         let rig = try await makeRig()
         rig.controller.simulateButton(.ps, pressed: true)
         rig.controller.simulateButton(.ps, pressed: false)
+        XCTAssertEqual(lines(rig), ["PS Button · has no job yet"], "a release makes no line")
+    }
+
+    /// The F-key tap only listens and an unmapped media key goes on to
+    /// macOS, so an unmapped key did its usual job: no line. A mapped one
+    /// makes its line.
+    func testAnUnmappedKeyMakesNoLineAndAMappedOneDoes() async throws {
+        let rig = try await makeRig()
         rig.keySource.onKeyPhase?(DeviceProfile.keyboardID, "f19", .began)
         rig.keySource.onKeyPhase?(DeviceProfile.keyboardID, "f19", .ended)
-        XCTAssertEqual(lines(rig), ["F19 · has no job yet", "PS Button · has no job yet"],
-                       "newest first; a release makes no line")
+        rig.app.mediaKeySource.onKeyPhase?(DeviceProfile.mediaKeysID, "volume-up", .began)
+        rig.app.mediaKeySource.onKeyPhase?(DeviceProfile.mediaKeysID, "volume-up", .ended)
+        XCTAssertTrue(rig.app.activity.isEmpty, "\(lines(rig))")
+
+        rig.keySource.onKeyPhase?(DeviceProfile.keyboardID, "f18", .began)
+        rig.keySource.onKeyPhase?(DeviceProfile.keyboardID, "f18", .ended)
+        XCTAssertEqual(lines(rig), ["F18 · Send prompt → sent \"Continue\" to Claude Code"])
+    }
+
+    func testRefusedPressesSayWhy() async throws {
+        let rig = try await makeRig()
+        rig.controller.simulateButton(.l1, pressed: true)
+        rig.controller.simulateButton(.l1, pressed: false)
+        rig.controller.simulateButton(.triangle, pressed: true)
+        rig.controller.simulateButton(.triangle, pressed: false)
+        XCTAssertEqual(lines(rig), [
+            "Triangle (△) · Replay reply → there's no reply to replay yet",
+            "L1 Bumper · Send prompt box → the prompt box is empty",
+        ], "the core's refusal words")
     }
 
     func testTheMicButtonAndShortcutsMakeNoEntry() async throws {
@@ -230,12 +259,19 @@ final class AppStateActivityTests: XCTestCase {
 
         controller.simulateButton(.dpadUp, pressed: true)
         XCTAssertEqual(app.activity.map(\.line), ["D-Pad Up · Send prompt → sent \"Continue\" to cmux ws 11"])
+        // The target changes before the failure answers: the line still
+        // names where the words went.
+        app.configStore.config.remoteCmuxWorkspace = "workspace:3"
         injector.finish(with: "Couldn't find the cmux CLI.")
         XCTAssertEqual(app.activity.map(\.line), [
             "Remote Control · cmux ws 11 → Couldn't find the cmux CLI.",
             "D-Pad Up · Send prompt → sent \"Continue\" to cmux ws 11",
         ])
         XCTAssertEqual(app.activity.first?.kind, .failure)
+        controller.simulateButton(.dpadUp, pressed: false)
+        controller.simulateButton(.dpadUp, pressed: true)
+        XCTAssertEqual(app.activity.first?.line, "D-Pad Up · Send prompt → sent \"Continue\" to cmux ws 3",
+                       "the next press goes to the new target")
     }
 
     func testAcceptedHooksAreStatusLines() async throws {

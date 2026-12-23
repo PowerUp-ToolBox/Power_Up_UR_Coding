@@ -6,6 +6,7 @@
 use powerup_core::action::Action;
 use powerup_core::activity::{
     self, ActivityEntry, ActivityKind, ActivityStep, ActivityTarget, ACTIVITY_LIMIT,
+    NOTHING_TO_REPLAY, NO_FOLDER_YET, PROMPT_BOX_EMPTY, STILL_TRANSCRIBING,
 };
 use powerup_core::session::RemoteKey;
 
@@ -143,6 +144,30 @@ impl From<CoreActivityEntry> for ActivityEntry {
     }
 }
 
+/// A refusal both apps word the same way (`activity`'s refusal
+/// constants), for a `Refused` step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum CoreActivityRefusal {
+    PromptBoxEmpty,
+    NothingToReplay,
+    NoFolderYet,
+    StillTranscribing,
+}
+
+/// The words of one refusal (`activity::PROMPT_BOX_EMPTY` and the rest).
+#[uniffi::export]
+pub fn activity_refusal(refusal: CoreActivityRefusal) -> Result<String, CoreBridgeError> {
+    contain(|| {
+        Ok(match refusal {
+            CoreActivityRefusal::PromptBoxEmpty => PROMPT_BOX_EMPTY,
+            CoreActivityRefusal::NothingToReplay => NOTHING_TO_REPLAY,
+            CoreActivityRefusal::NoFolderYet => NO_FOLDER_YET,
+            CoreActivityRefusal::StillTranscribing => STILL_TRANSCRIBING,
+        }
+        .to_owned())
+    })
+}
+
 /// How many entries the feed keeps (`activity::ACTIVITY_LIMIT`).
 #[uniffi::export]
 pub fn activity_limit() -> Result<u32, CoreBridgeError> {
@@ -274,6 +299,14 @@ mod tests {
         let feed = activity_record(vec![entry.clone()], hook.clone()).unwrap();
         assert_eq!(feed, vec![hook, entry]);
         assert_eq!(activity_limit().unwrap(), 20);
+        assert_eq!(
+            activity_refusal(CoreActivityRefusal::PromptBoxEmpty).unwrap(),
+            PROMPT_BOX_EMPTY
+        );
+        assert_eq!(
+            activity_refusal(CoreActivityRefusal::NothingToReplay).unwrap(),
+            NOTHING_TO_REPLAY
+        );
         assert_eq!(activity_action_label(CoreAction::None).unwrap(), "");
         assert_eq!(
             activity_delivery_failed_entry("frontmost".into(), "".into())

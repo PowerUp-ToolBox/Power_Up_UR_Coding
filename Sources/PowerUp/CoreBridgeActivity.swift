@@ -115,6 +115,23 @@ extension CoreBridge {
         }
     }
 
+    /// A refusal both apps word the same way (the core's refusal words).
+    enum ActivityRefusal {
+        case promptBoxEmpty
+        case nothingToReplay
+    }
+
+    /// The core's words for `refusal`, for a `.refused` step; "refused"
+    /// when the core fails.
+    static func activityRefusal(_ refusal: ActivityRefusal) -> String {
+        call("activityRefusal", fallback: "refused") {
+            switch refusal {
+            case .promptBoxEmpty: return try PowerUpCore.activityRefusal(refusal: .promptBoxEmpty)
+            case .nothingToReplay: return try PowerUpCore.activityRefusal(refusal: .nothingToReplay)
+            }
+        }
+    }
+
     /// How many entries the feed keeps; 20 when the core fails.
     static var activityLimit: Int {
         call("activityLimit", fallback: 20) { Int(try PowerUpCore.activityLimit()) }

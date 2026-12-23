@@ -9,7 +9,7 @@
 //! voice), so the tests drive it with the core's mocks and the app with the
 //! real ones (DESIGN v2.40).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use powerup_core::action::Action;
 use powerup_core::activity::{
     self, ActivityEntry, ActivityStep, ActivityTarget, NOTHING_TO_REPLAY, NO_FOLDER_YET,
-    STILL_TRANSCRIBING,
+    PROMPT_BOX_EMPTY, STILL_TRANSCRIBING,
 };
 use powerup_core::config::AppConfig;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
@@ -442,6 +442,14 @@ pub struct Runtime<
     /// being transcribed: their entry is made when the capture ends.
     capture_activity: Option<(String, Action)>,
     transcribing_activity: Option<(String, Action)>,
+    /// The Send Prompt Box press waiting for the web view's answer: what
+    /// the box held, or that it was empty. Its entry is made then.
+    send_draft_activity: Option<(String, Action)>,
+    /// The remote target's label as each queued text or key job was
+    /// queued, oldest first: a failure names the target its job went to,
+    /// not the one selected when it answers. The worker answers every
+    /// text or key job once, in order.
+    remote_labels: VecDeque<String>,
     config: AppConfig,
     /// `None`: nothing is read or written on disk (tests).
     store: Option<Store>,
@@ -528,6 +536,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             activity_steps: None,
             capture_activity: None,
             transcribing_activity: None,
+            send_draft_activity: None,
+            remote_labels: VecDeque::new(),
             config,
             store,
             session,
@@ -640,8 +650,29 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         out
     }
 
-    /// One command from the web view.
+    /// One command from the web view. The web view's answer to a Send
+    /// Prompt Box press (what the box held, or that it was empty) is that
+    /// press's entry (DESIGN v2.57).
     pub fn command(&mut self, command: UiCommand) -> Vec<UiEvent> {
+        let answers_send_draft = match &command {
+            UiCommand::NothingToSend => true,
+            UiCommand::Intent { name, .. } => name == "sendPrompt",
+            _ => false,
+        };
+        if answers_send_draft {
+            if let Some(owner) = self.send_draft_activity.take() {
+                let mut out = Vec::new();
+                self.record_capture(Some(owner), &mut out, |runtime, out| {
+                    let events = runtime.run_command(command);
+                    out.extend(events);
+                });
+                return out;
+            }
+        }
+        self.run_command(command)
+    }
+
+    fn run_command(&mut self, command: UiCommand) -> Vec<UiEvent> {
         let mut out = Vec::new();
         let effects = match command {
             UiCommand::Intent { name, text } => match intent_from_command(&name, text.as_deref()) {
@@ -705,6 +736,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     self.haptic(CAPTURE_HAPTIC);
                     self.queue_remote_key(RemoteKey::Enter);
                 } else {
+                    self.gather(ActivityStep::Refused {
+                        reason: PROMPT_BOX_EMPTY.to_owned(),
+                    });
                     self.error_haptic();
                 }
                 Vec::new()
@@ -1480,6 +1514,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         effect: HoldEffect,
         out: &mut Vec<UiEvent>,
     ) {
+        // A Send Prompt Box press still waiting for the web view is
+        // forgotten: its answer can't be told from this press's.
+        self.send_draft_activity = None;
         match effect {
             HoldEffect::BeginCapture(_) => {
                 self.capture_activity = Some((control.to_owned(), action.clone()));
@@ -1499,6 +1536,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 if *action == Action::None {
                     self.record_press(control, action, out, |_, _| {});
                 }
+            }
+            // The web view sends the prompt box, or says it is empty: the
+            // entry is made when it answers (`command`).
+            HoldEffect::Deliver(Intent::SendDraft) => {
+                self.run_hold_effect(effect, out);
+                self.send_draft_activity = Some((control.to_owned(), action.clone()));
             }
             HoldEffect::EndCapture | HoldEffect::Deliver(_) => {
                 self.record_press(control, action, out, |runtime, out| {
@@ -1957,6 +2000,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             text: text.clone(),
             submit,
         });
+        let label = self.activity_target().remote;
+        self.remote_labels.push_back(label);
         let target = self.remote_target();
         self.queue_remote(RemoteJob::Text {
             text,
@@ -1967,6 +2012,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     fn queue_remote_key(&mut self, key: RemoteKey) {
         self.gather(ActivityStep::PressedKey { key });
+        let label = self.activity_target().remote;
+        self.remote_labels.push_back(label);
         let target = self.remote_target();
         self.queue_remote(RemoteJob::Key { key, target });
     }
@@ -2020,6 +2067,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 if let Some(token) = restore_token {
                     self.save_restore_token(token, &mut out);
                 }
+                let label = self.remote_labels.pop_front();
                 if let Err(error) = result {
                     let error = error.trim();
                     let text = if error.is_empty() {
@@ -2028,9 +2076,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                         error
                     };
                     // The press already said where the words went; the
-                    // failure is a line of its own (DESIGN v2.57).
-                    let entry =
-                        activity::delivery_failed_entry(&self.activity_target().remote, error);
+                    // failure is a line of its own, naming the target its
+                    // job went to (DESIGN v2.57).
+                    let label = label.unwrap_or_else(|| self.activity_target().remote);
+                    let entry = activity::delivery_failed_entry(&label, error);
                     self.record_activity(entry, &mut out);
                     self.append(TranscriptKind::Error, text, &mut out);
                     self.error_haptic();

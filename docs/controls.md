@@ -150,6 +150,10 @@ presses, newest first, each as *control · action → what happened*:
 - `Cross (✕) · Approve → answered "Yes"`
 - `R2 Trigger · Talk → heard nothing`, or `cancelled — two holds at once`
 - `PS Button · has no job yet` for a button or key with nothing mapped to it
+  (on a Mac, an unmapped F13–F20 or media key adds no line: it still does
+  its usual job, such as changing the volume)
+- `L1 Bumper · Send prompt box → the prompt box is empty` when there was
+  nothing to send
 
 A hold's line appears when its recording ends. The mic button, the
 keyboard shortcuts and test mode add no lines. The feed is kept only

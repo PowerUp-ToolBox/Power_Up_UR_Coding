@@ -743,7 +743,10 @@ final class AppState: ObservableObject {
                     control: KeySourceService.holdControl(profileID: profileID, control: control),
                     phase: phase,
                     toggleCaptureActive: self.isToggleCaptureActive)
-                if phase == .began {
+                // An unmapped key makes no feed line: the F-key tap only
+                // listens and an unmapped media key goes on to macOS, so
+                // the key did its usual job (DESIGN v2.57).
+                if phase == .began, action != .none {
                     self.dispatchPress(control: Self.activityControlName(profileID: profileID, control: control),
                                        action: action, effect: effect)
                 } else {
@@ -1409,7 +1412,7 @@ final class AppState: ObservableObject {
         let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             guard isRemoteMode else {
-                gatherActivity(.refused("the prompt box is empty"))
+                gatherActivity(.refused(CoreBridge.activityRefusal(.promptBoxEmpty)))
                 errorHaptic()
                 return
             }
@@ -1559,7 +1562,7 @@ final class AppState: ObservableObject {
 
     func speakLastReply() {
         guard let reply = lastAssistantReply, !reply.isEmpty else {
-            gatherActivity(.refused("there's no reply to replay yet"))
+            gatherActivity(.refused(CoreBridge.activityRefusal(.nothingToReplay)))
             errorHaptic()
             return
         }
@@ -1597,21 +1600,25 @@ final class AppState: ObservableObject {
     /// rather than silently doing nothing.
     private func sendRemoteText(_ text: String, submit: Bool) {
         gatherActivity(.injected(text, submit: submit))
+        let target = activityTarget().remote
         remote.sendText(text, submit: submit, config: configStore.config) { [weak self] error in
             guard let self else { return }
-            self.reportRemoteFailure(error)
+            self.reportRemoteFailure(error, target: target)
         }
     }
 
     private func sendRemoteKey(_ key: RemoteControlService.RemoteKey) {
         gatherActivity(.pressedKey(key))
+        let target = activityTarget().remote
         remote.sendKey(key, config: configStore.config) { [weak self] error in
             guard let self else { return }
-            self.reportRemoteFailure(error)
+            self.reportRemoteFailure(error, target: target)
         }
     }
 
-    private func reportRemoteFailure(_ error: String?) {
+    /// `target` is the remote target's label as the words were sent, so a
+    /// late failure names where they went, not what is selected now.
+    private func reportRemoteFailure(_ error: String?, target: String) {
         guard let error else {
             updateStatus()
             return
@@ -1620,7 +1627,7 @@ final class AppState: ObservableObject {
         // A failure that answers while its press is still open is that
         // press's result (the error note); a later one is its own entry.
         if activitySteps == nil,
-           let entry = CoreBridge.activityDeliveryFailed(target: activityTarget().remote, message: trimmed) {
+           let entry = CoreBridge.activityDeliveryFailed(target: target, message: trimmed) {
             recordActivity(entry)
         }
         appendEntry(.error, trimmed.isEmpty ? "Couldn't reach the remote session." : trimmed)

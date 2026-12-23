@@ -302,3 +302,78 @@ fn the_feed_keeps_the_newest_twenty() {
     assert_eq!(feed.len(), 20);
     assert_eq!(feed[0].control, "D-Pad Up");
 }
+
+fn command(runtime: &mut Test, value: Value) -> Vec<Value> {
+    let command: UiCommand = serde_json::from_value(value).unwrap_or_else(|e| panic!("{e}"));
+    wire(&runtime.command(command))
+}
+
+#[test]
+fn send_prompt_box_is_recorded_when_the_window_answers() {
+    // Remote mode, the box empty: Enter in the target, named.
+    let mut remote = remote("send-draft-remote");
+    let events = tap(&mut remote, "l1");
+    assert!(events.iter().any(|event| event["type"] == "sendDraft"));
+    assert!(
+        lines(&remote).is_empty(),
+        "nothing until the window answers"
+    );
+    command(&mut remote, json!({"type": "nothingToSend"}));
+    assert_eq!(
+        lines(&remote),
+        ["L1 Bumper · Send prompt box → pressed Enter in cmux ws 11"]
+    );
+
+    // Built-in mode, the box empty: refused, never "sent".
+    let mut runtime = runtime("send-draft-empty", |_| {});
+    tap(&mut runtime, "l1");
+    command(&mut runtime, json!({"type": "nothingToSend"}));
+    assert_eq!(
+        lines(&runtime),
+        ["L1 Bumper · Send prompt box → the prompt box is empty"]
+    );
+
+    // Built-in mode, words in the box: what the box held, sent.
+    tap(&mut runtime, "l1");
+    command(
+        &mut runtime,
+        json!({"type": "intent", "name": "sendPrompt", "text": "Fix it"}),
+    );
+    assert_eq!(
+        lines(&runtime)[0],
+        "L1 Bumper · Send prompt box → sent \"Fix it\" to Claude Code"
+    );
+
+    // The Send button with no press waiting makes no line.
+    command(
+        &mut runtime,
+        json!({"type": "intent", "name": "sendPrompt", "text": "Again"}),
+    );
+    assert_eq!(lines(&runtime).len(), 2, "{:?}", lines(&runtime));
+}
+
+#[test]
+fn a_failed_job_names_the_target_it_was_sent_to() {
+    let mut runtime = remote("failure-target");
+    tap(&mut runtime, "dpadUp");
+    command(
+        &mut runtime,
+        json!({"type": "updateSettings", "changes": [
+            {"key": "remoteCmuxWorkspace", "value": "workspace:3"}
+        ]}),
+    );
+    runtime.remote_done(RemoteOutcome::Done {
+        result: Err(String::from("cmux said no.")),
+        restore_token: None,
+    });
+    assert_eq!(
+        lines(&runtime)[0],
+        "Remote Control · cmux ws 11 → cmux said no."
+    );
+    tap(&mut runtime, "dpadUp");
+    assert_eq!(
+        lines(&runtime)[0],
+        "D-Pad Up · Send prompt → sent \"Continue\" to cmux ws 3",
+        "the next press goes to the new target"
+    );
+}
