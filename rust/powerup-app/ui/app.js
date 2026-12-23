@@ -160,6 +160,17 @@ function render() {
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
+let noticeTimer = null;
+
+/** A brief notice over the prompt box (a cancelled recording). */
+function showNotice(text) {
+  const notice = $('notice');
+  notice.textContent = text;
+  notice.hidden = text === '';
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice.hidden = true; }, 2500);
+}
+
 function submitPrompt() {
   const prompt = $('prompt');
   if (!canSend(prompt.value, state.status)) return;
@@ -218,6 +229,10 @@ async function start() {
     }
     if (payload?.type === 'download') {
       showDownload(payload.download ?? null);
+      return;
+    }
+    if (payload?.type === 'notice') {
+      showNotice(payload.text ?? '');
       return;
     }
     if (payload?.type === 'sendDraft') {
