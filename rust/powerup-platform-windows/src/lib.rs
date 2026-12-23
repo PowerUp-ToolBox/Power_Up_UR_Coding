@@ -13,15 +13,17 @@ pub mod devices;
 pub mod hook_relay;
 pub mod hooks;
 pub mod injector;
+pub mod processes;
 pub mod sockets;
 mod stubs;
 
 pub use controllers::WindowsControllers;
 pub use hooks::WindowsHookHost;
 pub use injector::WindowsInjector;
+pub use processes::StdProcesses;
+/// Child processes on Windows are the portable std host.
+pub type WindowsProcesses = StdProcesses;
 pub use sockets::LoopbackSockets;
 /// The listener's sockets on Windows are the portable loopback host.
 pub type WindowsSockets = LoopbackSockets;
-pub use stubs::{
-    WindowsAudioInput, WindowsModels, WindowsProcesses, WindowsRecognizer, WindowsSynthesizer,
-};
+pub use stubs::{WindowsAudioInput, WindowsModels, WindowsRecognizer, WindowsSynthesizer};

@@ -5077,3 +5077,90 @@ The log should show UserPromptSubmit, then Stop. Afterwards run
 commands through Git Bash or `cmd` was not checked here; B is written to
 work under both.
 
+# v2.34 addendum — the process host and the Claude driver (#168)
+
+Spec #102 step 3.1.5. This addendum amends v2.30 A's `ProcessHost`.
+
+**A. Resolution** (`platform::resolve`, pure and tested on every OS).
+`program_candidates(program, environment, windows)` lists the places to
+look, in order; the host takes the first runnable one.
+
+- **Windows:**
+  1. each PATH folder, with every PATHEXT extension (cmd's default when
+     PATHEXT is unset), or with the name as given when it already has an
+     extension;
+  2. the native installer's `~\.local\bin`;
+  3. npm's `%APPDATA%\npm` shim;
+  4. the local install `~\.claude\local`.
+
+  Steps 2 to 4 try `.exe`, then `.cmd`. The current folder is never
+  searched.
+- **Elsewhere:** PATH, then macOS's install places.
+- `is_batch_file` marks the npm shims (`.cmd`, `.bat`).
+- The macOS login-shell lookup has no Windows counterpart.
+
+**B. `ProcessHost::close_stdin(process)`** is new, for the adapter's
+`CloseStdin`.
+
+**C. `StdProcesses`** uses `std::process` and is portable;
+`WindowsProcesses` is an alias for it.
+
+- Each pipe has its own reader thread. An exit is reported once both pipes
+  have drained, so the last lines always come first, or after 2 s if a
+  grandchild holds them open.
+- Batch files go through `std`'s own `cmd.exe` handling, with its
+  argument escaping for batch files; nothing is quoted by hand.
+- Windows children get `CREATE_NO_WINDOW`.
+- Rust ignores SIGPIPE, so a write to a gone child returns an error,
+  never a signal.
+
+**D. `platform::claude_driver::ClaudeDriver`** is `ClaudeService`'s job for
+every platform but macOS. It carries out the Claude adapter's effects on
+any `ProcessHost`:
+
+- **ResolveBinary.** The override is used when it names a file. Otherwise
+  the host resolves `claude`.
+- **Spawn.** It sets `through_shell` from `is_batch_file`.
+- **Writes and stdin.** It writes stdin, reports failed writes through
+  `stdin_write_failed`, closes stdin, and runs the grace kill at `poll`.
+- **Output.** Stdout goes through a per-process `LineBuffer`, then
+  `events_from_line`, then `stdout_event`, and the last line is flushed
+  at exit.
+- **Exit.** It calls `terminated` with the trimmed last 500 characters of
+  stderr.
+
+The adapter decides everything; a missing CLI is the core's "claude CLI
+not found — set the path in Settings".
+
+**E. Tests.**
+
+- **Core** (`tests/claude_driver.rs`, mocks):
+  - a missing CLI spawns nothing and gives the friendly error;
+  - a prompt queued while the binary resolves is written once the
+    process is up;
+  - a reply split mid-line, and an unflushed last line, both arrive;
+  - an unclean exit shows its stderr;
+  - a write to a gone child is reported.
+- **Windows crate** (`tests/claude_session.rs`, every OS, Python fake CLI,
+  never a real `claude`):
+  - the fake is found on a PATH holding only a sandbox folder with a
+    space in its name; on Windows it is an npm-style `claude.cmd` run
+    through `cmd.exe`;
+  - a prompt in, a streamed reply out;
+  - the argv the fake received equals `launch_arguments` exactly;
+  - after a live `set_model`, the next turn reports the new model;
+  - stop ends the session.
+
+**F. The harness.** `powerup-dev claude [--model M] [--claude PATH] [--cwd
+DIR]`: each line typed is a prompt, `/model NAME` changes the model live,
+and `/quit` ends the session.
+
+**G. Left for the maintainer.** On Windows, with Claude Code installed by
+npm or the native installer, run `powerup-dev claude` and:
+
+1. send a prompt and watch the reply stream;
+2. run `/model sonnet` and send again: the next turn's model is the new
+   one;
+3. rename the CLI out of the way and run again: the friendly not-found
+   message appears.
+

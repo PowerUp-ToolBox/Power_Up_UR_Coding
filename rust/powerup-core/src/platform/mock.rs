@@ -52,6 +52,7 @@ pub enum Call {
         bytes: Vec<u8>,
     },
     Terminate(ProcessId),
+    CloseStdin(ProcessId),
     Listen {
         generation: u64,
         port: u16,
@@ -241,6 +242,9 @@ impl ProcessHost for MockProcesses {
             bytes: bytes.to_vec(),
         });
         Ok(())
+    }
+    fn close_stdin(&mut self, process: ProcessId) {
+        self.calls.push(Call::CloseStdin(process));
     }
     fn terminate(&mut self, process: ProcessId) {
         self.calls.push(Call::Terminate(process));
