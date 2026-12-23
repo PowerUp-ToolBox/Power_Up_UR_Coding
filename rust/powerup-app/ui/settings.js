@@ -42,8 +42,8 @@ function section(title, ...children) {
   return box;
 }
 
-function note(text) {
-  return element('p', 'settings-note', text);
+function note(text, extra = '') {
+  return element('p', extra ? `settings-note ${extra}` : 'settings-note', text);
 }
 
 function row(label, control, help) {
@@ -159,6 +159,7 @@ function devices(settings) {
     section('Devices',
       row('Controller', select('controllerDeviceId', controllerRows(settings.controllers), values.controllerDeviceId ?? '')),
       note(controllerNote(settings.controllers, values.controllerDeviceId)),
+      settings.controllerProblem ? note(settings.controllerProblem, 'settings-problem') : null,
       row('Input', select('audioInputUid', audioRows(settings.inputs, values.audioInputUid), values.audioInputUid ?? '')),
       row('Output', select('audioOutputUid', outputs, values.audioOutputUid ?? '', { disabled: outputs.length < 2 })),
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '

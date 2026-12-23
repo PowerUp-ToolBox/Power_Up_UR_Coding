@@ -541,3 +541,24 @@ fn keyboard_keys_work_beside_the_slot_only_when_on() {
     );
     assert_eq!(runtime.tray_state(), (false, true));
 }
+
+#[test]
+fn the_controller_doctor_message_shows_in_settings_until_it_is_fixed() {
+    let mut runtime = runtime("doctor", |_| {});
+    assert_eq!(runtime.settings(Vec::new()).controller_problem, None);
+    let text = String::from("PowerUp isn't allowed to read a connected controller (/dev/input).");
+    let changed = runtime.set_controller_problem(Some(text.clone()));
+    assert_eq!(wire(&changed), [json!({"type": "settingsChanged"})]);
+    assert!(
+        runtime
+            .set_controller_problem(Some(text.clone()))
+            .is_empty(),
+        "said once"
+    );
+    assert_eq!(runtime.settings(Vec::new()).controller_problem, Some(text));
+    assert_eq!(
+        wire(&runtime.set_controller_problem(None)),
+        [json!({"type": "settingsChanged"})]
+    );
+    assert_eq!(runtime.settings(Vec::new()).controller_problem, None);
+}

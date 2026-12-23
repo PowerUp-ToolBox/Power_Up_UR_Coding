@@ -13,8 +13,15 @@ use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
 use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
 use powerup_platform_windows::{
-    CurlModelStore, StdProcesses, WhisperRecognizer, WindowsAudioInput, WindowsControllers,
+    CurlModelStore, StdProcesses, WhisperRecognizer, WindowsAudioInput,
 };
+
+/// The Controller slot's pads: the Linux adapter on Linux (hidraw and
+/// evdev), the Windows one elsewhere (a stub off Windows).
+#[cfg(target_os = "linux")]
+type Controllers = powerup_platform_linux::LinuxControllers;
+#[cfg(not(target_os = "linux"))]
+type Controllers = powerup_platform_windows::WindowsControllers;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
@@ -27,7 +34,17 @@ type Speech = powerup_platform_windows::ProcessSynthesizer;
 #[cfg(not(windows))]
 type Speech = powerup_app::devices::NoSpeech;
 
-type Shared = Mutex<Runtime<StdProcesses, WindowsAudioInput, WindowsControllers, Speech>>;
+type Shared = Mutex<Runtime<StdProcesses, WindowsAudioInput, Controllers, Speech>>;
+
+/// The controller adapter's doctor message, where it has one.
+#[cfg(target_os = "linux")]
+fn controller_problem(controllers: &Controllers) -> Option<String> {
+    controllers.problem()
+}
+#[cfg(not(target_os = "linux"))]
+fn controller_problem(_controllers: &Controllers) -> Option<String> {
+    None
+}
 
 const INTERNAL_ERROR: &str = "PowerUp hit an internal error; restart it.";
 
@@ -311,7 +328,7 @@ fn main() {
     let platform = Platform {
         processes: StdProcesses::new(),
         audio: WindowsAudioInput::default(),
-        controllers: WindowsControllers::new(),
+        controllers: Controllers::new(),
         speech: Speech::default(),
     };
     let runtime: Shared = Mutex::new(Runtime::with_platform(platform, config, Some(store)));
@@ -358,7 +375,12 @@ fn main() {
                 loop {
                     std::thread::sleep(Duration::from_millis(15));
                     let events = match state.lock() {
-                        Ok(mut runtime) => runtime.poll(),
+                        Ok(mut runtime) => {
+                            let mut events = runtime.poll();
+                            let problem = controller_problem(runtime.controller_host());
+                            events.extend(runtime.set_controller_problem(problem));
+                            events
+                        }
                         Err(_) => return,
                     };
                     emit(&handle, events);

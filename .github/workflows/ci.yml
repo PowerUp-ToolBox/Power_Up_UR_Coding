@@ -133,7 +133,9 @@ jobs:
       # display, so the probe must say "unknown" without failing.
       - name: Linux capability probe
         if: runner.os == 'Linux'
-        run: cargo run --locked -p powerup-platform-linux --bin powerup-linux-dev -- probe
+        run: |
+          cargo run --locked -p powerup-platform-linux --bin powerup-linux-dev -- probe
+          cargo run --locked -p powerup-platform-linux --bin powerup-linux-dev -- controller 0
 
   # The Tauri app for Windows and Linux (spec #103, DESIGN v2.37). It is
   # left out of the workspace's default members, so the core's job above

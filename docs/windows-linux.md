@@ -57,8 +57,12 @@ Not here yet:
 - Choosing a speaker: replies use the system's default one.
 - Media keys, registered devices and plugins.
 
-Linux has no controllers, dictation or spoken replies yet; they come with
-its own adapters.
+- Controllers on Linux: a DualSense (light bar and rumble need the udev
+  rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to
+  open a controller, Settings → Devices says so and points at the rule.
+
+Linux has no dictation or spoken replies yet; they come with its own
+adapters.
 
 ## Linux: what works on which desktop
 
@@ -96,16 +100,18 @@ on any program you run could type into every window.
 
 ### Controller permissions (udev)
 
-Xbox and other gamepads work as they are. For a DualSense's buttons, light
+Xbox and other gamepads usually work as they are. For a DualSense's light
 bar and rumble, PowerUp reads the controller's raw HID device, which needs
-a udev rule:
+a udev rule (without it the buttons still work):
 
 ```sh
 sudo cp packaging/linux/70-powerup-controllers.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-Then unplug the controller and plug it in again. The virtual keyboard's
+Then unplug the controller and plug it in again.
+`powerup-linux-dev controller` prints every press and says if a device
+can't be opened. The virtual keyboard's
 rule is `packaging/linux/71-powerup-uinput.rules`; install it the same way,
 then log out and back in.
 

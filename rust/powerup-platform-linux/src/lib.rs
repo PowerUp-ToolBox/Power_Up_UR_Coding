@@ -7,6 +7,10 @@
 //! (`Tests/Fixtures/linux/probe.json`) that the Linux guide's matrix is
 //! checked against.
 
+mod controllers;
+pub mod evdev;
 pub mod probe;
+pub mod sysfs;
 
+pub use controllers::LinuxControllers;
 pub use probe::{probe, Capabilities, Desktop, KeysPath, Session, SessionType, TypingPath};
