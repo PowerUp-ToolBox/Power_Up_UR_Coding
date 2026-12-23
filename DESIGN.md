@@ -7245,8 +7245,7 @@ remote mode now works there, without hook read-back (G).
   is in front" (`Injection(None)`) while it is true types nothing and
   fails with `OWN_WINDOW_IN_FRONT` ("PowerUp's own window is in front —
   click into your terminal first, then press again."), an Error bubble as
-  in A. A
-  named window is the injector's to pick, and both leave PowerUp's own
+  in A. A named window is the injector's to pick, and both leave PowerUp's own
   windows out of the search: `WindowsInjector` skips windows of the
   current process (`GetWindowThreadProcessId`), so the window it brings
   forward is never PowerUp's; `X11Injector` skips windows whose
