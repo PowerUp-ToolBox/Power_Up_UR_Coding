@@ -203,6 +203,12 @@ a throwaway workspace and close it afterwards.
 - [ ] **Whatever is in front** with PowerUp's own window in front: a press
       types nothing, and the conversation says to click into your
       terminal first.
+- [ ] Windows: click into PowerUp's prompt box, then hold L2 and say a
+      sentence (or press L1 with text in the box): nothing is typed into
+      PowerUp, and the conversation says to click into your terminal
+      first. Do it again with the project-folder picker open in front
+      (Settings → General, Choose…): nothing is typed into the picker
+      either.
 - [ ] Windows: **A window or program** with `WindowsTerminal` brings it
       forward and types. A terminal run as administrator gives an error
       that says why, unless PowerUp runs as administrator too.

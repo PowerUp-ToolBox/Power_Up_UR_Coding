@@ -8,7 +8,9 @@ use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 use powerup_app::ipc::{Snapshot, UiCommand, UiEvent, UiSettings, VoiceMode};
-use powerup_app::remote::{RemoteJob, RemoteWorker, StdCommandRunner, SystemTypists};
+use powerup_app::remote::{
+    own_window_check, RemoteJob, RemoteWorker, StdCommandRunner, SystemTypists,
+};
 use powerup_app::runtime::{Platform, Runtime, TranscribeJob};
 use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
@@ -400,13 +402,18 @@ fn start_remote_worker(app: &AppHandle) -> mpsc::Sender<RemoteJob> {
             SystemTypists::new(saved_restore_token()),
             Box::new(|| StdProcesses::new().resolve("cmux")),
         )
-        // "Whatever is in front" never types into PowerUp's own window.
-        .with_own_window_check(Box::new(move || {
-            windows
-                .webview_windows()
-                .values()
-                .any(|window| window.is_focused().unwrap_or(false))
-        }));
+        // "Whatever is in front" never types into PowerUp's own window: on
+        // Windows the OS says whose window is in front (native dialogs
+        // too), elsewhere the web view windows' focus.
+        .with_own_window_check(own_window_check(
+            powerup_platform_windows::foreground_is_own,
+            move || {
+                windows
+                    .webview_windows()
+                    .values()
+                    .any(|window| window.is_focused().unwrap_or(false))
+            },
+        ));
         for job in jobs {
             let outcome = worker.run(job);
             let events = match handle.state::<Shared>().lock() {
