@@ -6,7 +6,10 @@ mod support;
 use std::collections::BTreeSet;
 
 use powerup_core::hold::HoldState;
-use powerup_core::profile::{dualsense_profile, ControlKind, DeviceProfile, DUALSENSE_CONTROL_IDS};
+use powerup_core::profile::{
+    built_in_profile, dualsense_profile, ControlKind, DeviceProfile, DUALSENSE_CONTROL_IDS,
+    XBOX_PROFILE_ID,
+};
 use powerup_core::slots::select_active_controller;
 use serde_json::Value;
 use support::{
@@ -78,6 +81,48 @@ fn dualsense_profile_case() {
             .filter_map(|control| control["id"].as_str())
             .collect();
         assert_eq!(ids, DUALSENSE_CONTROL_IDS, "{file}: control order");
+    }
+}
+
+#[test]
+fn built_in_profile_cases() {
+    let file = "built-in-profiles.json";
+    for case in case_table("device", file).cases {
+        let id = case.input["profileID"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{file} case {:?}: profileID must be a string", case.name));
+        let profile = built_in_profile(id);
+        let actual = serde_json::to_value(&profile).unwrap();
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
+        if case.expected.is_null() {
+            continue;
+        }
+        // Round trip: the stored object reads back as the same profile.
+        let read: DeviceProfile = serde_json::from_value(case.expected.clone())
+            .unwrap_or_else(|error| panic!("{file} case {:?}: {error}", case.name));
+        assert_eq!(
+            Some(read),
+            profile,
+            "{file} case {:?}: round trip",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn no_xbox_control_id_is_a_dualsense_id() {
+    let xbox = built_in_profile(XBOX_PROFILE_ID).unwrap();
+    for control in &xbox.controls {
+        assert!(
+            !DUALSENSE_CONTROL_IDS.contains(&control.id.as_str()),
+            "xbox reuses the DualSense id {:?}",
+            control.id
+        );
     }
 }
 

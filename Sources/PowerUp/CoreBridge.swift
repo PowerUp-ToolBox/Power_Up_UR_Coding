@@ -100,6 +100,23 @@ enum CoreBridge {
         }
     }
 
+    /// The built-in profile with this id (DESIGN v2.19); nil for any other
+    /// id, or when the core fails.
+    static func builtInProfile(id: String) -> DeviceProfile? {
+        call("builtInProfile", fallback: nil) {
+            try PowerUpCore.builtInProfile(profileId: id).map(DeviceProfile.init)
+        }
+    }
+
+    /// The default layout of the built-in profile with this id, every
+    /// control listed (DESIGN v2.19); nil for any other id, or when the core
+    /// fails.
+    static func builtInDefaultMapping(profileID: String) -> DeviceMapping? {
+        call("builtInDefaultMapping", fallback: nil) {
+            try PowerUpCore.builtInDefaultMapping(profileId: profileID)?.mapValues(Action.init)
+        }
+    }
+
     // MARK: - The device layer (slice 2.2)
 
     /// The controller that fills the Controller slot

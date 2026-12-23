@@ -9,7 +9,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::action::Action;
-use crate::profile::{DUALSENSE_CONTROL_IDS, DUALSENSE_PROFILE_ID};
+use crate::profile::{
+    DUALSENSE_CONTROL_IDS, DUALSENSE_PROFILE_ID, GENERIC_GAMEPAD_PROFILE_ID, XBOX_PROFILE_ID,
+};
 use crate::CoreError;
 
 /// Control id → action, for one profile.
@@ -65,6 +67,83 @@ pub fn default_mapping() -> DeviceMapping {
     .into_iter()
     .map(|(control_id, action)| (control_id.to_owned(), action))
     .collect()
+}
+
+/// The Xbox pad's default layout (DESIGN v2.19): the DualSense layout moved
+/// to the same physical places, so RT talks, LT dictates, A approves and B
+/// interrupts. View and Menu take Create's and Options' actions; the Xbox
+/// button, which the system may consume, is an explicit none. Nothing takes
+/// the touchpad's permission-mode cycle: the pad has no such control.
+pub fn xbox_default_mapping() -> DeviceMapping {
+    let prompt = |text: &str| Action::SendPrompt(text.to_owned());
+    [
+        ("a", Action::Approve),
+        ("b", Action::Interrupt),
+        ("x", prompt("Continue")),
+        ("y", Action::StopSpeaking),
+        ("dpad-up", prompt("Run the tests and report the results")),
+        ("dpad-down", prompt("Explain what you just did, briefly")),
+        ("dpad-left", prompt("Undo the last change you made")),
+        (
+            "dpad-right",
+            prompt("Commit the current changes with a good message"),
+        ),
+        ("lb", Action::SendDraft),
+        ("rb", Action::ToggleTts),
+        ("lt", Action::PushToTalkDraft),
+        ("rt", Action::PushToTalk),
+        ("ls", Action::CycleModel),
+        ("rs", Action::CycleEffort),
+        ("view", Action::ShowWindow),
+        ("menu", Action::NewSession),
+        ("guide", Action::None),
+    ]
+    .into_iter()
+    .map(|(control_id, action)| (control_id.to_owned(), action))
+    .collect()
+}
+
+/// The generic gamepad's default layout: the same places again, by position
+/// (bottom face button approves, right one interrupts, right trigger talks).
+/// Home, which the system may consume, is an explicit none.
+pub fn generic_gamepad_default_mapping() -> DeviceMapping {
+    let prompt = |text: &str| Action::SendPrompt(text.to_owned());
+    [
+        ("button-1", Action::Approve),
+        ("button-2", Action::Interrupt),
+        ("button-3", prompt("Continue")),
+        ("button-4", Action::StopSpeaking),
+        ("dpad-up", prompt("Run the tests and report the results")),
+        ("dpad-down", prompt("Explain what you just did, briefly")),
+        ("dpad-left", prompt("Undo the last change you made")),
+        (
+            "dpad-right",
+            prompt("Commit the current changes with a good message"),
+        ),
+        ("button-5", Action::SendDraft),
+        ("button-6", Action::ToggleTts),
+        ("left-trigger", Action::PushToTalkDraft),
+        ("right-trigger", Action::PushToTalk),
+        ("left-stick", Action::CycleModel),
+        ("right-stick", Action::CycleEffort),
+        ("select", Action::ShowWindow),
+        ("start", Action::NewSession),
+        ("home", Action::None),
+    ]
+    .into_iter()
+    .map(|(control_id, action)| (control_id.to_owned(), action))
+    .collect()
+}
+
+/// The default layout of the built-in profile with this id, or `None` for
+/// any other id. Every control of the profile is listed, none included.
+pub fn built_in_default_mapping(profile_id: &str) -> Option<DeviceMapping> {
+    match profile_id {
+        DUALSENSE_PROFILE_ID => Some(default_mapping()),
+        XBOX_PROFILE_ID => Some(xbox_default_mapping()),
+        GENERIC_GAMEPAD_PROFILE_ID => Some(generic_gamepad_default_mapping()),
+        _ => None,
+    }
 }
 
 /// The stored default: the DualSense profile carrying [`default_mapping`].
@@ -281,6 +360,25 @@ mod tests {
         let mut expected = DUALSENSE_CONTROL_IDS.to_vec();
         expected.sort_unstable();
         assert_eq!(ids, expected);
+    }
+
+    #[test]
+    fn every_built_in_default_binds_every_control_of_its_profile() {
+        for id in crate::profile::BUILT_IN_PROFILE_IDS {
+            let profile = crate::profile::built_in_profile(id).unwrap();
+            let mapping = built_in_default_mapping(id).unwrap();
+            let mut controls: Vec<&str> = profile.controls.iter().map(|c| c.id.as_str()).collect();
+            controls.sort_unstable();
+            let bound: Vec<&str> = mapping.keys().map(String::as_str).collect();
+            assert_eq!(bound, controls, "{id}");
+        }
+        assert_eq!(built_in_default_mapping("pedal"), None);
+    }
+
+    #[test]
+    fn guide_and_home_default_to_none() {
+        assert_eq!(xbox_default_mapping()["guide"], Action::None);
+        assert_eq!(generic_gamepad_default_mapping()["home"], Action::None);
     }
 
     #[test]

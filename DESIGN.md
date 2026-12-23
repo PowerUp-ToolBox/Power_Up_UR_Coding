@@ -4151,3 +4151,48 @@ having spawned.
   still waiting and must meet EPIPE) and SIGPIPE at its default action.
   It failed with signal 13 before the fix, and with the exception when
   only SIGPIPE was ignored.
+
+# v2.19 addendum — Xbox and generic-gamepad profiles as core data (#185)
+
+Numbered after v2.18 (#203, PR #215, which branches from main). Spec #106
+step 4.1.1; ADR 0006 (profiles as data, no id reuse across device kinds).
+This step adds data only: no adapter selects the new profiles yet (#186 on
+macOS, #187 on Windows and Linux), so the app behaves exactly as before.
+
+**A. Profiles.** `powerup-core` `profile` gains two built-in profiles beside
+the unchanged DualSense, every control a `button`:
+
+| Profile id | Display name | Control ids, in profile order |
+| --- | --- | --- |
+| `xbox` | Xbox Controller | `a b x y dpad-up dpad-down dpad-left dpad-right lb rb lt rt ls rs view menu guide` |
+| `generic-gamepad` | Gamepad | `button-1 button-2 button-3 button-4 dpad-up dpad-down dpad-left dpad-right button-5 button-6 left-trigger right-trigger left-stick right-stick select start home` |
+
+- No Xbox control id is a DualSense id (the D-pad is `dpad-up`, not
+  `dpadUp`), so a DualSense mapping can never apply to an Xbox pad.
+- Xbox glyphs are the SF Symbols GameController gives an Xbox pad's
+  buttons (`a.circle`, `lb.rectangle.roundedbottom`, `xbox.logo`, …).
+  Generic-gamepad names and glyphs are neutral: numbered face and shoulder
+  buttons (`1.circle` … `6.circle`), positions in the display name.
+- `profile::built_in_profile(id) -> Option<DeviceProfile>` finds any of the
+  three by exact id; `BUILT_IN_PROFILE_IDS` lists them, DualSense first.
+
+**B. Default layouts.** `mapping::built_in_default_mapping(id) ->
+Option<DeviceMapping>` gives each built-in profile's layout, every control
+listed. The Xbox and generic layouts put the DualSense layout in the same
+physical places: right trigger push-to-talk, left trigger dictates to the
+prompt box, bottom face button approves, right one interrupts, the D-pad
+sends the same four prompts. View/Select take Create's action, Menu/Start
+take Options'. The Xbox button and Home are explicit `none` (the system may
+consume them). Nothing takes the touchpad's permission-mode cycle.
+`default_device_mappings()` (a fresh config) is unchanged: it still holds
+only the DualSense; how a config gains another profile's layout is #186's.
+
+**C. Bridge.** `builtInProfile(profileId:)` and
+`builtInDefaultMapping(profileId:)`; Swift reads them as
+`DeviceProfile.builtIn(id:)`, `DeviceProfile.builtInIDs`, `xboxID`,
+`genericGamepadID` and `AppConfig.defaultMapping(forProfile:)`.
+
+**D. Fixtures.** `device/built-in-profiles.json` (the three profiles by id,
+round-tripped; unknown or differently spelled ids are null) and
+`mapping/built-in-default-mapping.json` (each layout; full coverage of the
+profile's controls checked in both languages).

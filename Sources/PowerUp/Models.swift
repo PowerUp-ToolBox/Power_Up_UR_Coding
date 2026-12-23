@@ -162,9 +162,9 @@ struct ControlDescriptor: Codable, Equatable, Hashable, Identifiable {
     var symbolName: String
 }
 
-/// A device described as data: identity plus its controls. The DualSense
-/// ships as the first built-in profile; HID and virtual devices add theirs
-/// as data later.
+/// A device described as data: identity plus its controls. Three profiles
+/// are built in (DESIGN v2.19): the DualSense, the Xbox pad and a neutral
+/// generic gamepad; HID and virtual devices add theirs as data later.
 struct DeviceProfile: Codable, Equatable, Identifiable {
     let id: String
     var displayName: String
@@ -180,6 +180,19 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
     /// `testDualSenseIDMatchesTheCore` catches.
     static let dualSense = CoreBridge.dualSenseProfile()
         ?? DeviceProfile(id: dualSenseID, displayName: "DualSense", controls: [])
+
+    static let xboxID = "xbox"
+    static let genericGamepadID = "generic-gamepad"
+
+    /// Every built-in profile id, DualSense first.
+    static let builtInIDs = [dualSenseID, xboxID, genericGamepadID]
+
+    /// The built-in profile with this id, from the Rust core
+    /// (`profile::built_in_profile`); nil for any other id. Ids are compared
+    /// exactly.
+    static func builtIn(id: String) -> DeviceProfile? {
+        CoreBridge.builtInProfile(id: id)
+    }
 }
 
 /// controlId → action; stored per profile id in `AppConfig.deviceMappings`.
@@ -400,6 +413,13 @@ struct AppConfig: Equatable {
     /// (`mapping::default_mapping`).
     static func defaultDeviceMappings() -> [String: DeviceMapping] {
         CoreBridge.defaultDeviceMappings()
+    }
+
+    /// The default layout of the built-in profile `profileID`, every control
+    /// listed, none included (`mapping::built_in_default_mapping`); nil for
+    /// an id that is not built in.
+    static func defaultMapping(forProfile profileID: String) -> DeviceMapping? {
+        CoreBridge.builtInDefaultMapping(profileID: profileID)
     }
 
     /// The default DualSense layout, keyed by the enum for the Settings editor.

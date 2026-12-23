@@ -387,6 +387,31 @@ pub fn dualsense_profile() -> Result<CoreDeviceProfile, CoreBridgeError> {
     contain(|| Ok(profile::dualsense_profile().into()))
 }
 
+/// The built-in profile with this id (dualsense, xbox, generic-gamepad), or
+/// none for any other id (DESIGN v2.19).
+#[uniffi::export]
+pub fn built_in_profile(profile_id: String) -> Result<Option<CoreDeviceProfile>, CoreBridgeError> {
+    contain(|| Ok(profile::built_in_profile(&profile_id).map(Into::into)))
+}
+
+/// The default layout of the built-in profile with this id, every control
+/// listed; none for any other id (DESIGN v2.19).
+#[uniffi::export]
+pub fn built_in_default_mapping(
+    profile_id: String,
+) -> Result<Option<HashMap<String, CoreAction>>, CoreBridgeError> {
+    contain(|| {
+        Ok(
+            mapping::built_in_default_mapping(&profile_id).map(|controls| {
+                controls
+                    .into_iter()
+                    .map(|(control, action)| (control, action.into()))
+                    .collect()
+            }),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
