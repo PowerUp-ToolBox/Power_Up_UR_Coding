@@ -111,7 +111,17 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 Then unplug the controller and plug it in again.
 `powerup-linux-dev controller` prints every press and says if a device
-can't be opened. The virtual keyboard's
+can't be opened.
+
+### Typing and the F13–F24 keys on X11
+
+On X11, PowerUp types into other apps through XTEST, the same way remote
+mode does on the other systems. It can type any character: one your layout
+lacks goes through a spare key for a moment. Try it with
+`powerup-linux-dev type --app gnome-terminal "hello"`, or leave out
+`--app` to type into whichever window has the focus after three seconds.
+The F13–F24 keys (Settings → Devices) are grabbed from the X server
+while they are on. The virtual keyboard's
 rule is `packaging/linux/71-powerup-uinput.rules`; install it the same way,
 then log out and back in.
 

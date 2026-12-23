@@ -2399,6 +2399,7 @@ dependencies = [
  "powerup-core",
  "serde",
  "serde_json",
+ "x11rb",
 ]
 
 [[package]]
