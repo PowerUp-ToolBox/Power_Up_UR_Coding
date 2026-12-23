@@ -213,4 +213,39 @@ enum ViewLogic {
     static func shownACPAgents(config: AppConfig) -> [String] {
         AppConfig.acpAgentOptions.filter { $0 == config.acpAgent || config.isHarnessEnabled("acp:\($0)") }
     }
+
+    // MARK: - Settings → Plugins (DESIGN v2.29)
+
+    /// The list's groups, in order: profiles, then harnesses. A group with
+    /// nothing in it is left out.
+    static func pluginGroups(_ entries: [CoreBridge.PluginEntry]) -> [(title: String, entries: [CoreBridge.PluginEntry])] {
+        [("Profiles", entries.filter { $0.kind == .profile }),
+         ("Harnesses", entries.filter { $0.kind == .harness })]
+            .filter { !$0.entries.isEmpty }
+    }
+
+    /// Where a plugin came from, in the glossary's words.
+    static func pluginSource(_ entry: CoreBridge.PluginEntry) -> String {
+        switch entry.source {
+        case .builtIn: return "Built in"
+        case .userFile(let fileName): return "Profiles folder · \(fileName)"
+        case .connection(let connection): return "Registered by a connected script · connection \(connection)"
+        }
+    }
+
+    /// Why a plugin can't be used, or nil when it can be turned on or off.
+    static func pluginProblem(_ entry: CoreBridge.PluginEntry) -> String? {
+        switch entry.state {
+        case .on, .off: return nil
+        case .unavailable(let reason): return "Unavailable on this Mac: \(reason)"
+        case .failed(let error): return "Didn't load: \(error)"
+        }
+    }
+
+    /// Whether the row's switch is on; false for a plugin that can't be used.
+    static func pluginIsOn(_ entry: CoreBridge.PluginEntry) -> Bool {
+        if case .on = entry.state { return true }
+        return false
+    }
 }
+

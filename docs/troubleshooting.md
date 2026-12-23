@@ -58,6 +58,11 @@ A rebuilt app that isn't stably signed loses the permission; see
 `scripts/setup-signing.sh`. To reset the permission and be asked again:
 `tccutil reset ListenEvent com.powerup.claudepad`.
 
+**My profile file doesn't show up.** Open **Settings → Plugins** and press
+**Rescan**. A file that didn't load is listed by name with the reason, such
+as invalid JSON, a missing field or an id that is already taken. See
+[Device profile files](profiles.md).
+
 **PowerUp says it can't find the `claude` binary.** Open **Settings →
 General** and set the "Claude binary path" override to the output of
 `which claude` (or `command -v claude`) run in the same shell you normally

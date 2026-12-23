@@ -4757,3 +4757,38 @@ never stops a device that is in use. `ViewLogic` holds the filters:
 
 The Settings → Plugins section that shows the list is #197.
 
+# v2.29 addendum — Settings → Plugins (#197)
+
+Spec #109 step 4.4.2. It builds on v2.28.
+
+**A. The tab.** Settings gains a **Plugins** tab, after Devices. It renders
+`AppState.pluginInventory` in `ViewLogic.pluginGroups` order: "Profiles",
+then "Harnesses", leaving out an empty group. Each row shows:
+
+- the display name;
+- the source from `pluginSource`: "Built in", "Profiles folder · <file>" or
+  "Registered by a connected script · connection <n>";
+- an on/off switch that writes through `AppConfig.setPlugin`. It is disabled
+  when `pluginProblem` gives a reason: "Unavailable on this Mac: …" or
+  "Didn't load: …", shown in the danger color and selectable;
+- for a registered device, a "May start the microphone" switch through
+  `setDeviceTrust`.
+
+The Profiles group starts with the profiles folder's path, a **Show
+Folder** button (it creates the folder if missing) and **Rescan**
+(`ProfileLibrary.rescan()`).
+
+**B. Copy.** The words are the glossary's: plugin, profile, harness,
+Controller. The intro says the list is not a store (spec #109 notes).
+
+**C. Pinned by** `PluginInventoryTests` (the row text, the grouping, a
+failed file's error, a toggle hiding a profile from the mapping tabs, trust
+only on registered devices).
+
+**D. Left for the maintainer.** The view itself is checked by hand:
+
+1. Drop a broken `.json` in the profiles folder and press Rescan. Check
+   that its error shows.
+2. Turn Xbox off. Check that its tab leaves the mapping window and that an
+   Xbox pad leaves the Controller menu unless it is pinned.
+

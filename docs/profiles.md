@@ -16,11 +16,12 @@ change.
 | macOS | `~/Library/Application Support/PowerUp/Profiles/` |
 
 PowerUp reads every `.json` file in the folder, but not in subfolders. It
-reads them at start-up and again when you rescan. Files are read in name
-order.
+reads them at start-up and again when you press **Rescan** in
+**Settings → Plugins**, where **Show Folder** opens the folder. Files are
+read in name order.
 
-If a file doesn't load, PowerUp skips it and reports it by name with the
-reason. The other files still load. A profile whose id is already taken is
+If a file doesn't load, PowerUp skips it and lists it by name in
+**Settings → Plugins** with the reason. The other files still load. A profile whose id is already taken is
 also skipped:
 
 - **A built-in id** (`dualsense`, `xbox`, `generic-gamepad`, `keyboard`,
@@ -108,6 +109,16 @@ plugin, it reads the token and port from `POWERUP_TOKEN` and
 - **When it leaves.** When the script's connection closes, or the listener
   stops, the device leaves the menu and anything it held is let go: a
   push-to-talk it was holding ends.
+
+## Turning a profile off
+
+**Settings → Plugins** lists every profile and harness PowerUp knows: the
+built-in ones, the files in your profiles folder and the devices scripts
+registered. Each row says where it came from. Turn a profile off and it
+leaves the pickers (the Controller menu, the mapping window's tabs). A
+controller that is in use keeps working. A registered device's row also has
+its **May start the microphone** switch. Harnesses work the same way:
+turning one off removes it from the harness choice in Settings → General.
 
 ## The schema
 

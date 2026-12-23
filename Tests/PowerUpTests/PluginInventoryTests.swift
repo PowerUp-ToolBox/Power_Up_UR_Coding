@@ -156,4 +156,53 @@ final class PluginInventoryTests: XCTestCase {
         XCTAssertEqual(ViewLogic.shownHarnessKinds(config: config), ["acp"], "the selected kind stays")
         XCTAssertEqual(ViewLogic.shownACPAgents(config: config), ["opencode"], "the selected agent stays")
     }
+
+    // MARK: Settings → Plugins rows (DESIGN v2.29)
+
+    private func entries(disabled: [String] = [], files: [(String, String)] = [],
+                         registered: [(UInt64, String)] = [], trusted: [String] = []) -> [CoreBridge.PluginEntry] {
+        let load = CoreBridge.loadProfiles(files.map { (name: $0.0, bytes: Data($0.1.utf8)) })
+        return CoreBridge.pluginInventory(
+            disabled: disabled, trusted: trusted, profiles: load.profiles, problems: load.problems,
+            registered: registered.map { (connection: $0.0, profile: DeviceProfile(id: $0.1, displayName: $0.1, controls: [])) })
+    }
+
+    func testTheListIsGroupedProfilesThenHarnesses() {
+        let groups = ViewLogic.pluginGroups(entries())
+        XCTAssertEqual(groups.map(\.title), ["Profiles", "Harnesses"])
+        XCTAssertEqual(groups[0].entries.count, 5)
+        XCTAssertEqual(groups[1].entries.map(\.displayName),
+                       ["Claude Code", "opencode", "Claude Code (ACP bridge)", "Codex (ACP bridge)", "Custom command"])
+    }
+
+    func testEachRowSaysWhereItCameFrom() {
+        let list = entries(files: [("pedal.json", #"{"formatVersion":1,"id":"acme","displayName":"Acme","controls":[{"id":"a","kind":"button","displayName":"A","symbolName":"a.circle"}]}"#)],
+                           registered: [(4, "fake-pedal")])
+        XCTAssertEqual(list.map(ViewLogic.pluginSource).filter { !$0.hasPrefix("Built in") },
+                       ["Profiles folder · pedal.json", "Registered by a connected script · connection 4"])
+    }
+
+    func testAFailedFileShowsItsErrorAndCantBeToggled() throws {
+        let failed = try XCTUnwrap(entries(files: [("bad.json", "{")]).first { $0.id == "bad.json" })
+        XCTAssertEqual(ViewLogic.pluginProblem(failed), "Didn't load: It isn't valid JSON (line 1, column 1).")
+        XCTAssertFalse(ViewLogic.pluginIsOn(failed))
+    }
+
+    func testTogglingARowHidesItFromThePickers() throws {
+        var config = AppConfig.defaultConfig()
+        let xbox = try XCTUnwrap(entries().first { $0.id == DeviceProfile.xboxID })
+        XCTAssertTrue(ViewLogic.pluginIsOn(xbox))
+        XCTAssertNil(ViewLogic.pluginProblem(xbox))
+        config.setPlugin(xbox.key, enabled: false)
+        let off = try XCTUnwrap(entries(disabled: config.disabledPlugins).first { $0.id == DeviceProfile.xboxID })
+        XCTAssertFalse(ViewLogic.pluginIsOn(off))
+        XCTAssertEqual(ViewLogic.shownMappingProfiles([DeviceProfile.xboxID], keep: [nil], config: config), [])
+    }
+
+    func testOnlyARegisteredDeviceHasATrustSwitch() {
+        let list = entries(registered: [(2, "fake-pedal")], trusted: ["fake-pedal"])
+        XCTAssertEqual(list.filter { $0.trusted != nil }.map(\.id), ["fake-pedal"])
+        XCTAssertEqual(list.first { $0.trusted != nil }?.trusted, true)
+    }
 }
+
