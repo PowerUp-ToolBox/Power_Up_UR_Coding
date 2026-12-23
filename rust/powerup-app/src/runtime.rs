@@ -1287,8 +1287,6 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         }
     }
 
-    /// Settings → Buttons' profiles, each with the mapping its presses
-    /// resolve to.
     /// Settings → Plugins: the core's inventory (DESIGN v2.28) with what
     /// this app can't run marked unavailable (DESIGN v2.51): media keys,
     /// the keyboard profile where no keys source works, and every ACP
@@ -1358,6 +1356,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             .collect()
     }
 
+    /// Settings → Buttons' profiles, each with the mapping its presses
+    /// resolve to.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
         let in_use = self.slot.as_ref().and_then(|slot| {
             self.controllers
