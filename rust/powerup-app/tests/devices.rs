@@ -562,3 +562,60 @@ fn the_controller_doctor_message_shows_in_settings_until_it_is_fixed() {
     );
     assert_eq!(runtime.settings(Vec::new()).controller_problem, None);
 }
+
+#[test]
+fn linux_settings_show_the_probe_and_keep_the_uinput_consent() {
+    let mut runtime = runtime("linux", |_| {});
+    assert!(
+        runtime.settings(Vec::new()).linux.is_none(),
+        "off Linux: nothing"
+    );
+    assert_eq!(runtime.keys_path(), None, "the plugin's grabs");
+    let dir = std::env::temp_dir().join(format!("powerup-linux-{}", std::process::id()));
+    let path = dir.join("linux.json");
+    let sway = powerup_platform_linux::Session {
+        xdg_session_type: Some(String::from("wayland")),
+        xdg_current_desktop: Some(String::from("sway")),
+        ..Default::default()
+    };
+    runtime.set_linux(path.clone(), sway);
+    let linux =
+        serde_json::to_value(runtime.settings(Vec::new()).linux).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(linux["typing"], "unsupported");
+    assert_eq!(linux["keys"], "unavailable");
+    assert_eq!(linux["offerUinput"], true);
+    assert_eq!(linux["uinputConsented"], false, "off by default");
+    assert!(linux["consentText"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("any window"));
+    assert_eq!(
+        runtime.keys_path(),
+        Some(powerup_platform_linux::KeysPath::Unavailable)
+    );
+
+    let changed = command(&mut runtime, json!({"type": "setUinput", "on": true}));
+    assert!(changed
+        .iter()
+        .any(|event| event["type"] == "settingsChanged"));
+    assert!(
+        powerup_platform_linux::LinuxPrefs::load(&path).uinput_consented,
+        "saved"
+    );
+    let linux =
+        serde_json::to_value(runtime.settings(Vec::new()).linux).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(linux["uinputConsented"], true);
+    if !powerup_platform_linux::probe::uinput_writable() {
+        assert_eq!(
+            linux["typing"], "unsupported",
+            "consent without access: still no typing"
+        );
+        assert!(linux["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("udev rule"));
+    }
+    command(&mut runtime, json!({"type": "setUinput", "on": false}));
+    assert!(!powerup_platform_linux::LinuxPrefs::load(&path).uinput_consented);
+    let _ = std::fs::remove_dir_all(&dir);
+}

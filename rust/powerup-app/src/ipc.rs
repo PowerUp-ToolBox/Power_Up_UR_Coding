@@ -55,6 +55,20 @@ pub enum UiCommand {
     },
     /// Settings → Buttons' Reset to Defaults for one profile.
     ResetMapping { profile: String },
+    /// Linux: the uinput virtual keyboard, on only after its consent text
+    /// (DESIGN v2.46).
+    SetUinput { on: bool },
+}
+
+/// Linux: what this session allows (the capability probe) and the uinput
+/// consent, for Settings → Remote and Devices.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiLinux {
+    #[serde(flatten)]
+    pub capabilities: powerup_platform_linux::Capabilities,
+    pub uinput_consented: bool,
+    pub consent_text: &'static str,
 }
 
 /// A mapped action as the editor shows it: the config's case name
@@ -278,6 +292,8 @@ pub struct UiSettings {
     pub download: Option<UiDownload>,
     /// The gamepad profiles Settings → Buttons edits, DualSense first.
     pub profiles: Vec<UiProfile>,
+    /// Linux only: what this session allows.
+    pub linux: Option<UiLinux>,
     /// `windows`, `linux` or `macos`, for the pairing steps.
     pub platform: &'static str,
 }

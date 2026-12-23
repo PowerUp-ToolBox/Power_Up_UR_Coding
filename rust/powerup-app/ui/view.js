@@ -562,3 +562,34 @@ export function pairingHint(profileId, platform) {
     note: `PowerUp works with any controller ${system} recognizes as a game controller. Its buttons show as numbered buttons, since PowerUp cannot know how they are labelled.`,
   };
 }
+
+// MARK: Linux sessions (#180)
+
+/** Settings → Remote's Linux block: the probe's message, the one-click
+ * switch to cmux where typing is unsupported (or cmux is installed), and
+ * the uinput consent where it may be offered. `null` off Linux. */
+export function linuxRemote(linux, remoteTargetKind) {
+  if (!linux) return null;
+  const unsupported = linux.typing === 'unsupported';
+  return {
+    message: linux.message,
+    unsupported,
+    offerCmux: (unsupported || linux.preferCmux) && remoteTargetKind !== 'cmux',
+    cmuxChosen: remoteTargetKind === 'cmux',
+    showUinput: Boolean(linux.offerUinput),
+    uinputOn: Boolean(linux.uinputConsented),
+  };
+}
+
+/** Settings → Devices' F13–F24 switch on Linux: unavailable without X11
+ * or the Global Shortcuts portal, and a word on the portal's dialog. */
+export function linuxKeys(linux) {
+  if (!linux) return { disabled: false, note: '' };
+  if (linux.keys === 'unavailable') {
+    return { disabled: true, note: 'This desktop doesn’t let apps hear the F13–F24 keys from the background, so they can’t be used here.' };
+  }
+  if (linux.keys === 'portal') {
+    return { disabled: false, note: 'When you turn this on, your desktop asks you to confirm the keys.' };
+  }
+  return { disabled: false, note: '' };
+}

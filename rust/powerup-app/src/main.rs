@@ -12,6 +12,7 @@ use powerup_app::runtime::{Platform, Runtime, TranscribeJob};
 use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
 use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
+use powerup_platform_linux::KeysPath;
 use powerup_platform_windows::{
     CurlModelStore, StdProcesses, WhisperRecognizer, WindowsAudioInput,
 };
@@ -76,6 +77,16 @@ struct Tray {
 /// Whether the F13–F24 shortcuts are registered now.
 struct KeysRegistered(Mutex<bool>);
 
+/// Linux on Wayland: the Global Shortcuts portal is listened to (once a
+/// run: the runtime ignores the keys while they are off).
+struct PortalKeys(Mutex<bool>);
+
+/// Where the Linux prefs live: beside the config.
+#[cfg(target_os = "linux")]
+fn linux_prefs_path() -> std::path::PathBuf {
+    default_root().join("linux.json")
+}
+
 fn emit(app: &AppHandle, events: Vec<UiEvent>) {
     let follow = events.iter().any(|event| {
         matches!(
@@ -95,9 +106,14 @@ fn emit(app: &AppHandle, events: Vec<UiEvent>) {
 /// under the lock, applied after it: menu calls hop to the main thread,
 /// which may be waiting for the lock.
 fn sync_shell(app: &AppHandle) {
-    let Ok((listening, speaking, keys)) = app.state::<Shared>().lock().map(|runtime| {
+    let Ok((listening, speaking, keys, keys_path)) = app.state::<Shared>().lock().map(|runtime| {
         let (listening, speaking) = runtime.tray_state();
-        (listening, speaking, runtime.config().keyboard_keys_enabled)
+        (
+            listening,
+            speaking,
+            runtime.config().keyboard_keys_enabled,
+            runtime.keys_path(),
+        )
     }) else {
         return;
     };
@@ -109,7 +125,35 @@ fn sync_shell(app: &AppHandle) {
         });
         let _ = tray.speak.set_checked(speaking);
     }
-    register_keys(app, keys);
+    match keys_path {
+        // X11, and the other systems: the global-shortcut plugin's grabs.
+        None | Some(KeysPath::X11Grabs) => register_keys(app, keys),
+        Some(KeysPath::Portal) if keys => listen_portal_keys(app),
+        Some(_) => {}
+    }
+}
+
+/// Wayland with the Global Shortcuts portal: the desktop shows its own
+/// dialog to confirm the keys, then each press reaches the runtime.
+fn listen_portal_keys(app: &AppHandle) {
+    let Some(started) = app.try_state::<PortalKeys>() else {
+        return;
+    };
+    let Ok(mut started) = started.0.lock() else {
+        return;
+    };
+    if *started {
+        return;
+    }
+    *started = true;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let on_key =
+            Box::new(move |control: &str, pressed: bool| key_control(&handle, control, pressed));
+        if let Err(error) = powerup_platform_linux::portal::listen_shortcuts(on_key) {
+            eprintln!("PowerUp couldn't bind the F13–F24 keys: {error}");
+        }
+    });
 }
 
 /// Registers the keyboard profile's keys only while they are on (spec
@@ -152,6 +196,11 @@ fn key_pressed(app: &AppHandle, shortcut: &Shortcut, pressed: bool) {
     else {
         return;
     };
+    key_control(app, control, pressed);
+}
+
+/// One key of the keyboard profile, from either source.
+fn key_control(app: &AppHandle, control: &str, pressed: bool) {
     let (events, job) = match app.state::<Shared>().lock() {
         Ok(mut runtime) => (runtime.key_event(control, pressed), runtime.take_job()),
         Err(_) => return,
@@ -343,6 +392,7 @@ fn main() {
         )
         .manage(runtime)
         .manage(KeysRegistered(Mutex::new(false)))
+        .manage(PortalKeys(Mutex::new(false)))
         .invoke_handler(tauri::generate_handler![command, snapshot, settings])
         .on_window_event(|window, event| {
             // With a tray, closing the window keeps PowerUp listening in
@@ -366,6 +416,17 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let state = handle.state::<Shared>();
+                // Linux: what this session allows, found off the lock (the
+                // portals are a D-Bus round trip).
+                #[cfg(target_os = "linux")]
+                {
+                    let path = linux_prefs_path();
+                    let prefs = powerup_platform_linux::LinuxPrefs::load(&path);
+                    let session = powerup_platform_linux::probe::detect(prefs.uinput_consented);
+                    if let Ok(mut runtime) = state.lock() {
+                        runtime.set_linux(path, session);
+                    }
+                }
                 let launched = state
                     .lock()
                     .map(|mut runtime| runtime.launch())

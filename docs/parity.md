@@ -70,6 +70,7 @@ Status:
 | Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys) | Buttons (DualSense, Xbox, Other gamepad, Keys) | Differs: no Media Keys tab | Rebind a button, press it |
 | Feedback → Haptics, Light bar | Same | Done | Only the slot's pad lights up |
 | Remote → Control Mode, Target, Accessibility | Shown, Remote Control marked as coming | Not yet | |
+| Remote → Accessibility prompt | Linux: Remote → On This Desktop (what this desktop allows, Use cmux, the uinput consent) | Differs: per desktop (the probe matrix in the [guide](windows-linux.md)) | On Sway: the unsupported message and Use cmux; on GNOME Wayland: the portal prompt, then typing |
 | Remote → Read-back (hooks, listener) | — | Not yet | |
 
 ## Text and input (CJK, IME)

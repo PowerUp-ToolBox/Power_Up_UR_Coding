@@ -8,8 +8,10 @@
 //!   status and it rumbles when push-to-talk starts; any other pad is
 //!   printed as inert. A device the user may not open gets the doctor
 //!   message.
-//! - `powerup-linux-dev type [--app NAME] [--no-enter] TEXT` types into the
-//!   focused window (or NAME's) through XTEST, as remote mode would.
+//! - `powerup-linux-dev type [--app NAME] [--no-enter] [--uinput] TEXT`
+//!   types into the focused window (or NAME's) the way the probe picks:
+//!   XTEST on X11, the Remote Desktop portal on Wayland, the uinput virtual
+//!   keyboard with `--uinput` (its consent), or the probe's message.
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -22,20 +24,22 @@ use powerup_core::platform::{ControllerEvent, ControllerHost, InjectionTarget};
 use powerup_core::profile::DUALSENSE_PROFILE_ID;
 use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
-use powerup_platform_linux::probe::{probe, Session};
-use powerup_platform_linux::{LinuxControllers, X11Injector};
+use powerup_platform_linux::probe::{detect, probe, TypingPath};
+use powerup_platform_linux::{LinuxControllers, PortalInjector, UinputInjector, X11Injector};
 
 /// Remote mode's typing, for the manual checks. Hold Ctrl while it types
 /// to see that the text stays text.
 fn type_into(arguments: Vec<String>) -> ExitCode {
     let mut target = InjectionTarget::Foreground;
     let mut submit = true;
+    let mut uinput = false;
     let mut words = Vec::new();
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--app" => target = InjectionTarget::App(arguments.next().unwrap_or_default()),
             "--no-enter" => submit = false,
+            "--uinput" => uinput = true,
             _ => words.push(argument),
         }
     }
@@ -45,7 +49,20 @@ fn type_into(arguments: Vec<String>) -> ExitCode {
         println!("Typing in 3 seconds: focus the window that should get it.");
         std::thread::sleep(Duration::from_secs(3));
     }
-    match type_text(&mut X11Injector::new(), &text, submit, &target) {
+    // The path the probe picks for this session (DESIGN v2.46); uinput
+    // only with --uinput, its consent here.
+    let session = detect(uinput);
+    let answer = probe(&session);
+    let result = match answer.typing {
+        TypingPath::Xtest => type_text(&mut X11Injector::new(), &text, submit, &target),
+        TypingPath::Portal => type_text(&mut PortalInjector::new(None), &text, submit, &target),
+        TypingPath::Uinput => type_text(&mut UinputInjector::new(), &text, submit, &target),
+        TypingPath::Unsupported => {
+            eprintln!("{}", answer.message);
+            return ExitCode::FAILURE;
+        }
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
@@ -165,10 +182,7 @@ fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
     match arguments.next().as_deref() {
         Some("probe") => {
-            // The portals and uinput are looked up by the adapters that use
-            // them; here only the environment is read.
-            let session = Session::from_env(|name| std::env::var(name).ok());
-            let answer = probe(&session);
+            let answer = probe(&detect(false));
             println!(
                 "session: {:?}, desktop: {:?}",
                 answer.session_type, answer.desktop
@@ -187,7 +201,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: powerup-linux-dev probe | controller [seconds] | type [--app NAME] [--no-enter] TEXT"
+                "usage: powerup-linux-dev probe | controller [seconds] | type [--app NAME] [--no-enter] [--uinput] TEXT"
             );
             ExitCode::from(2)
         }
