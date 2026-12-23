@@ -97,13 +97,14 @@ the body and one for every control, labelled ✕, L2, F13 and so on. Click a
 control (or Tab to it and press Space) and its action menu appears beside
 the picture. Hover a control to see what it does now.
 
-- **Send Prompt…** shows the prompt box with two helpers:
+- **Send Prompt…** shows the prompt box, filled with "Continue" if the
+  button had no prompt before, and two helpers:
   - **Start from…** fills the box with a ready prompt: "Continue", or one
     of the d-pad's defaults ("Run the tests and report the results" and so
     on). Edit it afterwards if you like.
-  - **Try it** sends the prompt now, exactly as pressing the button would.
-    It's a real message to Claude, not a preview, so it needs a project
-    folder (or Remote Control) and some text.
+  - **Send now** sends the prompt right away, exactly as pressing the
+    button would. It's a real message to Claude, not a preview, so it
+    needs a project folder (or Remote Control) and some text.
 - A Send Prompt button with an empty prompt says **"This button sends
   nothing until it has a prompt."**
 - **Show as list** switches to a list of every control with its menu, the
@@ -120,8 +121,8 @@ Turn on **Test buttons** (under the tabs in Settings → Buttons) to see what
 each control does before you rely on it. While it's on:
 
 - **Nothing is sent.** Presses don't reach Claude, nothing records, the pad
-  doesn't rumble and nothing is added to the conversation. **Try it** is
-  off too.
+  doesn't rumble and nothing is added to the conversation. **Send now**
+  is off too.
 - The control you hold lights up, in the picture and in the list. Hold R2
   and then L2 and both light, as they would mid-recording.
 - One line says what the last press would have done: "Would start

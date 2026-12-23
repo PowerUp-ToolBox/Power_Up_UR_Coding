@@ -117,11 +117,11 @@ final class ViewFixtureTests: XCTestCase {
     func testPromptEditorTable() throws {
         struct Input: Decodable { let text: String; let canAcceptInput: Bool }
         struct Expected: Decodable, Equatable {
-            let warning: String?; let canTry: Bool; let tryHelp: String; let starters: [String]
+            let warning: String?; let canSend: Bool; let sendHelp: String; let starters: [String]
         }
         try play("prompt-editor.json", Input.self, Expected.self) { input in
             let view = ViewLogic.promptEditor(text: input.text, canAcceptInput: input.canAcceptInput)
-            return Expected(warning: view.warning, canTry: view.canTry, tryHelp: view.tryHelp,
+            return Expected(warning: view.warning, canSend: view.canSend, sendHelp: view.sendHelp,
                             starters: ViewLogic.promptStarters)
         }
     }

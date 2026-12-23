@@ -513,9 +513,10 @@ export function mappingRows(profile) {
 }
 
 /** The action a menu choice makes. Choosing Send Prompt keeps the text it
- * had (macOS `ActionKind.makeAction(preserving:)`). */
+ * had, or starts from "Continue" when it had none (macOS
+ * `ActionKind.makeAction(preserving:)`, DESIGN v2.54 E). */
 export function actionFor(kind, previous) {
-  if (kind === 'sendPrompt') return { kind, text: previous?.kind === 'sendPrompt' ? previous.text ?? '' : '' };
+  if (kind === 'sendPrompt') return { kind, text: previous?.kind === 'sendPrompt' ? previous.text ?? '' : 'Continue' };
   return { kind };
 }
 
@@ -553,19 +554,19 @@ export const PROMPT_STARTERS = [
   'Commit the current changes with a good message',
 ];
 
-/** The Send Prompt editor's warning and Try it button (macOS
- * `ViewLogic.promptEditor`, pinned by view/prompt-editor.json). Try it
+/** The Send Prompt editor's warning and Send now button (macOS
+ * `ViewLogic.promptEditor`, pinned by view/prompt-editor.json). Send now
  * sends for real, as a press would, so it needs a prompt and somewhere for
  * input to go. */
 export function promptEditor({ text, canAcceptInput: accepts }) {
   const empty = !(text ?? '').trim();
-  let tryHelp = 'Sends this prompt now, as pressing the button would.';
-  if (empty) tryHelp = 'Write a prompt to try it.';
-  else if (!accepts) tryHelp = 'Choose a project folder to try it.';
+  let sendHelp = 'Sends this prompt now, as pressing the button would.';
+  if (empty) sendHelp = 'Write a prompt to send it.';
+  else if (!accepts) sendHelp = 'Choose a project folder to send it.';
   return {
     warning: empty ? 'This button sends nothing until it has a prompt.' : null,
-    canTry: !empty && Boolean(accepts),
-    tryHelp,
+    canSend: !empty && Boolean(accepts),
+    sendHelp,
   };
 }
 
@@ -584,8 +585,8 @@ export function actionName(action) {
 /** The banner over the editor while test mode is on. */
 export const TEST_MODE_BANNER = 'Test mode — presses show here and nothing is sent.';
 
-/** Try it's help while test mode is on (it is off then: it would send). */
-export const TEST_MODE_TRY_HELP = 'Turn off Test buttons to try it: test mode sends nothing.';
+/** Send now's help while test mode is on (it is off then: it would send). */
+export const TEST_MODE_SEND_HELP = 'Turn off Test buttons to send it: test mode sends nothing.';
 
 /** What one reported press would have done, in one line (macOS
  * `ViewLogic.testPressLine`, pinned by view/test-press.json). `actionName`

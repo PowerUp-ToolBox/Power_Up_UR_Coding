@@ -6804,7 +6804,7 @@ dependency or protocol.
 - `ViewLogic` (appended, Foundation only):
   `enum MappingEditorMode: String { picture, list }`,
   `mappingEditor(pictureControlIDs:controlIDs:picked:listChosen:) -> (mode:, selected:)`,
-  `promptStarters`, `promptEditor(text:canAcceptInput:) -> (warning:, canTry:, tryHelp:)`
+  `promptStarters`, `promptEditor(text:canAcceptInput:) -> (warning:, canSend:, sendHelp:)`
   and `pictureHeight(_:drawn:) -> Int`, which crops the canvas below the
   last drawn control and the body, keeping the bottom margin.
 - `MappingView.swift`: `MappingRow` is split into a private
@@ -6826,18 +6826,20 @@ dependency or protocol.
 - `UiProfile` gains `picture: Option<ProfilePicture>` (A's JSON; `null`
   when there is none). `Runtime::profiles()` sets
   `built_in_picture(&profile.id)`. The profile list is unchanged: four
-  tabs, still no Media Keys (v2.51 A). No new command: Try it sends the
+  tabs, still no Media Keys (v2.51 A). No new command: Send now sends the
   existing `intent { name: "sendPrompt", text }`.
 - `view.js`: `PROFILE_TABS['media-keys']` (named for a later tab),
   `pictureControls(profile)` (the picture's controls that are among the
   profile's, in drawing order), `mappingEditor`, `promptEditor` and
-  `PROMPT_STARTERS`, all pure.
+  `PROMPT_STARTERS`, all pure. `actionFor` now starts Send Prompt from
+  "Continue" when the control had no earlier text, as macOS's
+  `ActionKind.makeAction(preserving:)` does (E).
 - `settings.js`: module state `pickedControl` (cleared by the profile tabs)
   and `listChosen`. One `actionEditor(profile, control, values)` builds the
-  menu and, for Send Prompt, the prompt box, a Start from… `<select>`, Try
-  it and the warning, for both the list rows and the detail pane; its
+  menu and, for Send Prompt, the prompt box, a Start from… `<select>`,
+  Send now and the warning, for both the list rows and the detail pane; its
   messages are the old `setAction` ones. The prompt box is never redrawn
-  while focused (`render()`), so Try it and the warning follow its `input`
+  while focused (`render()`), so Send now and the warning follow its `input`
   event in place. `picture()` builds an SVG: the root is a copy of
   `index.html`'s `<template id="picture-template"><svg class="picture">`
   (the HTML parser gives it the SVG namespace, so no namespace URL is
@@ -6864,12 +6866,12 @@ dependency or protocol.
   picture draws every one of them; else `"list"`. `selected` is `picked`
   when it is a shown control, else the first shown control, else `null`
   (kept in list mode, so switching back keeps it).
-- `promptEditor({text, canAcceptInput}) -> {warning, canTry, tryHelp}`
+- `promptEditor({text, canAcceptInput}) -> {warning, canSend, sendHelp}`
   (`prompt-editor.json`; the same shape in both UIs). An empty or
   whitespace prompt gives "This button sends nothing until it has a
-  prompt." and `canTry` false. `canTry` also needs `canAcceptInput` (a
-  project folder, or remote mode). `tryHelp` is "Write a prompt to try
-  it.", "Choose a project folder to try it." or "Sends this prompt now, as
+  prompt." and `canSend` false. `canSend` also needs `canAcceptInput` (a
+  project folder, or remote mode). `sendHelp` is "Write a prompt to send
+  it.", "Choose a project folder to send it." or "Sends this prompt now, as
   pressing the button would.", in that order.
 - The starters are a separate constant (`ViewLogic.promptStarters`,
   `PROMPT_STARTERS`): "Continue" and the DualSense d-pad's four default
@@ -6885,17 +6887,20 @@ dependency or protocol.
 - Registered devices and profile files have no picture, so they always
   use the list. (Profile files don't reach the Buttons editor yet on either
   app; the rule is general so they get the list when they do.)
-- **Try it is a real send**, not a preview: `appState.handle(.sendPrompt(text))`
+- **Send now is a real send**, not a preview: `appState.handle(.sendPrompt(text))`
   on macOS and the `intent` command on Tauri, as a press of the button
   would. It is off without a prompt or without somewhere for input to go.
-  The two editors still differ on choosing Send Prompt with no earlier
-  text: macOS fills "Continue", Tauri leaves the box empty (so the warning
-  shows at once). Saving is unchanged, so that stays as it is.
+  The maintainer chose this: the button was first called Try it, and it
+  is named Send now so nobody takes it for a preview.
+- Choosing Send Prompt for a control with no earlier text fills
+  "Continue" in both editors (macOS `ActionKind.makeAction(preserving:)`,
+  Tauri `actionFor`). **The change:** Tauri used to leave the box empty,
+  so the warning showed at once. Text the control already had is kept.
 - **A hook for a later test mode:** `MappingRow` takes `isHeld` and
   `DevicePictureView` takes `heldControlIDs` (both off today); in Tauri the
   list rows and the picture's controls carry `data-control="<id>"` so
   classes can be toggled in place without `render()`. A test mode that says
-  "nothing is sent" must also disable Try it.
+  "nothing is sent" must also disable Send now.
 
 **F. Tests.**
 
@@ -6919,7 +6924,8 @@ dependency or protocol.
   `'mapping-editor.json': (input) => mappingEditor(input)` and
   `'prompt-editor.json': (input) => ({ ...promptEditor(input), starters: PROMPT_STARTERS })`;
   `view.test.js` pins `pictureControls`, a `picture: null` profile reading
-  as the list, and the Media Keys tab name.
+  as the list, the Media Keys tab name, and `actionFor` starting Send
+  Prompt from "Continue" when there was no earlier text.
 - Ledger: HK-434.
 
 **G. Left for the maintainer.**
@@ -6928,10 +6934,9 @@ dependency or protocol.
    available to match) on macOS and in the Tauri web view, at the Settings
    window's minimum size (640 wide on macOS): nothing clipped, the tab row
    with Show as list still fits beside the 520-wide segmented picker.
-2. Confirm that Try it should be a real send. If a preview was meant, drop
-   the button or change what it does.
+2. Decided: Send now (first called Try it) is a real send, not a preview.
 3. On macOS and Windows: click ✕/A on the picture, change it to Send
-   Prompt, pick a starter, press Try it with a project open, then press the
+   Prompt, pick a starter, press Send now with a project open, then press the
    button on the pad.
 4. Turn on VoiceOver (macOS) or Narrator (Windows) and Orca (Linux): each
    control on the picture reads its name and action; Show as list works
@@ -6946,7 +6951,7 @@ The Windows and Linux hand checks are in `docs/community-testing.md`
 Issue #255; no spec step. It builds on v2.53 (`Runtime::set_window_shown`
 and settings.js's `switchTab`/`onSettingsHidden`) and v2.54 (the picture,
 `MappingRow.isHeld`, `DevicePictureView.heldControlIDs`, `data-control` and
-Try it). It adds one core type family in the existing `hold` module (no new
+Send now). It adds one core type family in the existing `hold` module (no new
 module, so no ADR), one uniffi export, one IPC command, one IPC event, one
 device table and one view table. No existing cross-module API changes
 shape. The ticket's "capture-only mode" is called **test mode** here and in
@@ -7017,8 +7022,8 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   `isHeld`/`ownsHold` (held rows are tinted and outlined; the owner gets a
   "Would record" badge), and `DevicePictureView` takes `heldControlIDs`
   and `ownerControlID` (held controls tinted, the owner ringed in orange).
-  Try it is off while test mode is on, with `ViewLogic.testModeTryHelp`:
-  the banner says nothing is sent, and Try it sends for real (v2.54 E).
+  Send now is off while test mode is on, with `ViewLogic.testModeSendHelp`:
+  the banner says nothing is sent, and Send now sends for real (v2.54 E).
 - Test mode turns off in `.onDisappear` (leaving the Buttons tab, closing
   Settings) and when `WindowVisibilityObserver` (v2.53, now
   module-internal) reports the window out of sight: a pad that seems dead
@@ -7046,7 +7051,7 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   `testPressInput(press)` (a `UiPress` to that input; `none` has no name),
   `isTestHeld(profileId, controlId, activeProfileId, down)`,
   `actionName({kind, text})` (moved from settings.js), `TEST_MODE_BANNER`
-  and `TEST_MODE_TRY_HELP`.
+  and `TEST_MODE_SEND_HELP`.
 - `settings.js`: module `testState`; `buttons()` adds a `.test-strip` (the
   switch `data-key="test-mode"`, a caption and an `aria-live` line).
   `showTestMode(test)` (app.js routes `testMode` to it) **never re-renders**:
@@ -7054,7 +7059,7 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   `[data-control]` (the list rows and the picture's `<g>`s) in place and
   fills the strip, because `render()` returns early while a prompt box is
   focused. Turning on or off replays each prompt box's `input` event, so
-  Try it follows. `switchTab` (leaving Buttons), `onSettingsHidden` and the
+  Send now follows. `switchTab` (leaving Buttons), `onSettingsHidden` and the
   page going hidden send `setTestMode` off.
 - `style.css`: `.test-strip` (`.on`), `.test-line`, `.mapping li.pressed`,
   `.mapping li.owner`, `.picture-control.pressed` and

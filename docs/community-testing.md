@@ -155,9 +155,10 @@ Windows or Linux:
       action runs.
 - [ ] Tab to a control and press Enter or Space: it is selected the same
       way (write down whether you're on WebView2 or WebKitGTK).
-- [ ] Set a control to **Send Prompt…** with an empty prompt: the warning
-      shows and **Try it** is off. Pick a starter from **Start from…**: the
-      box fills in. With a project folder chosen, **Try it** sends it.
+- [ ] Set a control to **Send Prompt…**: the box fills with "Continue".
+      Clear the box: the warning shows and **Send now** is off. Pick a
+      starter from **Start from…**: the box fills in. With a project folder
+      chosen, **Send now** sends it.
 - [ ] **Show as list** lists every control with its menu; **Show picture**
       goes back. A screen reader (Narrator, Orca) reads each control's name
       and action on the picture.
@@ -175,7 +176,7 @@ and a project folder chosen:
       rumble.
 - [ ] Press ✕ (or A) and the d-pad: the line names the action ("Would run
       Approve (Yes)", "Would run Send Prompt: …") and nothing appears in
-      the conversation. **Try it** is off while test mode is on.
+      the conversation. **Send now** is off while test mode is on.
 - [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Keys tab lights
       that key.
 - [ ] Turn test mode off, or switch to another tab, close Settings,
