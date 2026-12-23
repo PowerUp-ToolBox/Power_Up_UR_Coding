@@ -13,6 +13,10 @@ General → Harness** picks what the controller and your voice actually drive:
 | **ACP agent → Codex (ACP bridge)** | OpenAI Codex through [codex-acp](https://github.com/agentclientprotocol/codex-acp) | Needs a Codex login; the bridge downloads itself via `npx` |
 | **ACP agent → Custom command** | Any ACP-speaking agent you point it at | e.g. a Gemini ACP bridge — paste the command line |
 
+**Settings → Plugins** lists these harnesses too. Turning one off there
+removes it from this choice (the one in use stays). The
+[devices guide](devices.md) explains the list.
+
 Switching takes effect with your **next message** (the old session is
 stopped; nothing is sent anywhere until you speak or type again). Everything
 else works the same regardless of harness: push-to-talk, dictate-to-draft,

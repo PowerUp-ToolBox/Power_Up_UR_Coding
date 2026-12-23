@@ -66,6 +66,7 @@ open build/PowerUp.app    # 务必以 App 包方式启动（macOS 的权限
 |---|---|
 | [入门指南](docs/getting-started.md) | 环境要求、构建、首次运行、权限 |
 | [按键与控制](docs/controls.md) | 完整默认映射、听写→检查→发送、切换模型/思考力度/权限、打断 |
+| [设备](docs/devices.md) | 三个槽位、用配置文件或脚本添加控制器、插件列表、帮忙测试设备 |
 | [语音与朗读](docs/voice.md) | 多语言朗读、换一个更好的嗓音、朗读长度上限 |
 | [编程工具（harness）](docs/harnesses.md) | 驱动 Claude Code 之外的智能体（opencode 及其他 ACP 智能体）、用手柄按键批准工具调用 |
 | [远程控制模式](docs/remote-control.md) | 控制 cmux 或终端里的已有会话、hooks 配置、辅助功能与稳定签名 |
