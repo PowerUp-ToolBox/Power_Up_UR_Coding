@@ -5548,3 +5548,119 @@ request, which the Claude adapter never emits (HK-092).
 the second press needs an ACP agent, which reaches the Tauri app in a
 later step. Until then, the runtime tests and the macOS app cover it.
 
+# v2.40 addendum — the Tauri app: Settings, the Controller slot, spoken replies (#174)
+
+Spec #103 step 3.2.4.
+
+**A. The runtime drives every slot.** It is now
+`Runtime<P, A = NoAudio, C = NoControllers, S = NoSpeech>`, built from a
+`Platform { processes, audio, controllers, speech }`.
+
+- **Main.** Every OS gets `WindowsControllers`. Windows gets
+  `ProcessSynthesizer` and other systems `NoSpeech`; Linux brings its own
+  adapters in step 3.3.
+- **Controller slot.**
+  - The slot comes from `controllers.connected()` (most recent first) and
+    the pin, through `select_active_controller`, re-read on every connect,
+    disconnect and Settings change.
+  - When the slot's controller leaves or changes, a hold it owns ends and
+    keeps its words (HK-031).
+  - Only the slot's controller drives anything. Its presses run through
+    `resolve_action_or_default` and `HoldState::step`, as macOS
+    `handleControlDown`/`Up` run them.
+  - The hold effects map to the runtime's capture paths:
+    - `BeginCapture` → `begin_capture`, which stops the voice and gives
+      the 0.5/0.05 cue
+    - `EndCapture` → `end_capture`, which hands the job to the recognizer
+    - `CancelCapture` → `cancel_capture`, which drops the half sentence
+      and gives the two-buzz error cue
+    - `Deliver` → `deliver`
+  - A toggle stop resets the owner (HK-032).
+- **Light.** It goes through `show_status`: the slot's controller shows the
+  status and every other one is dark. It is redrawn only when the slot,
+  the status or the Light setting changes, or a controller connects.
+  Haptics go through `rumble_active`; the error cue is two buzzes 0.14 s
+  apart.
+- **Status.** The pill now reads `derived_status(slot.is_some(), capture,
+  speech.is_speaking(), working)`. The controller chip carries the slot's
+  name, DualSense flag, battery and the pinned-away note (HK-047).
+- **Local intents.** `deliver` handles them as AppState's `handle` does:
+  - Send Draft becomes the `sendDraft` event. The web view sends the
+    prompt box, or answers `nothingToSend`, which gives the error cue.
+  - Stop Speaking stops the voice.
+  - Replay speaks the last reply, or gives the error cue when there is
+    none.
+  - Toggle TTS flips the setting, adds a note bubble and gives the cue.
+- **Speech.** `SpeakReply` (when spoken replies are on) is the core's
+  `spoken_reply` in the voice `pick_voice` chooses for its language.
+  `Announce` is spoken in English. The voice list is read once, and a
+  failing synthesizer says so once a run. Summaries of long replies are
+  not in this app yet.
+
+**B. Settings over IPC:**
+
+- `updateSettings{changes: [{key, value}]}`: one `Setting` per config key.
+  A value outside the setting's choices is ignored, as the config decoder
+  ignores one; a blank id is Automatic or the system default. The
+  changes are saved once. Then the slot is re-read and the core's
+  `sync_settings` runs, AppState's derived update.
+- `testVoice`: macOS's phrase.
+- `downloadModel{id}`: the download runs off the lock, with `download`
+  events at most once a percent, then a note or an error bubble. Nothing
+  downloads on its own.
+- The `settings` command returns the values and the choices:
+  - the controllers, with a pinned one that is away still listed (HK-048)
+  - the microphones and the voices
+  - the models, and the download running now
+- `settingsChanged` asks the window to read them again.
+
+**C. The window.** The ⚙ button and Ctrl+, open a Settings sheet with the
+macOS tabs that apply here:
+
+- **General:** project (with the native folder dialog,
+  tauri-plugin-dialog, `dialog:allow-open` only), harness, model, effort,
+  model cycle, permission mode, Claude binary, New Session
+- **Devices:** Controller, Input and Output in that order, with macOS's
+  picker rows and notes
+- **Voice:** spoken replies, voice, rate, length limit, Test Voice,
+  language, models
+- **Feedback:** haptics and light
+- **Remote:** shown, with Remote Control marked as coming
+
+A field being typed in is never redrawn under the cursor. The rules
+(`controllerRows`, `controllerNote`, `audioRows`, `voiceRows`,
+`withCurrent`, `settingValue`, `modelState`) are view.js's, under
+`node --test`.
+
+**D. Not in this app yet.** ACP agents, Remote Control, spoken summaries,
+choosing a speaker, keyboard and media-key profiles, registered devices,
+and the mapping editor (#175). The parity table (#176) records each one.
+
+**E. Tests.** `tests/devices.rs`, against `MockControllers`,
+`MockSynthesizer` and `MockAudioInput`, covers:
+
+- Automatic takes the most recent controller and only it lights up.
+- A pin holds the slot while away, stays listed and takes the slot back on
+  return; the other pad is inert.
+- Holding R2 records until release; another control's release does
+  nothing.
+- A second hold press drops the capture.
+- A hold ends and keeps its words when the pad leaves.
+- R1, L1 and R3 reach the voice, the prompt box and the session.
+- Replies are spoken in a voice for their language, with nothing said when
+  spoken replies are off and Test Voice working either way.
+- Settings ignore values outside their choices.
+
+`devices.rs` unit tests cover the display names and the away note.
+
+**F. Left for the maintainer**, with two pads on Windows:
+
+1. With the Controller picker on Automatic, connect pad A, then pad B. B
+   lights up; A goes dark.
+2. Pin A. A lights up and B is inert.
+3. Disconnect A. No pad responds, and the picker shows "A — not
+   connected".
+4. Reconnect A. It takes the slot back.
+5. Hold R2, speak, release: the words are sent.
+6. Check that replies are spoken.
+

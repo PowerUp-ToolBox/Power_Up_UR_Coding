@@ -12,7 +12,16 @@ yourself. This page says what works today and how to try it.
   come back.
 - The prompt box: Enter sends, Shift+Enter starts a new line, and Enter
   waits while an input method (Chinese, Japanese, …) is still composing.
-- Dictation, on Windows: the mic button and the shortcuts below.
+- Dictation, on Windows: the mic button, the shortcuts below and a
+  controller's talk triggers.
+- Controllers on Windows: a DualSense, an Xbox pad or another gamepad, with
+  the macOS app's default buttons. The newest one you connect is used
+  (Automatic) unless you choose one in Settings → Devices. Only that one
+  lights up and rumbles.
+- Spoken replies on Windows, in a voice that fits each reply's language.
+- Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Feedback and
+  Remote. You can choose the project folder there or with **Choose…**, and
+  download a speech model from Settings → Voice.
 - The header: the mode, controller, status, model, effort, permission-mode
   and cost chips, as in the macOS app (the cost chip hides when the agent
   reports no cost).
@@ -23,7 +32,16 @@ yourself. This page says what works today and how to try it.
   destructive request, which takes a second press. Only ACP agents ask
   this way, and they reach this app in a later step.
 
-Controllers, spoken replies, Settings and the tray come in the next steps.
+Not here yet:
+- Remote Control (typing into another app).
+- ACP agents.
+- Summaries of long spoken replies.
+- Choosing a speaker: replies use the system's default one.
+- The button-mapping editor.
+- The tray.
+
+Linux has no controllers, dictation or spoken replies yet; they come with
+its own adapters.
 
 ## Building it
 
@@ -62,15 +80,9 @@ nothing you say leaves the machine. It needs two things:
 
 1. **`whisper-cli.exe`** from a whisper.cpp release. Put it next to
    `powerup.exe` or in a folder on your PATH.
-2. **A speech model**, downloaded once. A download button is coming to
-   Settings → Voice. Until then, run this from `rust/`:
-
-   ```sh
-   cargo run -p powerup-platform-windows --bin powerup-dev -- models download small
-   ```
-
-   It shows the size (about 490 MB for `small`, 150 MB for `base`) and asks
-   before downloading.
+2. **A speech model**, downloaded once from **Settings → Voice**. `small`
+   (about 490 MB) hears better and `base` (about 150 MB) is quicker.
+   Nothing is downloaded until you press **Download**.
 
 If either is missing, the app says which one when you press the mic. If
 nothing was heard, nothing happens: no empty prompt is sent.

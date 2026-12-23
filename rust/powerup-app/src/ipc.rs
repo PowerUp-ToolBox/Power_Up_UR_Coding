@@ -33,6 +33,44 @@ pub enum UiCommand {
     /// Ctrl+Shift+D (`send`: sent when it stops): start a capture, or stop
     /// the one running whatever its mode (macOS `toggleVoiceCapture`).
     ToggleVoice { mode: VoiceMode },
+    /// Settings changes, applied in order and saved once (#174).
+    UpdateSettings { changes: Vec<Setting> },
+    /// Settings → Voice's Test Voice: a sample in the chosen voice.
+    TestVoice,
+    /// Settings → Voice: fetch a speech model (only ever the person's
+    /// action; the size is shown first).
+    DownloadModel { id: String },
+    /// A Send Draft press (the pad's) found the prompt box empty: the
+    /// error cue, as macOS `sendDraft` gives it.
+    NothingToSend,
+}
+
+/// One setting the Settings window changes, by its config key. A value
+/// outside the setting's choices is ignored, as a hand-edited config
+/// value is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "key", content = "value", rename_all = "camelCase")]
+pub enum Setting {
+    HarnessKind(String),
+    Model(String),
+    Effort(String),
+    ModelCycle(Vec<String>),
+    PermissionMode(String),
+    ClaudePath(Option<String>),
+    /// The Controller slot's pin; `None` is Automatic.
+    ControllerDeviceId(Option<String>),
+    AudioInputUid(Option<String>),
+    AudioOutputUid(Option<String>),
+    TtsEnabled(bool),
+    TtsVoiceId(Option<String>),
+    TtsRate(f32),
+    MaxSpokenChars(i64),
+    LocaleId(String),
+    HapticsEnabled(bool),
+    LightEnabled(bool),
+    ControlMode(String),
+    RemoteTargetKind(String),
+    RemoteAutoSubmit(bool),
 }
 
 /// Where a capture's words go.
@@ -48,6 +86,13 @@ impl VoiceMode {
         match self {
             VoiceMode::Draft => VoiceCaptureMode::Draft,
             VoiceMode::Send => VoiceCaptureMode::Send,
+        }
+    }
+
+    pub fn from_core(mode: VoiceCaptureMode) -> VoiceMode {
+        match mode {
+            VoiceCaptureMode::Draft => VoiceMode::Draft,
+            VoiceCaptureMode::Send => VoiceMode::Send,
         }
     }
 }
@@ -143,6 +188,97 @@ pub struct UiController {
     pub is_dual_sense: bool,
     /// Why the slot is empty when a pinned controller is away (HK-047).
     pub pinned_away_note: Option<String>,
+    /// The battery, 0 to 1, when the controller reports it.
+    pub battery: Option<f64>,
+    pub charging: bool,
+}
+
+/// The Settings window's state: the values it edits and the choices it
+/// offers (#174).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSettings {
+    pub values: UiSettingValues,
+    /// The Controller picker: Automatic first (the window adds it), then
+    /// each connected controller, and a pinned one that is away.
+    pub controllers: Vec<UiControllerChoice>,
+    /// The Input picker's microphones.
+    pub inputs: Vec<UiAudioChoice>,
+    /// The Output picker's speakers; empty when the system offers no choice
+    /// (the system default is always there).
+    pub outputs: Vec<UiAudioChoice>,
+    pub voices: Vec<UiVoiceChoice>,
+    pub models: Vec<UiModel>,
+    /// A model download running now.
+    pub download: Option<UiDownload>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSettingValues {
+    pub project_dir: Option<String>,
+    pub recent_project_dirs: Vec<String>,
+    pub harness_kind: String,
+    pub model: String,
+    pub effort: String,
+    pub model_cycle: Vec<String>,
+    pub permission_mode: String,
+    pub claude_path: Option<String>,
+    pub controller_device_id: Option<String>,
+    pub audio_input_uid: Option<String>,
+    pub audio_output_uid: Option<String>,
+    pub tts_enabled: bool,
+    pub tts_voice_id: Option<String>,
+    pub tts_rate: f32,
+    pub max_spoken_chars: i64,
+    pub locale_id: String,
+    pub haptics_enabled: bool,
+    pub light_enabled: bool,
+    pub control_mode: String,
+    pub remote_target_kind: String,
+    pub remote_auto_submit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiControllerChoice {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+    /// In the slot now.
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiAudioChoice {
+    pub uid: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiVoiceChoice {
+    pub id: String,
+    pub name: String,
+    pub language: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiModel {
+    pub id: String,
+    pub bytes: u64,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiDownload {
+    pub id: String,
+    pub done: u64,
+    pub total: u64,
 }
 
 /// The permission banner.
@@ -198,6 +334,15 @@ pub enum UiEvent {
     /// them after what is already typed).
     Dictated {
         text: String,
+    },
+    /// A Send Draft press: the web view sends what the prompt box holds.
+    SendDraft,
+    /// Something Settings shows changed: the window asks for `settings`
+    /// again.
+    SettingsChanged,
+    /// A model download's progress; `None` when it is over.
+    Download {
+        download: Option<UiDownload>,
     },
 }
 

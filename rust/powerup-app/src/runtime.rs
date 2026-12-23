@@ -5,25 +5,42 @@
 //! order, and an effect that makes the adapter report events at once feeds
 //! them back into the session, whose effects run before the rest.
 //!
-//! Generic over the process host, so the IPC tests drive it with the
-//! core's `MockProcesses` and the app with the real one.
+//! Generic over the platform adapters (processes, microphone, controllers,
+//! voice), so the tests drive it with the core's mocks and the app with the
+//! real ones (DESIGN v2.40).
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use powerup_core::config::AppConfig;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
-use powerup_core::intent::Intent;
+use powerup_core::hold::{HoldEffect, HoldState};
+use powerup_core::intent::{ControlPhase, Intent};
+use powerup_core::mapping::resolve_action_or_default;
 use powerup_core::platform::claude_driver::ClaudeDriver;
+use powerup_core::platform::drive::{rumble_active, show_status};
+use powerup_core::platform::speaking::pick_voice;
 use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE};
-use powerup_core::platform::{AudioDevice, AudioInput, PlatformError, PlatformResult, ProcessHost};
+use powerup_core::platform::{
+    AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, PlatformError,
+    PlatformResult, ProcessHost, SpeechSynthesizer,
+};
+use powerup_core::profile::DUALSENSE_PROFILE_ID;
 use powerup_core::session::{
     ConfigChange, HarnessSnapshot, PendingPermission, SessionContext, SessionEffect,
     SessionMachine, SessionSettings, TranscriptKind,
 };
-use powerup_core::status::{derived_is_working, derived_status, model_chip_label};
+use powerup_core::slots::{select_active_controller, ConnectedController};
+use powerup_core::speech::spoken_reply;
+use powerup_core::status::{derived_is_working, derived_status, model_chip_label, AppStatus};
 use powerup_core::transcript::TranscriptEntry;
 
+use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
+
 use crate::ipc::{
-    intent_from_command, Snapshot, UiCommand, UiController, UiEntry, UiEvent, UiPermission,
-    UiStatus, UiVoice, VoiceMode,
+    intent_from_command, Setting, Snapshot, UiAudioChoice, UiCommand, UiController,
+    UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiSettingValues, UiSettings,
+    UiStatus, UiVoice, UiVoiceChoice, VoiceMode,
 };
 use crate::store::{new_uuid, Store};
 
@@ -87,6 +104,69 @@ pub fn apply_change(config: &mut AppConfig, change: ConfigChange) {
     }
 }
 
+/// Settings → Voice's Test Voice phrase (macOS `testVoiceSample`).
+pub const TEST_VOICE_PHRASE: &str = "This is how PowerUp will sound when Claude replies.";
+
+/// The effort choices Settings offers.
+pub const EFFORTS: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
+
+/// The permission modes Settings offers.
+pub const PERMISSION_MODES: [&str; 4] = ["default", "acceptEdits", "plan", "bypassPermissions"];
+
+fn some_text(value: Option<String>) -> Option<String> {
+    value
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+/// One Settings change. A value outside the setting's choices is ignored,
+/// as the config decoder ignores one; a blank id is Automatic or the
+/// system default.
+pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
+    use powerup_core::config::{CONTROL_MODES, HARNESS_KINDS, REMOTE_TARGET_KINDS};
+    match setting {
+        Setting::HarnessKind(kind) if HARNESS_KINDS.contains(&kind.as_str()) => {
+            config.harness_kind = kind
+        }
+        Setting::Model(model) if !model.trim().is_empty() => config.model = model.trim().to_owned(),
+        Setting::Effort(effort) if EFFORTS.contains(&effort.as_str()) => config.effort = effort,
+        Setting::ModelCycle(models) => {
+            let models: Vec<String> = models
+                .into_iter()
+                .map(|model| model.trim().to_owned())
+                .filter(|model| !model.is_empty())
+                .collect();
+            if !models.is_empty() {
+                config.model_cycle = models;
+            }
+        }
+        Setting::PermissionMode(mode) if PERMISSION_MODES.contains(&mode.as_str()) => {
+            config.permission_mode = mode
+        }
+        Setting::ClaudePath(path) => config.claude_path = some_text(path),
+        Setting::ControllerDeviceId(id) => config.controller_device_id = some_text(id),
+        Setting::AudioInputUid(uid) => config.audio_input_uid = some_text(uid),
+        Setting::AudioOutputUid(uid) => config.audio_output_uid = some_text(uid),
+        Setting::TtsEnabled(on) => config.tts_enabled = on,
+        Setting::TtsVoiceId(id) => config.tts_voice_id = some_text(id),
+        Setting::TtsRate(rate) if rate.is_finite() => config.tts_rate = rate.clamp(0.0, 1.0),
+        Setting::MaxSpokenChars(limit) => config.max_spoken_chars = limit.max(0),
+        Setting::LocaleId(locale) if !locale.trim().is_empty() => {
+            config.locale_id = locale.trim().to_owned()
+        }
+        Setting::HapticsEnabled(on) => config.haptics_enabled = on,
+        Setting::LightEnabled(on) => config.light_enabled = on,
+        Setting::ControlMode(mode) if CONTROL_MODES.contains(&mode.as_str()) => {
+            config.control_mode = mode
+        }
+        Setting::RemoteTargetKind(kind) if REMOTE_TARGET_KINDS.contains(&kind.as_str()) => {
+            config.remote_target_kind = kind
+        }
+        Setting::RemoteAutoSubmit(on) => config.remote_auto_submit = on,
+        _ => {}
+    }
+}
+
 fn harness_state_name(state: HarnessState) -> &'static str {
     match state {
         HarnessState::Stopped => "stopped",
@@ -126,10 +206,52 @@ impl AudioInput for NoAudio {
     }
 }
 
-/// The session, the Claude driver, the microphone and what the window shows.
-pub struct Runtime<P: ProcessHost, A: AudioInput = NoAudio> {
+/// The haptic cue a capture start gives (macOS `startPushToTalk`).
+const CAPTURE_HAPTIC: (f64, f64) = (0.5, 0.05);
+/// The two-buzz "that didn't work": two cues 0.14 s apart (macOS
+/// `errorHaptic`).
+const ERROR_BUZZ: (f64, f64) = (0.9, 0.06);
+const ERROR_BUZZ_GAP: Duration = Duration::from_millis(140);
+
+/// The platform adapters a runtime drives.
+pub struct Platform<P, A, C, S> {
+    pub processes: P,
+    pub audio: A,
+    pub controllers: C,
+    pub speech: S,
+}
+
+/// The session, the Claude driver, the microphone, the Controller slot,
+/// the voice and what the window shows.
+pub struct Runtime<
+    P: ProcessHost,
+    A: AudioInput = NoAudio,
+    C: ControllerHost = NoControllers,
+    S: SpeechSynthesizer = NoSpeech,
+> {
     pub host: P,
     pub audio: A,
+    pub controllers: C,
+    pub speech: S,
+    /// The controller in the Controller slot.
+    slot: Option<String>,
+    /// The last battery report of each connected controller.
+    battery: BTreeMap<String, (f64, bool)>,
+    /// Which control owns a hold-to-talk capture (the core's hold rule).
+    hold: HoldState,
+    /// The light last shown: the slot, the status and the setting.
+    shown_light: Option<(Option<String>, AppStatus, bool)>,
+    /// When the error cue's second buzz is due.
+    second_buzz: Option<Instant>,
+    /// The voices the synthesizer offers, read once (listing them can
+    /// take a second).
+    voices: Option<Vec<powerup_core::platform::Voice>>,
+    /// A speech-output failure was shown already: one bubble a run.
+    speech_error_shown: bool,
+    /// A model download asked for, for the app to run off the lock; and
+    /// the one running.
+    download_job: Option<String>,
+    download: Option<UiDownload>,
     voice: UiVoice,
     job: Option<TranscribeJob>,
     config: AppConfig,
@@ -147,19 +269,47 @@ pub struct Runtime<P: ProcessHost, A: AudioInput = NoAudio> {
     last_status: Option<UiStatus>,
 }
 
-impl<P: ProcessHost> Runtime<P, NoAudio> {
-    /// A runtime without a microphone.
+impl<P: ProcessHost> Runtime<P> {
+    /// A runtime without a microphone, controllers or voice.
     pub fn new(host: P, config: AppConfig, store: Option<Store>) -> Self {
         Runtime::with_audio(host, NoAudio, config, store)
     }
 }
 
 impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
+    /// A runtime with a microphone, without controllers or voice.
     pub fn with_audio(host: P, audio: A, config: AppConfig, store: Option<Store>) -> Self {
+        let platform = Platform {
+            processes: host,
+            audio,
+            controllers: NoControllers,
+            speech: NoSpeech,
+        };
+        Runtime::with_platform(platform, config, store)
+    }
+}
+
+impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Runtime<P, A, C, S> {
+    pub fn with_platform(
+        platform: Platform<P, A, C, S>,
+        config: AppConfig,
+        store: Option<Store>,
+    ) -> Self {
         let session = SessionMachine::new(&session_settings(&config));
         Runtime {
-            host,
-            audio,
+            host: platform.processes,
+            audio: platform.audio,
+            controllers: platform.controllers,
+            speech: platform.speech,
+            slot: None,
+            battery: BTreeMap::new(),
+            hold: HoldState::default(),
+            shown_light: None,
+            second_buzz: None,
+            voices: None,
+            speech_error_shown: false,
+            download_job: None,
+            download: None,
             voice: UiVoice::default(),
             job: None,
             config,
@@ -218,9 +368,32 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
         let mut out = Vec::new();
         let effects = match command {
             UiCommand::Intent { name, text } => match intent_from_command(&name, text.as_deref()) {
-                Some(intent) => self.session.handle_intent(&self.context(), &intent),
+                Some(intent) => self.deliver(intent, &mut out),
                 None => Vec::new(),
             },
+            UiCommand::UpdateSettings { changes } => self.update_settings(changes, &mut out),
+            UiCommand::TestVoice => {
+                self.say(TEST_VOICE_PHRASE, Some("en"), &mut out);
+                Vec::new()
+            }
+            UiCommand::DownloadModel { id } => {
+                if self.download.is_none() {
+                    self.download = Some(UiDownload {
+                        id: id.clone(),
+                        done: 0,
+                        total: 0,
+                    });
+                    self.download_job = Some(id);
+                    out.push(UiEvent::Download {
+                        download: self.download.clone(),
+                    });
+                }
+                Vec::new()
+            }
+            UiCommand::NothingToSend => {
+                self.error_haptic();
+                Vec::new()
+            }
             UiCommand::AnswerPermission { allow } => self
                 .session
                 .answer_pending_permission(&self.context(), allow),
@@ -253,34 +426,30 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
         self.config.project_dir.is_some() || self.config.control_mode == "remote"
     }
 
-    /// Start a capture, or stop the running one whatever its mode. The
-    /// session sees the begin and end intents (they disarm a pending
-    /// Confirm); the capture itself is the platform's.
+    /// Start a capture, or stop the running one whatever its mode (the
+    /// mic button and the shortcuts, which have no press/release pair).
     fn toggle_voice(&mut self, mode: VoiceMode, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
-        if let Some(running) = self.voice.mode {
-            let effects = self
-                .session
-                .handle_intent(&self.context(), &Intent::EndVoiceCapture);
-            let samples = self.audio.stop();
-            self.voice = UiVoice {
-                mode: None,
-                transcribing: true,
-            };
-            self.job = Some(TranscribeJob {
-                mode: running,
-                samples,
-                sample_rate: CAPTURE_RATE,
-                locale: self.config.locale_id.clone(),
-            });
-            out.push(UiEvent::Voice { voice: self.voice });
-            return effects;
+        if self.voice.mode.is_some() {
+            // A toggle stop ends a hold too: no stale owner may cancel the
+            // next capture (HK-032).
+            self.hold = HoldState::default();
+            return self.end_capture(out);
         }
-        if !self.can_accept_input() || self.voice.transcribing {
+        self.begin_capture(mode, out)
+    }
+
+    /// Starts a capture where input can go and nothing is still being
+    /// transcribed. The session sees the begin intent (it disarms a pending
+    /// Confirm); the voice stops so the mic never hears it; the pad gives
+    /// its cue.
+    fn begin_capture(&mut self, mode: VoiceMode, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
+        if self.voice.mode.is_some() || !self.can_accept_input() || self.voice.transcribing {
             return Vec::new();
         }
         let effects = self
             .session
             .handle_intent(&self.context(), &Intent::BeginVoiceCapture(mode.core()));
+        self.speech.stop();
         match self
             .audio
             .start(self.config.audio_input_uid.as_deref(), CAPTURE_RATE)
@@ -291,13 +460,49 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
                     transcribing: false,
                 };
                 out.push(UiEvent::Voice { voice: self.voice });
+                self.haptic(CAPTURE_HAPTIC);
             }
             Err(error) => {
+                self.hold = HoldState::default();
                 let message = format!("Couldn't start the microphone: {error}");
                 self.append(TranscriptKind::Error, &message, out);
             }
         }
         effects
+    }
+
+    /// Ends the running capture and hands its samples to the recognizer.
+    fn end_capture(&mut self, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
+        let Some(running) = self.voice.mode else {
+            return Vec::new();
+        };
+        let effects = self
+            .session
+            .handle_intent(&self.context(), &Intent::EndVoiceCapture);
+        let samples = self.audio.stop();
+        self.voice = UiVoice {
+            mode: None,
+            transcribing: true,
+        };
+        self.job = Some(TranscribeJob {
+            mode: running,
+            samples,
+            sample_rate: CAPTURE_RATE,
+            locale: self.config.locale_id.clone(),
+        });
+        out.push(UiEvent::Voice { voice: self.voice });
+        effects
+    }
+
+    /// A second hold press: the half sentence is dropped, never sent or
+    /// drafted, and the pad buzzes twice (macOS `cancelHoldCapture`).
+    fn cancel_capture(&mut self, out: &mut Vec<UiEvent>) {
+        if self.voice.mode.is_some() {
+            self.audio.stop();
+            self.voice = UiVoice::default();
+            out.push(UiEvent::Voice { voice: self.voice });
+        }
+        self.error_haptic();
     }
 
     /// The recognizer's answer for a capture. Words in draft mode go to
@@ -331,6 +536,14 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
     /// What the harness did since the last call.
     pub fn poll(&mut self) -> Vec<UiEvent> {
         let mut out = Vec::new();
+        for event in self.controllers.poll() {
+            self.controller_event(event, &mut out);
+        }
+        self.sync_slot(&mut out);
+        if self.second_buzz.is_some_and(|due| Instant::now() >= due) {
+            self.second_buzz = None;
+            self.haptic(ERROR_BUZZ);
+        }
         let events = self.driver.poll(&mut self.host);
         self.feed(events, &mut out);
         self.finish(&mut out);
@@ -370,7 +583,13 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
         let remote = self.config.control_mode == "remote";
         let working = derived_is_working(claude.state, remote, false);
         UiStatus {
-            status: derived_status(false, self.voice.mode.is_some(), false, working).name(),
+            status: derived_status(
+                self.slot.is_some(),
+                self.voice.mode.is_some(),
+                self.speech.is_speaking(),
+                working,
+            )
+            .name(),
             harness_state: harness_state_name(claude.state),
             model: model_chip_label(&self.config.model, claude.model_name.as_deref()),
             effort: self.config.effort.clone(),
@@ -386,7 +605,7 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
             remote_target_kind: self.config.remote_target_kind.clone(),
             remote_workspace: self.config.remote_cmux_workspace.clone(),
             remote_app: self.config.remote_app_bundle_id.clone(),
-            controller: UiController::default(),
+            controller: self.controller_chip(),
         }
     }
 
@@ -402,6 +621,7 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
 
     fn update_status(&mut self, out: &mut Vec<UiEvent>) {
         let status = self.status();
+        self.show_light();
         if self.last_status.as_ref() != Some(&status) {
             self.last_status = Some(status.clone());
             out.push(UiEvent::Status {
@@ -483,12 +703,426 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
                 }
                 SessionEffect::DeferEffortRestart => self.effort_restart_due = true,
                 SessionEffect::UpdateStatus => self.update_status(out),
-                // ACP's own effects never come for the Claude kind; speech,
-                // haptics, remote mode and summaries come with their
-                // tickets (#172 onwards, #180).
+                SessionEffect::Haptic { intensity, duration } => {
+                    self.haptic((f64::from(intensity), duration))
+                }
+                SessionEffect::ErrorHaptic => self.error_haptic(),
+                SessionEffect::Announce(phrase) => {
+                    let phrase = phrase.trim().to_owned();
+                    if self.config.tts_enabled && !phrase.is_empty() {
+                        self.say(&phrase, Some("en"), out);
+                    }
+                }
+                SessionEffect::SpeakReply(reply) => {
+                    if self.config.tts_enabled {
+                        self.speak_reply(&reply, out);
+                    }
+                }
+                SessionEffect::StopSpeaking => self.speech.stop(),
+                // ACP's own effects never come for the Claude kind; remote
+                // mode and spoken summaries come with their tickets (the
+                // parity table, docs/windows-linux.md).
                 _ => {}
             }
         }
+    }
+
+    /// One intent, as AppState's `handle` takes it: the session's rules,
+    /// then what only the platform can do (the capture, the prompt box,
+    /// the voice).
+    fn deliver(&mut self, intent: Intent, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
+        match intent {
+            Intent::BeginVoiceCapture(mode) => {
+                return self.begin_capture(VoiceMode::from_core(mode), out)
+            }
+            Intent::EndVoiceCapture => return self.end_capture(out),
+            _ => {}
+        }
+        let effects = self.session.handle_intent(&self.context(), &intent);
+        match intent {
+            Intent::SendDraft => out.push(UiEvent::SendDraft),
+            Intent::StopSpeaking => self.speech.stop(),
+            Intent::ReplayLastReply => {
+                if self.last_reply.is_empty() {
+                    self.error_haptic();
+                } else {
+                    let reply = self.last_reply.clone();
+                    self.speak_reply(&reply, out);
+                }
+            }
+            Intent::ToggleTts => {
+                let enabled = !self.config.tts_enabled;
+                self.config.tts_enabled = enabled;
+                self.save_config(out);
+                if !enabled {
+                    self.speech.stop();
+                }
+                let note = if enabled {
+                    "Spoken replies on."
+                } else {
+                    "Spoken replies off."
+                };
+                self.append(TranscriptKind::System, note, out);
+                self.haptic(CAPTURE_HAPTIC);
+                out.push(UiEvent::SettingsChanged);
+            }
+            _ => {}
+        }
+        effects
+    }
+
+    /// One controller event. Only the controller in the slot drives
+    /// anything (ADR 0013); its controls run through the core's mapping and
+    /// hold rules as macOS `handleControlDown`/`Up` run them.
+    fn controller_event(&mut self, event: ControllerEvent, out: &mut Vec<UiEvent>) {
+        match event {
+            ControllerEvent::Connected(_) => {
+                self.shown_light = None;
+                self.sync_slot(out);
+                out.push(UiEvent::SettingsChanged);
+            }
+            ControllerEvent::Disconnected { id } => {
+                self.battery.remove(&id);
+                self.shown_light = None;
+                self.sync_slot(out);
+                out.push(UiEvent::SettingsChanged);
+            }
+            ControllerEvent::Battery {
+                device,
+                level,
+                charging,
+            } => {
+                self.battery.insert(device, (level, charging));
+                self.update_status(out);
+            }
+            ControllerEvent::Control {
+                device,
+                control,
+                pressed,
+            } => {
+                if self.slot.as_deref() != Some(device.as_str()) {
+                    return;
+                }
+                let profile = self
+                    .controllers
+                    .connected()
+                    .into_iter()
+                    .find(|pad| pad.id == device)
+                    .map_or_else(|| DUALSENSE_PROFILE_ID.to_owned(), |pad| pad.profile_id);
+                let action =
+                    resolve_action_or_default(&self.config.device_mappings, &profile, &control);
+                let phase = if pressed {
+                    ControlPhase::Began
+                } else {
+                    ControlPhase::Ended
+                };
+                let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
+                let step = self.hold.step(&action, &control, phase, toggle_active);
+                self.hold = step.state;
+                let effects = match step.effect {
+                    HoldEffect::BeginCapture(mode) => {
+                        self.begin_capture(VoiceMode::from_core(mode), out)
+                    }
+                    HoldEffect::EndCapture => self.end_capture(out),
+                    HoldEffect::CancelCapture => {
+                        self.cancel_capture(out);
+                        Vec::new()
+                    }
+                    HoldEffect::Deliver(intent) => self.deliver(intent, out),
+                    HoldEffect::Ignore => Vec::new(),
+                };
+                self.carry_out(effects, out);
+            }
+        }
+    }
+
+    /// The Controller slot from the connected controllers, most recent
+    /// first, and the pin (the core's `select_active_controller`). When the
+    /// slot's controller leaves or changes, a hold it owns ends and keeps
+    /// what was said (HK-031).
+    fn sync_slot(&mut self, out: &mut Vec<UiEvent>) {
+        let connected: Vec<ConnectedController> = self
+            .controllers
+            .connected()
+            .into_iter()
+            .map(|pad| ConnectedController {
+                id: pad.id,
+                profile_id: pad.profile_id,
+                display_name: pad.display_name,
+            })
+            .collect();
+        let active =
+            select_active_controller(&connected, self.config.controller_device_id.as_deref())
+                .map(|pad| pad.id.clone());
+        if active == self.slot {
+            return;
+        }
+        if self.slot.is_some() {
+            let step = self.hold.release_all();
+            self.hold = step.state;
+            if step.effect == HoldEffect::EndCapture {
+                let effects = self.end_capture(out);
+                self.carry_out(effects, out);
+            }
+        }
+        self.slot = active;
+        self.update_status(out);
+    }
+
+    fn controller_chip(&self) -> UiController {
+        let connected = self.controllers.connected();
+        let pinned_away_note = pinned_away_note(
+            &connected,
+            self.slot.as_deref(),
+            self.config.controller_device_id.as_deref(),
+        );
+        let Some(pad) = self
+            .slot
+            .as_ref()
+            .and_then(|slot| connected.iter().find(|pad| &pad.id == slot))
+        else {
+            return UiController {
+                pinned_away_note,
+                ..UiController::default()
+            };
+        };
+        let battery = self.battery.get(&pad.id).copied();
+        UiController {
+            name: Some(pad.display_name.clone()),
+            connected: true,
+            is_dual_sense: pad.profile_id == DUALSENSE_PROFILE_ID,
+            pinned_away_note: None,
+            battery: battery.map(|(level, _)| level),
+            charging: battery.is_some_and(|(_, charging)| charging),
+        }
+    }
+
+    /// The slot's controller shows the status; every other one goes dark
+    /// (the core's `show_status`), redrawn only when something changed.
+    fn show_light(&mut self) {
+        let remote = self.config.control_mode == "remote";
+        let working = derived_is_working(self.driver.snapshot().state, remote, false);
+        let status = derived_status(
+            self.slot.is_some(),
+            self.voice.mode.is_some(),
+            self.speech.is_speaking(),
+            working,
+        );
+        let shown = (self.slot.clone(), status, self.config.light_enabled);
+        if self.shown_light.as_ref() == Some(&shown) {
+            return;
+        }
+        show_status(
+            &mut self.controllers,
+            self.slot.as_deref(),
+            status,
+            self.config.light_enabled,
+        );
+        self.shown_light = Some(shown);
+    }
+
+    /// One cue on the slot's controller, when haptics are on.
+    fn haptic(&mut self, (intensity, seconds): (f64, f64)) {
+        rumble_active(
+            &mut self.controllers,
+            self.slot.as_deref(),
+            intensity,
+            seconds,
+            self.config.haptics_enabled,
+        );
+    }
+
+    /// The two-buzz "that didn't work"; the second comes from `poll`.
+    fn error_haptic(&mut self) {
+        self.haptic(ERROR_BUZZ);
+        self.second_buzz = Some(Instant::now() + ERROR_BUZZ_GAP);
+    }
+
+    /// A reply read aloud: the core's spoken text (Markdown stripped, code
+    /// left out, cut at the length limit) in a voice for its language.
+    fn speak_reply(&mut self, reply: &str, out: &mut Vec<UiEvent>) {
+        let spoken = spoken_reply(reply, self.config.max_spoken_chars);
+        if !spoken.text.is_empty() {
+            self.say(&spoken.text, Some(&spoken.language), out);
+        }
+    }
+
+    /// Speaks `text` in the chosen voice when it fits the language, else
+    /// one that does (the core's `pick_voice`). A synthesizer that fails
+    /// says so once a run, not at every reply.
+    fn say(&mut self, text: &str, language: Option<&str>, out: &mut Vec<UiEvent>) {
+        let voices = self.voices().to_vec();
+        let voice = pick_voice(&voices, text, language, self.config.tts_voice_id.as_deref());
+        let rate = f64::from(self.config.tts_rate);
+        if let Err(error) = self.speech.speak(text, voice.as_deref(), rate) {
+            if !std::mem::replace(&mut self.speech_error_shown, true) {
+                let message = format!("Couldn't speak the reply: {error}");
+                self.append(TranscriptKind::Error, &message, out);
+            }
+        }
+        self.update_status(out);
+    }
+
+    fn voices(&mut self) -> &[powerup_core::platform::Voice] {
+        if self.voices.is_none() {
+            self.voices = Some(self.speech.voices());
+        }
+        self.voices.as_deref().unwrap_or_default()
+    }
+
+    /// Settings changes: each applied as the config would decode it (a
+    /// value outside its choices is ignored), saved once, then the
+    /// session's settings pass (control mode, harness selection) and the
+    /// slot, as AppState's derived update runs after any Settings edit.
+    fn update_settings(
+        &mut self,
+        changes: Vec<Setting>,
+        out: &mut Vec<UiEvent>,
+    ) -> Vec<SessionEffect> {
+        for change in changes {
+            apply_setting(&mut self.config, change);
+        }
+        if !self.config.tts_enabled {
+            self.speech.stop();
+        }
+        self.save_config(out);
+        self.shown_light = None;
+        self.sync_slot(out);
+        out.push(UiEvent::SettingsChanged);
+        self.session.sync_settings(&self.context())
+    }
+
+    /// What the Settings window shows and offers.
+    pub fn settings(&mut self, models: Vec<powerup_core::platform::ModelInfo>) -> UiSettings {
+        let config = &self.config;
+        let values = UiSettingValues {
+            project_dir: config.project_dir.clone(),
+            recent_project_dirs: config.recent_project_dirs.clone(),
+            harness_kind: config.harness_kind.clone(),
+            model: config.model.clone(),
+            effort: config.effort.clone(),
+            model_cycle: config.model_cycle.clone(),
+            permission_mode: config.permission_mode.clone(),
+            claude_path: config.claude_path.clone(),
+            controller_device_id: config.controller_device_id.clone(),
+            audio_input_uid: config.audio_input_uid.clone(),
+            audio_output_uid: config.audio_output_uid.clone(),
+            tts_enabled: config.tts_enabled,
+            tts_voice_id: config.tts_voice_id.clone(),
+            tts_rate: config.tts_rate,
+            max_spoken_chars: config.max_spoken_chars,
+            locale_id: config.locale_id.clone(),
+            haptics_enabled: config.haptics_enabled,
+            light_enabled: config.light_enabled,
+            control_mode: config.control_mode.clone(),
+            remote_target_kind: config.remote_target_kind.clone(),
+            remote_auto_submit: config.remote_auto_submit,
+        };
+        let pinned = config.controller_device_id.clone();
+        let connected: Vec<ConnectedDevice> = self.controllers.connected();
+        let mut controllers: Vec<UiControllerChoice> = connected
+            .iter()
+            .map(|pad| UiControllerChoice {
+                id: pad.id.clone(),
+                name: pad.display_name.clone(),
+                connected: true,
+                active: self.slot.as_deref() == Some(pad.id.as_str()),
+            })
+            .collect();
+        // A pin that is away stays listed, so the picker never snaps back
+        // to Automatic on its own (HK-048).
+        if let Some(pinned) = pinned {
+            if !connected.iter().any(|pad| pad.id == pinned) {
+                controllers.push(UiControllerChoice {
+                    name: crate::devices::display_name_for_id(&pinned),
+                    id: pinned,
+                    connected: false,
+                    active: false,
+                });
+            }
+        }
+        let inputs = self
+            .audio
+            .devices()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|device| UiAudioChoice {
+                uid: device.uid,
+                name: device.name,
+                is_default: device.is_default,
+            })
+            .collect();
+        let voices = self
+            .voices()
+            .iter()
+            .map(|voice| UiVoiceChoice {
+                id: voice.id.clone(),
+                name: voice.name.clone(),
+                language: voice.language.clone(),
+            })
+            .collect();
+        UiSettings {
+            values,
+            controllers,
+            inputs,
+            outputs: Vec::new(),
+            voices,
+            models: models
+                .into_iter()
+                .map(|model| crate::ipc::UiModel {
+                    id: model.id,
+                    bytes: model.bytes,
+                    installed: model.installed,
+                })
+                .collect(),
+            download: self.download.clone(),
+        }
+    }
+
+    /// The model download asked for, for the app to run; taken once.
+    pub fn take_download(&mut self) -> Option<String> {
+        self.download_job.take()
+    }
+
+    /// A running download's progress.
+    pub fn download_progress(&mut self, done: u64, total: u64) -> Vec<UiEvent> {
+        let Some(download) = &mut self.download else {
+            return Vec::new();
+        };
+        download.done = done;
+        download.total = total;
+        vec![UiEvent::Download {
+            download: self.download.clone(),
+        }]
+    }
+
+    /// The download is over: a note when it worked, the reason when not.
+    pub fn download_finished(&mut self, result: Result<(), String>) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        let Some(download) = self.download.take() else {
+            return out;
+        };
+        match result {
+            Ok(()) => self.append(
+                TranscriptKind::System,
+                &format!(
+                    "The {} speech model is ready: dictation works now.",
+                    download.id
+                ),
+                &mut out,
+            ),
+            Err(error) => self.append(
+                TranscriptKind::Error,
+                &format!(
+                    "Couldn't download the {} speech model: {error}",
+                    download.id
+                ),
+                &mut out,
+            ),
+        }
+        out.push(UiEvent::Download { download: None });
+        out.push(UiEvent::SettingsChanged);
+        out
     }
 
     fn save_config(&mut self, out: &mut Vec<UiEvent>) {

@@ -4,6 +4,7 @@
 //! core's session effects over the host OS's platform adapters; [`store`]
 //! keeps the config and transcripts in the macOS app's formats.
 
+pub mod devices;
 pub mod ipc;
 pub mod runtime;
 pub mod store;
