@@ -7,6 +7,7 @@
 //! (`Tests/Fixtures/linux/probe.json`) that the Linux guide's matrix is
 //! checked against.
 
+pub mod capture;
 mod controllers;
 pub mod evdev;
 mod injector;
@@ -14,12 +15,15 @@ pub mod portal;
 pub mod prefs;
 pub mod probe;
 pub mod sysfs;
+pub mod tts;
 pub mod uinput;
 pub mod xkeys;
 
+pub use capture::LinuxAudioInput;
 pub use controllers::LinuxControllers;
 pub use injector::X11Injector;
 pub use portal::PortalInjector;
 pub use prefs::LinuxPrefs;
 pub use probe::{probe, Capabilities, Desktop, KeysPath, Session, SessionType, TypingPath};
+pub use tts::SpeechDispatcher;
 pub use uinput::UinputInjector;
