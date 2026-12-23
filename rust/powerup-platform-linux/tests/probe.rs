@@ -97,7 +97,11 @@ fn matrix() -> String {
 #[test]
 fn the_linux_guide_matrix_matches_the_table() {
     let path = repo().join("docs/windows-linux.md");
-    let doc = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    // A Windows checkout may have CRLF line endings; the matrix is
+    // compared as lines.
+    let doc = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .replace("\r\n", "\n");
     let (Some(begin), Some(end)) = (doc.find(BEGIN), doc.find(END)) else {
         panic!("{}: the probe matrix markers are missing", path.display());
     };
