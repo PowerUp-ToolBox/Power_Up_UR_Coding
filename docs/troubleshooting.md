@@ -5,6 +5,9 @@
 Remote Control problems (text not typing into the target app, no voice
 read-back, testing the listener with curl) have their own section in
 [Remote Control mode](remote-control.md#troubleshooting-remote-control).
+On Windows and Linux, read-back problems (the listener dot, "out of
+date", a port in use) are in
+[Read-back on Windows and Linux](remote-control.md#read-back-on-windows-and-linux).
 
 **`swift build` says "PowerUp needs its Rust core" or "does not contain a
 binary artifact".** The Rust core's bridge hasn't been built yet. Run
