@@ -7,7 +7,11 @@ use std::collections::BTreeSet;
 
 use powerup_core::action::{Action, WIRE_NAMES};
 use powerup_core::intent::intent_for;
-use powerup_core::mapping::{default_device_mappings, load_device_mappings, resolve_action};
+use powerup_core::mapping::{
+    built_in_default_mapping, default_device_mappings, load_device_mappings, resolve_action,
+    DeviceMappings,
+};
+use powerup_core::profile::built_in_profile;
 use serde_json::{json, Value};
 use support::{
     action_descriptor, action_from_descriptor, case_table, intent_descriptor, mappings_descriptor,
@@ -119,6 +123,36 @@ fn default_mapping_case() {
             "{}",
             fail(file, &case.name, &case.reason, &case.expected, &actual)
         );
+    }
+}
+
+#[test]
+fn built_in_default_mapping_cases() {
+    let file = "built-in-default-mapping.json";
+    for case in case_table("mapping", file).cases {
+        let id = case.input["profileID"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{file} case {:?}: profileID must be a string", case.name));
+        let mapping = built_in_default_mapping(id);
+        let actual = match &mapping {
+            Some(mapping) => {
+                mappings_descriptor(&DeviceMappings::from([(id.to_owned(), mapping.clone())]))
+            }
+            None => Value::Null,
+        };
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
+        // Coverage: every control of the profile is bound, none included,
+        // and nothing else is.
+        if let (Some(mapping), Some(profile)) = (mapping, built_in_profile(id)) {
+            let controls: BTreeSet<&str> = profile.controls.iter().map(|c| c.id.as_str()).collect();
+            let bound: BTreeSet<&str> = mapping.keys().map(String::as_str).collect();
+            assert_eq!(bound, controls, "{file} case {:?}: coverage", case.name);
+        }
     }
 }
 

@@ -1,8 +1,8 @@
 //! Device profiles (ADR 0006, DESIGN v2.7 A and D): a device described as
 //! data, its identity plus its controls. String ids are the stable identity,
 //! so a profile can cross the protocol, live in a bundled file and mean the
-//! same thing to every OS app. The DualSense ships as the first built-in
-//! profile.
+//! same thing to every OS app. Three profiles are built in: the DualSense,
+//! the Xbox pad and a neutral generic gamepad (DESIGN v2.19).
 
 use serde::de::{self, DeserializeOwned, Deserializer};
 use serde::ser::Serializer;
@@ -38,13 +38,80 @@ const DUALSENSE_CONTROLS: [(&str, &str, &str); 18] = [
 
 /// The DualSense control ids, in profile order. A legacy button-keyed mapping
 /// may use only these keys.
-pub const DUALSENSE_CONTROL_IDS: [&str; 18] = dualsense_control_ids();
+pub const DUALSENSE_CONTROL_IDS: [&str; 18] = control_ids(&DUALSENSE_CONTROLS);
 
-const fn dualsense_control_ids() -> [&'static str; 18] {
-    let mut ids = [""; 18];
+/// The built-in Xbox profile's id (spec #106, DESIGN v2.19).
+pub const XBOX_PROFILE_ID: &str = "xbox";
+
+/// The built-in generic-gamepad profile's id: any extended gamepad that is
+/// neither a DualSense nor an Xbox pad (DESIGN v2.19).
+pub const GENERIC_GAMEPAD_PROFILE_ID: &str = "generic-gamepad";
+
+/// The Xbox controls, with the display name and SF Symbol name the mapping
+/// editor shows (the symbols GameController itself gives an Xbox pad's
+/// buttons). The ids are the pad's own names and never a DualSense id
+/// (ADR 0006), so a DualSense mapping can never leak onto an Xbox pad.
+const XBOX_CONTROLS: [(&str, &str, &str); 17] = [
+    ("a", "A", "a.circle"),
+    ("b", "B", "b.circle"),
+    ("x", "X", "x.circle"),
+    ("y", "Y", "y.circle"),
+    ("dpad-up", "D-Pad Up", "dpad.up.filled"),
+    ("dpad-down", "D-Pad Down", "dpad.down.filled"),
+    ("dpad-left", "D-Pad Left", "dpad.left.filled"),
+    ("dpad-right", "D-Pad Right", "dpad.right.filled"),
+    ("lb", "LB Bumper", "lb.rectangle.roundedbottom"),
+    ("rb", "RB Bumper", "rb.rectangle.roundedbottom"),
+    ("lt", "LT Trigger", "lt.rectangle.roundedtop"),
+    ("rt", "RT Trigger", "rt.rectangle.roundedtop"),
+    ("ls", "Left Stick Click", "l.joystick.press.down"),
+    ("rs", "Right Stick Click", "r.joystick.press.down"),
+    ("view", "View", "rectangle.fill.on.rectangle.fill.circle"),
+    ("menu", "Menu", "line.3.horizontal.circle"),
+    ("guide", "Xbox Button", "xbox.logo"),
+];
+
+/// The generic-gamepad controls. The names are neutral on purpose: such a pad
+/// may label its buttons anything, and a wrong glyph is worse than a plain
+/// one, so the face and shoulder buttons are numbered.
+const GENERIC_GAMEPAD_CONTROLS: [(&str, &str, &str); 17] = [
+    ("button-1", "Button 1 (bottom)", "1.circle"),
+    ("button-2", "Button 2 (right)", "2.circle"),
+    ("button-3", "Button 3 (left)", "3.circle"),
+    ("button-4", "Button 4 (top)", "4.circle"),
+    ("dpad-up", "D-Pad Up", "dpad.up.filled"),
+    ("dpad-down", "D-Pad Down", "dpad.down.filled"),
+    ("dpad-left", "D-Pad Left", "dpad.left.filled"),
+    ("dpad-right", "D-Pad Right", "dpad.right.filled"),
+    ("button-5", "Button 5 (left shoulder)", "5.circle"),
+    ("button-6", "Button 6 (right shoulder)", "6.circle"),
+    ("left-trigger", "Left Trigger", "l.circle"),
+    ("right-trigger", "Right Trigger", "r.circle"),
+    ("left-stick", "Left Stick Click", "l.joystick.press.down"),
+    ("right-stick", "Right Stick Click", "r.joystick.press.down"),
+    ("select", "Select", "ellipsis.circle"),
+    ("start", "Start", "line.3.horizontal.circle"),
+    ("home", "Home", "house.circle"),
+];
+
+/// The Xbox control ids, in profile order.
+pub const XBOX_CONTROL_IDS: [&str; 17] = control_ids(&XBOX_CONTROLS);
+
+/// The generic-gamepad control ids, in profile order.
+pub const GENERIC_GAMEPAD_CONTROL_IDS: [&str; 17] = control_ids(&GENERIC_GAMEPAD_CONTROLS);
+
+/// The ids of every built-in profile, DualSense first.
+pub const BUILT_IN_PROFILE_IDS: [&str; 3] = [
+    DUALSENSE_PROFILE_ID,
+    XBOX_PROFILE_ID,
+    GENERIC_GAMEPAD_PROFILE_ID,
+];
+
+const fn control_ids<const N: usize>(table: &[(&'static str, &str, &str); N]) -> [&'static str; N] {
+    let mut ids = [""; N];
     let mut index = 0;
-    while index < ids.len() {
-        ids[index] = DUALSENSE_CONTROLS[index].0;
+    while index < N {
+        ids[index] = table[index].0;
         index += 1;
     }
     ids
@@ -181,10 +248,42 @@ fn from_object<'de, D: Deserializer<'de>, T: DeserializeOwned>(
 /// The built-in DualSense profile: one button per DualSense button, in
 /// [`DUALSENSE_CONTROL_IDS`] order.
 pub fn dualsense_profile() -> DeviceProfile {
+    built_from(DUALSENSE_PROFILE_ID, "DualSense", &DUALSENSE_CONTROLS)
+}
+
+/// The built-in Xbox profile: one button per Xbox pad button, in
+/// [`XBOX_CONTROL_IDS`] order. The triggers are buttons, as the DualSense's
+/// are: an action fires past the press threshold, never on the analog value.
+pub fn xbox_profile() -> DeviceProfile {
+    built_from(XBOX_PROFILE_ID, "Xbox Controller", &XBOX_CONTROLS)
+}
+
+/// The built-in generic-gamepad profile, in [`GENERIC_GAMEPAD_CONTROL_IDS`]
+/// order.
+pub fn generic_gamepad_profile() -> DeviceProfile {
+    built_from(
+        GENERIC_GAMEPAD_PROFILE_ID,
+        "Gamepad",
+        &GENERIC_GAMEPAD_CONTROLS,
+    )
+}
+
+/// The built-in profile with this id, or `None` for any other id (a
+/// community profile, a typo). Ids are compared exactly.
+pub fn built_in_profile(profile_id: &str) -> Option<DeviceProfile> {
+    match profile_id {
+        DUALSENSE_PROFILE_ID => Some(dualsense_profile()),
+        XBOX_PROFILE_ID => Some(xbox_profile()),
+        GENERIC_GAMEPAD_PROFILE_ID => Some(generic_gamepad_profile()),
+        _ => None,
+    }
+}
+
+fn built_from(id: &str, display_name: &str, table: &[(&str, &str, &str)]) -> DeviceProfile {
     DeviceProfile {
-        id: DUALSENSE_PROFILE_ID.to_owned(),
-        display_name: "DualSense".to_owned(),
-        controls: DUALSENSE_CONTROLS
+        id: id.to_owned(),
+        display_name: display_name.to_owned(),
+        controls: table
             .iter()
             .map(|(id, display_name, symbol_name)| ControlDescriptor {
                 id: (*id).to_owned(),
@@ -231,6 +330,34 @@ mod tests {
         assert!(serde_json::from_value::<DeviceProfile>(list).is_err());
         let control = json!(["a", "button", "A", "s"]);
         assert!(serde_json::from_value::<ControlDescriptor>(control).is_err());
+    }
+
+    #[test]
+    fn no_xbox_control_id_is_a_dualsense_id() {
+        for id in XBOX_CONTROL_IDS {
+            assert!(!DUALSENSE_CONTROL_IDS.contains(&id), "{id}");
+        }
+    }
+
+    #[test]
+    fn built_in_profiles_are_found_by_id_only() {
+        for id in BUILT_IN_PROFILE_IDS {
+            assert_eq!(built_in_profile(id).map(|p| p.id), Some(id.to_owned()));
+        }
+        assert_eq!(built_in_profile("Xbox"), None);
+        assert_eq!(built_in_profile("pedal"), None);
+    }
+
+    #[test]
+    fn each_built_in_profile_lists_a_control_once() {
+        for id in BUILT_IN_PROFILE_IDS {
+            let profile = built_in_profile(id).unwrap();
+            let mut ids: Vec<&str> = profile.controls.iter().map(|c| c.id.as_str()).collect();
+            let count = ids.len();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), count, "{id}");
+        }
     }
 
     #[test]

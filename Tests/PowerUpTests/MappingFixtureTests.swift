@@ -115,6 +115,32 @@ final class MappingFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: built-in-default-mapping.json
+
+    private struct BuiltInInput: Decodable {
+        let profileID: String
+    }
+
+    func testBuiltInDefaultMappingTable() throws {
+        let fileName = "built-in-default-mapping.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: BuiltInInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        for fixtureCase in file.cases {
+            let id = fixtureCase.input.profileID
+            let mapping = AppConfig.defaultMapping(forProfile: id)
+            let actual = mapping.map { FixtureMappings.descriptor([id: $0]) } ?? .null
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+            // Coverage: every control of the profile is bound, and nothing else.
+            if let mapping, let profile = DeviceProfile.builtIn(id: id) {
+                XCTAssertEqual(Set(mapping.keys), Set(profile.controls.map(\.id)),
+                               "\(fileName) case \(fixtureCase.name): coverage")
+            }
+        }
+    }
+
     // MARK: resolve-action.json
 
     private struct ResolveInput: Decodable {

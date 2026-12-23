@@ -98,9 +98,13 @@ action looks like in `config.json`, how a stored action is read back, the
 intent a press or release produces, which actions hold, the default
 mappings, how a (profile, control) pair resolves to an action, and how a
 config.json's mapping subtree loads (including whether the file is copied
-before the next save). `device/` holds the control-kind rule, how a device
-profile is read and written back, the built-in DualSense profile, which
-connected controller fills the Controller slot, and the hold rule. The
+before the next save), and each built-in profile's default layout
+(`mapping/built-in-default-mapping.json`, DESIGN v2.19). `device/` holds the
+control-kind rule, how a device profile is read and written back, the
+built-in DualSense profile, all three built-in profiles by id
+(`device/built-in-profiles.json`: dualsense, xbox and generic-gamepad, each
+also read back as a round trip), which connected controller fills the
+Controller slot, and the hold rule. The
 files are ordinary case tables. Values that are Swift enums in the app and
 Rust enums in the core are written as plain JSON descriptors, so neither
 language's spelling leaks into the file:
@@ -114,8 +118,8 @@ language's spelling leaks into the file:
 | controller | `{"id", "profileID", "displayName"}`, every field a string, as `ConnectedController` holds them |
 | hold step | `{"action": <action descriptor>, "control": <control id>, "phase": "began"` or `"ended", "toggleCaptureActive": <bool>}`, every field required, or `{"releaseAll": true}` for the forced release |
 
-Device profiles are not descriptors: `device/profile-decode.json` and
-`device/dualsense-profile.json` hold profile objects exactly as a profile
+Device profiles are not descriptors: `device/profile-decode.json`,
+`device/dualsense-profile.json` and `device/built-in-profiles.json` hold profile objects exactly as a profile
 file stores them (`{id, displayName, controls: [{id, kind, displayName,
 symbolName}]}`), and the expected value is compared as JSON, not as text.
 

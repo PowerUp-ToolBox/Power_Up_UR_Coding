@@ -75,6 +75,46 @@ final class DeviceFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: built-in-profiles.json
+
+    private struct BuiltInInput: Decodable {
+        let profileID: String
+    }
+
+    func testBuiltInProfileTable() throws {
+        let fileName = "built-in-profiles.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: BuiltInInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        for fixtureCase in file.cases {
+            let profile = DeviceProfile.builtIn(id: fixtureCase.input.profileID)
+            let actual = try profile.map { try JSONValue(encoding: $0) } ?? .null
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+            guard fixtureCase.expected != .null else { continue }
+            // Round trip: the stored object reads back as the same profile.
+            let read = try JSONDecoder().decode(DeviceProfile.self,
+                                                from: JSONEncoder().encode(fixtureCase.expected))
+            XCTAssertEqual(read, profile, "\(fileName) case \(fixtureCase.name): round trip")
+        }
+    }
+
+    func testNoXboxControlIDIsADualSenseID() throws {
+        let xbox = try XCTUnwrap(DeviceProfile.builtIn(id: DeviceProfile.xboxID))
+        let dualSense = Set(DeviceProfile.dualSense.controls.map(\.id))
+        XCTAssertFalse(xbox.controls.isEmpty)
+        for control in xbox.controls {
+            XCTAssertFalse(dualSense.contains(control.id), "xbox reuses the DualSense id \(control.id)")
+        }
+    }
+
+    func testTheBuiltInIDsMatchTheCore() {
+        for id in DeviceProfile.builtInIDs {
+            XCTAssertEqual(DeviceProfile.builtIn(id: id)?.id, id)
+        }
+    }
+
     // MARK: slot-selection.json
 
     func testSlotSelectionTable() throws {
