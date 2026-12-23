@@ -736,8 +736,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     self.haptic(CAPTURE_HAPTIC);
                     self.queue_remote_key(RemoteKey::Enter);
                 } else {
+                    // The web view answers this when the box is empty, and
+                    // also when it holds words but there is no folder yet.
+                    let reason = if self.can_accept_input() {
+                        PROMPT_BOX_EMPTY
+                    } else {
+                        NO_FOLDER_YET
+                    };
                     self.gather(ActivityStep::Refused {
-                        reason: PROMPT_BOX_EMPTY.to_owned(),
+                        reason: reason.to_owned(),
                     });
                     self.error_haptic();
                 }

@@ -7548,8 +7548,10 @@ leaves the feed as it was: an entry is never worth a crash or an alert.
   `Deliver(Intent::SendDraft)` press runs its effect (the `sendDraft`
   event), records nothing yet and stores itself as `send_draft_activity`.
   The web view's answer is the press's scope: `command(nothingToSend)`
-  gathers `PressedKey { Enter }` (remote mode) or
-  `Refused { PROMPT_BOX_EMPTY }` (built-in mode), and
+  gathers `PressedKey { Enter }` (remote mode) or, in built-in mode,
+  `Refused { PROMPT_BOX_EMPTY }`, or `Refused { NO_FOLDER_YET }` when
+  there is no project folder (the web view answers `nothingToSend`
+  whenever `canSend` is false, words in the box or not), and
   `command(intent sendPrompt)` gathers the send. Any other press forgets
   the waiting one; a `sendPrompt` with none waiting (the Send button)
   records nothing.

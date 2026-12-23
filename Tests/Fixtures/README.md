@@ -559,8 +559,11 @@ and `reason`). `input` is an object; `expected` is what the rule returns.
 - `rust/powerup-app/ui-tests/view-fixtures.test.js` plays each table
   through `view.js`. Its `rules` map names one rule per file, and a test
   fails when a table has no rule there.
-- The Rust core only loads them (`every_case_table_loads`), so the strict
-  envelope holds here too.
+- The Rust core loads every one (`every_case_table_loads`), so the strict
+  envelope holds here too. `rust/powerup-core/tests/activity.rs` also
+  plays `mode-chip.json`'s remote cases against `activity::remote_target`,
+  so the activity feed names a remote target as the mode chip does
+  (DESIGN v2.57).
 
 The tables are the header chips (`cost-chip.json`, `effort-chip.json`,
 `permission-chip.json`, `mode-chip.json`, `controller-chip.json`), the

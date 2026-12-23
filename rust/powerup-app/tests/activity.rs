@@ -324,6 +324,18 @@ fn send_prompt_box_is_recorded_when_the_window_answers() {
         ["L1 Bumper · Send prompt box → pressed Enter in cmux ws 11"]
     );
 
+    // Built-in mode, words in the box but no folder yet: the web view
+    // answers nothingToSend too, and the line says why.
+    let mut no_folder = runtime("send-draft-no-folder", |config| {
+        config.project_dir = None;
+    });
+    tap(&mut no_folder, "l1");
+    command(&mut no_folder, json!({"type": "nothingToSend"}));
+    assert_eq!(
+        lines(&no_folder),
+        ["L1 Bumper · Send prompt box → choose a project folder first"]
+    );
+
     // Built-in mode, the box empty: refused, never "sent".
     let mut runtime = runtime("send-draft-empty", |_| {});
     tap(&mut runtime, "l1");
