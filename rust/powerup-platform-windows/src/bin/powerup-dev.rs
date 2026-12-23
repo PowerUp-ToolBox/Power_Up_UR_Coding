@@ -19,16 +19,20 @@
 //!     powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]
 //!                                  a Claude session through the core: each
 //!                                  line typed is a prompt, `/model NAME`
-//!                                  changes the model live, `/quit` ends it
+//!                                  changes the model live, `/interrupt`
+//!                                  stops the turn, `/quit` ends it
 //!     powerup-dev models [download ID]
 //!                                  the speech models; a download shows the
 //!                                  size and asks first
 //!     powerup-dev dictate [--device UID] [--model ID] [--whisper PATH] [--language L]
 //!                                  Enter starts recording, Enter stops it,
 //!                                  then the transcript (or "nothing heard")
+//!     powerup-dev say [--voice NAME] [--rate R] TEXT | --demo
+//!                                  speak TEXT (or an English and a Chinese
+//!                                  sentence) in the voice the core picks;
+//!                                  Enter stops mid-sentence
+//!     powerup-dev voices           the installed voices
 //!     powerup-dev help             this list
-//!
-//! Speaking comes with its adapter (#170).
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -45,8 +49,11 @@ use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{
     carry_out_listener_effects, listener_step, rumble_active, show_status, type_text,
 };
+use powerup_core::platform::speaking::pick_voice;
 use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE, ERROR_HAPTIC};
-use powerup_core::platform::{AudioInput, ModelStore, ProcessHost, SpeechRecognizer};
+use powerup_core::platform::{
+    AudioInput, ModelStore, ProcessHost, SpeechRecognizer, SpeechSynthesizer,
+};
 use powerup_core::platform::{
     ControllerEvent, ControllerHost, HookInstallerHost, InjectionTarget, SocketHost,
 };
@@ -56,8 +63,8 @@ use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
 use powerup_platform_windows::hook_relay::{default_config_path, post_from_stdin, relay};
 use powerup_platform_windows::{
-    CurlModelStore, LoopbackSockets, StdProcesses, WhisperRecognizer, WindowsAudioInput,
-    WindowsControllers, WindowsHookHost, WindowsInjector,
+    CurlModelStore, LoopbackSockets, ProcessSynthesizer, StdProcesses, WhisperRecognizer,
+    WindowsAudioInput, WindowsControllers, WindowsHookHost, WindowsInjector,
 };
 
 use powerup_platform_windows::devices::{
@@ -301,6 +308,22 @@ fn option(arguments: &[String], name: &str) -> Option<String> {
         .and_then(|index| arguments.get(index + 1).cloned())
 }
 
+/// The arguments that are neither a `takes_value` option nor its value.
+fn positional(arguments: &[String], takes_value: &[&str]) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut skip = false;
+    for argument in arguments {
+        if skip {
+            skip = false;
+        } else if takes_value.contains(&argument.as_str()) {
+            skip = true;
+        } else {
+            words.push(argument.clone());
+        }
+    }
+    words
+}
+
 /// `hooks install|uninstall|status`.
 fn hooks(arguments: &[String]) -> ExitCode {
     let mut host = WindowsHookHost::default();
@@ -484,7 +507,9 @@ fn claude(arguments: &[String]) -> ExitCode {
     if not_found && !driver.is_running() {
         return ExitCode::FAILURE;
     }
-    println!("Type a prompt and press Enter. /model NAME changes the model, /quit ends.");
+    println!(
+        "Type a prompt and press Enter. /model NAME changes the model, /interrupt stops the turn, /quit ends."
+    );
     let mut quitting = false;
     loop {
         let mut events = driver.poll(&mut host);
@@ -493,6 +518,8 @@ fn claude(arguments: &[String]) -> ExitCode {
             if line == "/quit" {
                 quitting = true;
                 events.extend(driver.stop(&mut host));
+            } else if line == "/interrupt" {
+                events.extend(driver.interrupt(&mut host));
             } else if let Some(model) = line.strip_prefix("/model ") {
                 events.extend(driver.set_model(&mut host, model.trim()));
             } else if !line.is_empty() {
@@ -651,6 +678,78 @@ fn dictate(arguments: &[String]) -> ExitCode {
     }
 }
 
+/// The installed voices.
+fn voices() -> ExitCode {
+    let voices = ProcessSynthesizer::windows().voices();
+    if voices.is_empty() {
+        println!("No voices found.");
+    }
+    for voice in voices {
+        println!("  {:<10} {}", voice.language, voice.name);
+    }
+    ExitCode::SUCCESS
+}
+
+/// The two-language sentence pair `say --demo` speaks.
+const DEMO: [&str; 2] = [
+    "PowerUp is speaking through the Windows voice. Press Enter to stop me in the middle of this sentence.",
+    "这是第二句话，用中文说的。按回车键可以在中途停下来。",
+];
+
+/// Speaks each text in the voice the core picks for its language; Enter
+/// stops mid-sentence.
+fn say(arguments: &[String]) -> ExitCode {
+    let mut speaker = ProcessSynthesizer::windows();
+    let chosen = option(arguments, "--voice");
+    let rate = option(arguments, "--rate")
+        .and_then(|rate| rate.parse().ok())
+        .unwrap_or(0.5);
+    let words = positional(arguments, &["--voice", "--rate"]);
+    let texts: Vec<String> = if words.iter().any(|word| word == "--demo") {
+        DEMO.iter().map(|text| (*text).to_owned()).collect()
+    } else {
+        vec![words.join(" ")]
+    };
+    if texts.iter().all(|text| text.trim().is_empty()) {
+        eprintln!("powerup-dev say [--voice NAME] [--rate R] TEXT | --demo");
+        return ExitCode::FAILURE;
+    }
+    let voices = speaker.voices();
+    let (enter_tx, enter_rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while std::io::stdin()
+            .read_line(&mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            line.clear();
+            if enter_tx.send(()).is_err() {
+                break;
+            }
+        }
+    });
+    for text in texts {
+        let voice = pick_voice(&voices, &text, None, chosen.as_deref());
+        println!(
+            "Voice: {}  ({text})",
+            voice.as_deref().unwrap_or("the system default")
+        );
+        if let Err(error) = speaker.speak(&text, voice.as_deref(), rate) {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+        while enter_rx.try_recv().is_ok() {}
+        let started = Instant::now();
+        while speaker.is_speaking() {
+            if enter_rx.recv_timeout(Duration::from_millis(100)).is_ok() {
+                speaker.stop();
+                println!("  stopped after {:.1} s", started.elapsed().as_secs_f64());
+            }
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 /// What a hook runs. `--post` is the detached copy's half.
 fn hook_relay(arguments: &[String]) -> ExitCode {
     let config = option(arguments, "--config").map_or_else(default_config_path, PathBuf::from);
@@ -668,6 +767,8 @@ fn main() -> ExitCode {
         Some("type") => type_into(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hooks") => hooks(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hook-relay") => hook_relay(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("voices") => voices(),
+        Some("say") => say(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("models") => models(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("dictate") => dictate(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("claude") => claude(&std::env::args().skip(2).collect::<Vec<_>>()),
@@ -696,6 +797,10 @@ fn main() -> ExitCode {
             println!("powerup-dev listen [s]       print every hook event for s seconds (300)");
             println!("powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]   a session through the core");
             println!("powerup-dev models [download ID]   the speech models");
+            println!(
+                "powerup-dev say [--voice NAME] [--rate R] TEXT | --demo   speak; Enter stops"
+            );
+            println!("powerup-dev voices   the installed voices");
             println!(
                 "powerup-dev dictate [--device UID] [--model ID] [--whisper PATH] [--language L]"
             );
