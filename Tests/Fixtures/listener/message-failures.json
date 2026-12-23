@@ -57,7 +57,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },
@@ -259,7 +259,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },
@@ -333,7 +333,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },
@@ -358,7 +358,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":2}"
           }
         ]
       },
@@ -370,7 +370,7 @@
           "message": {
             "type": "error",
             "code": "unsupported_protocol",
-            "message": "This server speaks protocol 0; you asked for 1."
+            "message": "This server speaks protocol 1; you asked for 2."
           }
         },
         {

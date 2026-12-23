@@ -43,7 +43,7 @@ final class CoreProtocolBridgeTests: XCTestCase {
 
     func testServerMessagesEncodeInTheFixedOrder() throws {
         XCTAssertEqual(try protocolEncode(message: .welcome(appVersion: "1.0")),
-                       #"{"type":"welcome","protocol":0,"app":"PowerUp","version":"1.0"}"#)
+                       #"{"type":"welcome","protocol":1,"app":"PowerUp","version":"1.0"}"#)
         XCTAssertEqual(try protocolEncode(message: .status(status: .thinking)), #"{"type":"status","status":"thinking"}"#)
         let entry = CoreTranscriptEntry(id: "3F2504E0-4F89-41D3-9A0C-0305E82C3301", kind: .error,
                                         text: "a/b", dateSeconds: 0.0421)

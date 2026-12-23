@@ -10,8 +10,8 @@
         "type": "welcome",
         "appVersion": "1.4.0"
       },
-      "expected": "{\"type\":\"welcome\",\"protocol\":0,\"app\":\"PowerUp\",\"version\":\"1.4.0\"}",
-      "reason": "The first message after a good hello: protocol 0, app PowerUp, the app version (HK-234)."
+      "expected": "{\"type\":\"welcome\",\"protocol\":1,\"app\":\"PowerUp\",\"version\":\"1.4.0\"}",
+      "reason": "The first message after a good hello: protocol 1, app PowerUp, the app version (HK-234)."
     },
     {
       "name": "welcome from a dev build",
@@ -19,7 +19,7 @@
         "type": "welcome",
         "appVersion": "dev"
       },
-      "expected": "{\"type\":\"welcome\",\"protocol\":0,\"app\":\"PowerUp\",\"version\":\"dev\"}",
+      "expected": "{\"type\":\"welcome\",\"protocol\":1,\"app\":\"PowerUp\",\"version\":\"dev\"}",
       "reason": "A build without a bundle version reports dev."
     },
     {
@@ -28,7 +28,7 @@
         "type": "welcome",
         "appVersion": "2.0 (beta/7) \"rc\""
       },
-      "expected": "{\"type\":\"welcome\",\"protocol\":0,\"app\":\"PowerUp\",\"version\":\"2.0 (beta\\/7) \\\"rc\\\"\"}",
+      "expected": "{\"type\":\"welcome\",\"protocol\":1,\"app\":\"PowerUp\",\"version\":\"2.0 (beta\\/7) \\\"rc\\\"\"}",
       "reason": "The version is an arbitrary string, escaped like any other."
     },
     {
@@ -37,7 +37,7 @@
         "type": "welcome",
         "appVersion": ""
       },
-      "expected": "{\"type\":\"welcome\",\"protocol\":0,\"app\":\"PowerUp\",\"version\":\"\"}",
+      "expected": "{\"type\":\"welcome\",\"protocol\":1,\"app\":\"PowerUp\",\"version\":\"\"}",
       "reason": "An empty version is still sent."
     },
     {

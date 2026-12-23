@@ -21,6 +21,10 @@ extension CoreBridge {
         case hello(token: String)
         case intent(Intent)
         case ping
+        /// A device registration with its profile file (DESIGN v2.25).
+        case registerDevice(ProfileFile)
+        /// A press or release of a registered device's control.
+        case control(profileID: String, controlID: String, phase: ControlPhase)
     }
 
     /// Why a client's message was refused: the wire's error code (HK-229)
@@ -187,6 +191,9 @@ extension CoreBridge.ClientMessage {
         case .hello(let token): self = .hello(token: token)
         case .intent(let intent): self = .intent(Intent(intent))
         case .ping: self = .ping
+        case .registerDevice(let profile): self = .registerDevice(ProfileFile(profile))
+        case .control(let profileID, let controlID, let phase):
+            self = .control(profileID: profileID, controlID: controlID, phase: phase == .began ? .began : .ended)
         }
     }
 }

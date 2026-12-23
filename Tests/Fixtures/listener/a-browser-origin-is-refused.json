@@ -92,7 +92,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },

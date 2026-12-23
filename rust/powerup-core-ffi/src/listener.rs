@@ -19,7 +19,8 @@ use powerup_core::protocol::listener::{
 };
 use powerup_core::protocol::message::ServerMessage;
 
-use crate::mapping::CoreIntent;
+use crate::mapping::{CoreControlPhase, CoreIntent};
+use crate::profile_file::CoreProfileFile;
 use crate::protocol::CoreServerMessage;
 use crate::session::CoreHookKind;
 use crate::{contain, locked, CoreBridgeError};
@@ -125,6 +126,18 @@ pub enum CoreListenerEffect {
         generation: u64,
         intent: CoreIntent,
     },
+    DeliverRegistration {
+        generation: u64,
+        connection: u64,
+        profile: CoreProfileFile,
+    },
+    DeliverControl {
+        generation: u64,
+        connection: u64,
+        profile_id: String,
+        control_id: String,
+        phase: CoreControlPhase,
+    },
     Welcome {
         connection: u64,
     },
@@ -167,6 +180,28 @@ impl From<ListenerEffect> for CoreListenerEffect {
             ListenerEffect::DeliverHook { generation, hook } => CoreListenerEffect::DeliverHook {
                 generation,
                 hook: hook.into(),
+            },
+            ListenerEffect::DeliverRegistration {
+                generation,
+                connection,
+                profile,
+            } => CoreListenerEffect::DeliverRegistration {
+                generation,
+                connection,
+                profile: (*profile).into(),
+            },
+            ListenerEffect::DeliverControl {
+                generation,
+                connection,
+                profile_id,
+                control_id,
+                phase,
+            } => CoreListenerEffect::DeliverControl {
+                generation,
+                connection,
+                profile_id,
+                control_id,
+                phase: phase.into(),
             },
             ListenerEffect::DeliverIntent { generation, intent } => {
                 CoreListenerEffect::DeliverIntent {

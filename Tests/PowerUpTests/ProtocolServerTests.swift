@@ -74,11 +74,11 @@ final class ProtocolServerTests: XCTestCase {
         listener.welcomeSnapshot = { [.status(.idle)] }
 
         let socket = openSocket()
-        try await sendJSON(#"{"type":"hello","token":"\#(token)","protocol":0}"#, over: socket)
+        try await sendJSON(#"{"type":"hello","token":"\#(token)","protocol":1}"#, over: socket)
 
         let welcome = try await receiveJSON(over: socket)
         XCTAssertEqual(welcome["type"] as? String, "welcome")
-        XCTAssertEqual(welcome["protocol"] as? Int, 0)
+        XCTAssertEqual(welcome["protocol"] as? Int, 1)
         XCTAssertEqual(welcome["app"] as? String, "PowerUp")
 
         let snapshot = try await receiveJSON(over: socket)
@@ -90,7 +90,7 @@ final class ProtocolServerTests: XCTestCase {
 
     func testWrongTokenIsRefusedAndClosed() async throws {
         let socket = openSocket()
-        try await sendJSON(#"{"type":"hello","token":"wrong","protocol":0}"#, over: socket)
+        try await sendJSON(#"{"type":"hello","token":"wrong","protocol":1}"#, over: socket)
 
         let refusal = try await receiveJSON(over: socket)
         XCTAssertEqual(refusal["type"] as? String, "error")

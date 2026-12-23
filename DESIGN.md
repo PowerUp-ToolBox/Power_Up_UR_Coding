@@ -4496,3 +4496,53 @@ interpreted.
 
 Both languages play all three: `tests/profile_file.rs` and
 `ProfileFileFixtureTests`.
+
+# v2.25 addendum — protocol v1: registerDevice, control and two error codes (#193)
+
+Spec #108 step 4.3.2. This addendum supersedes v1.7 and v2.15 where they
+fix the version at 0.
+
+**A. The version.** `PROTOCOL_VERSION` is 1.
+
+- **The hello.** A hello asking for any other version, 0 included, is
+  `unsupported_protocol`: "This server speaks protocol 1; you asked for N.",
+  then close 1002. A hello with no version, or with one the reader ignores
+  (a string, null), gets 1.
+- **The welcome** carries `"protocol":1`.
+- **Fixtures.** The `client-message.json` cases that read the version keep
+  their reading rules (NSNumber.intValue). Only their verdicts moved: a
+  reading of 0 is now refused and a reading of 1 accepted. The listener
+  scenarios' hellos ask for 1, and the "another version" step asks for 2.
+
+**B. Client → server.**
+
+- **`{"type":"registerDevice","profile":{…}}`** carries a profile file
+  document, read by v2.24 A's rules.
+  - Its numbers are written back verbatim first (`json::write_verbatim`),
+    so `1.0` is not the format number 1.
+  - A built-in id is refused.
+  - A missing or non-object `profile` and every profile file error are
+    `malformed_profile`: "The profile can't be used: <reason>". The
+    connection stays open.
+- **`{"type":"control","profile","control","phase"}`**: both ids must be
+  non-empty strings and the phase `began` or `ended`, else `malformed`.
+- **Before the hello**, either message is `not_authenticated`, then close
+  4003, like an intent.
+
+**C. Error codes.**
+
+- `malformed_profile`, as above.
+- `untrusted_device`: "This device may not start the microphone — allow it
+  in Settings → Devices." It is sent when a registered device's hold action
+  is refused (#194). The connection stays open.
+
+**D. The listener.** After the hello, the two messages become
+`ListenerEffect::DeliverRegistration {generation, connection, profile}` and
+`DeliverControl {generation, connection, profile_id, control_id, phase}`,
+under the same generation rule as `DeliverIntent`. `RemoteListener` hands
+them on through `onDeviceRegistration` and `onDeviceControl`. What a
+registration does (the Controller candidate, trust, release on close) is
+#194.
+
+**E. Docs.** `docs/protocol.md` is now "spec v1", with a Devices section, the
+new codes and the versioning rules.

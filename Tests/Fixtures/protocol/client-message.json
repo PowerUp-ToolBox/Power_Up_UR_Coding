@@ -1,19 +1,19 @@
 {
-  "description": "How one client text frame's payload is read as a protocol v0 message (docs/protocol.md, \"Client → server\"): the bytes are read as Foundation's JSONSerialization reads them, the root must be an object whose \"type\" is a string, else malformed. hello needs a non-empty string token (not trimmed), and its protocol field, read through NSNumber.intValue when it is a JSON number and otherwise ignored, must be 0 (missing means 0); the token is checked first. intent maps its \"intent\" name (\"\" when absent or not a string) and, for sendPrompt, its string \"text\" through the protocol name table (intent-names.json); a name the table refuses is unknown_intent. ping takes no fields. Any other type is unknown_type. Unknown fields are always ignored. A failure is answered with an error message whose code and message are contract (HK-229); what the listener then does (close 1002 for malformed, bad_hello and unsupported_protocol, keep the connection otherwise) is the connection policy's.",
-  "function": "protocol::message::parse_client_message (Swift: CoreBridge.clientMessage(_:); until slice 2.6 PowerUpProtocol.parseClientMessage(_:)) — input the frame payload (a bytes descriptor), expected the message ({\"type\": \"hello\", \"token\"}, {\"type\": \"intent\", <intent descriptor fields>}, {\"type\": \"ping\"}) or the error it is answered with ({\"error\": <code>, \"message\": <text>})",
+  "description": "How one client text frame's payload is read as a protocol message (docs/protocol.md, \"Client → server\"): the bytes are read as Foundation's JSONSerialization reads them, the root must be an object whose \"type\" is a string, else malformed. hello needs a non-empty string token (not trimmed), and its protocol field, read through NSNumber.intValue when it is a JSON number and otherwise ignored, must be 1, the server's version (missing means 1; DESIGN v2.25 bumped it from 0); the token is checked first. intent maps its \"intent\" name (\"\" when absent or not a string) and, for sendPrompt, its string \"text\" through the protocol name table (intent-names.json); a name the table refuses is unknown_intent. ping takes no fields. Any other type is unknown_type. Unknown fields are always ignored. A failure is answered with an error message whose code and message are contract (HK-229); what the listener then does (close 1002 for malformed, bad_hello and unsupported_protocol, keep the connection otherwise) is the connection policy's.",
+  "function": "protocol::message::parse_client_message (Swift: CoreBridge.clientMessage(_:); until slice 2.6 PowerUpProtocol.parseClientMessage(_:)) — input the frame payload (a bytes descriptor), expected the message ({\"type\": \"hello\", \"token\"}, {\"type\": \"intent\", <intent descriptor fields>}, {\"type\": \"ping\"}, {\"type\": \"registerDevice\", \"profileID\", \"controls\": [<control ids>], \"defaultMapping\": {<control id>: <action descriptor>}}, {\"type\": \"control\", \"profile\", \"control\", \"phase\"}) or the error it is answered with ({\"error\": <code>, \"message\": <text>})",
   "verifiedBy": "DESIGN.md v1.7, v2.15; docs/protocol.md spec v0; Tests/PowerUpTests/ProtocolFixtureTests.swift testClientMessageTable plays it through the bridge (CoreBridge.clientMessage(_:)). Rust: rust/powerup-core/tests/protocol.rs client_message_cases runs protocol::message::parse_client_message.",
   "capturedAgainst": "Swift 5.9.2 Foundation and CryptoKit (Xcode 15.2) on macOS 27.2, PowerUp at 2d20afb",
   "cases": [
     {
-      "name": "hello with token and protocol 0",
+      "name": "a v0 client hello is refused",
       "input": {
         "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
       },
       "expected": {
-        "type": "hello",
-        "token": "secret"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "The documented hello (HK-223)."
+      "reason": "A client written for protocol 0 learns the server speaks 1 instead of half-working (DESIGN v2.25, docs/protocol.md \"Versioning rules\")."
     },
     {
       "name": "hello without protocol defaults to version 0",
@@ -99,20 +99,20 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 7."
+        "message": "This server speaks protocol 1; you asked for 7."
       },
       "reason": "A future version is refused, naming both versions (HK-223, HK-229)."
     },
     {
-      "name": "hello asking for protocol 1 is unsupported_protocol",
+      "name": "hello with token and protocol 1",
       "input": {
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":1}"
       },
       "expected": {
-        "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 1."
+        "type": "hello",
+        "token": "t"
       },
-      "reason": "Any version but 0 is refused."
+      "reason": "The documented hello (HK-223, DESIGN v2.25)."
     },
     {
       "name": "hello asking for protocol -1 is unsupported_protocol",
@@ -121,7 +121,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -1."
+        "message": "This server speaks protocol 1; you asked for -1."
       },
       "reason": "A negative version is refused and named as sent."
     },
@@ -142,10 +142,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":0.5}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "The version is read through NSNumber.intValue, which truncates toward zero."
+      "reason": "The version is read through NSNumber.intValue, which truncates toward zero. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol 1.9 reads as 1",
@@ -153,10 +153,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":1.9}"
       },
       "expected": {
-        "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 1."
+        "type": "hello",
+        "token": "t"
       },
-      "reason": "Truncation, not rounding: 1.9 asks for 1."
+      "reason": "Truncation, not rounding: 1.9 asks for 1. (v2.25: 1 is now the server's version.)"
     },
     {
       "name": "protocol -0.5 reads as 0",
@@ -164,10 +164,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":-0.5}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "Truncation toward zero makes -0.5 version 0."
+      "reason": "Truncation toward zero makes -0.5 version 0. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol 0.0 reads as 0",
@@ -175,10 +175,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":0.0}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "A zero written as a decimal is version 0."
+      "reason": "A zero written as a decimal is version 0. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol -0 reads as 0",
@@ -186,10 +186,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":-0}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "Negative zero is version 0."
+      "reason": "Negative zero is version 0. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol 1e-300 reads as 0",
@@ -197,10 +197,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":1e-300}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "A tiny decimal truncates to 0."
+      "reason": "A tiny decimal truncates to 0. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol 7e0 reads as 7",
@@ -209,7 +209,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 7."
+        "message": "This server speaks protocol 1; you asked for 7."
       },
       "reason": "An exponent spelling is the same number."
     },
@@ -219,10 +219,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":true}"
       },
       "expected": {
-        "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 1."
+        "type": "hello",
+        "token": "t"
       },
-      "reason": "A JSON bool is an NSNumber too: true asks for version 1."
+      "reason": "A JSON bool is an NSNumber too: true asks for version 1. (v2.25: 1 is now the server's version.)"
     },
     {
       "name": "protocol false reads as 0",
@@ -230,10 +230,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":false}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "A JSON bool is an NSNumber too: false is version 0, so the hello is accepted."
+      "reason": "A JSON bool is an NSNumber too: false is version 0, so the hello is accepted. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol as the string 0 is ignored",
@@ -275,7 +275,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 4294967296."
+        "message": "This server speaks protocol 1; you asked for 4294967296."
       },
       "reason": "The version is a 64-bit integer: 2^32 is not 0."
     },
@@ -286,7 +286,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 9223372036854775807."
+        "message": "This server speaks protocol 1; you asked for 9223372036854775807."
       },
       "reason": "The largest Int64 is named as sent."
     },
@@ -297,7 +297,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -9223372036854775808."
+        "message": "This server speaks protocol 1; you asked for -9223372036854775808."
       },
       "reason": "One past Int64 is read unsigned, and NSNumber.intValue wraps it around: the message names -9223372036854775808."
     },
@@ -307,10 +307,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":18446744073709551616}"
       },
       "expected": {
-        "type": "hello",
-        "token": "t"
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 0."
       },
-      "reason": "Past UInt64 the literal is an NSDecimalNumber, whose intValue is the literal wrapped to 64 bits: 2^64 is 0, so the hello is accepted as version 0."
+      "reason": "Past UInt64 the literal is an NSDecimalNumber, whose intValue is the literal wrapped to 64 bits: 2^64 is 0, so the hello is accepted as version 0. (v2.25: version 0 is now refused.)"
     },
     {
       "name": "protocol 2^64 + 1 wraps to 1",
@@ -318,10 +318,10 @@
         "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":18446744073709551617}"
       },
       "expected": {
-        "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 1."
+        "type": "hello",
+        "token": "t"
       },
-      "reason": "The NSDecimalNumber's intValue wraps to 64 bits, so one past 2^64 asks for version 1."
+      "reason": "The NSDecimalNumber's intValue wraps to 64 bits, so one past 2^64 asks for version 1. (v2.25: 1 is now the server's version.)"
     },
     {
       "name": "protocol 99999999999999999999 wraps",
@@ -330,7 +330,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 7766279631452241919."
+        "message": "This server speaks protocol 1; you asked for 7766279631452241919."
       },
       "reason": "Twenty nines wrapped to 64 bits."
     },
@@ -341,7 +341,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 9223372036854775807."
+        "message": "This server speaks protocol 1; you asked for 9223372036854775807."
       },
       "reason": "A negative NSDecimalNumber wraps too: -2^63 - 1 reads as the largest Int64."
     },
@@ -352,7 +352,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -6."
+        "message": "This server speaks protocol 1; you asked for -6."
       },
       "reason": "The mantissa is 128 bits: the last digit that would overflow it is dropped and raises the exponent, so the value is 2^128 - 6 and wraps to -6."
     },
@@ -363,7 +363,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -9223372036854775808."
+        "message": "This server speaks protocol 1; you asked for -9223372036854775808."
       },
       "reason": "More than 17 significant digits with a fraction is an NSDecimalNumber, not a double: 2^63 wraps to Int64.min instead of saturating."
     },
@@ -374,7 +374,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 123456789012345678."
+        "message": "This server speaks protocol 1; you asked for 123456789012345678."
       },
       "reason": "An NSDecimalNumber keeps every digit (a double would read 123456789012345680)."
     },
@@ -385,7 +385,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -922337203685477579."
+        "message": "This server speaks protocol 1; you asked for -922337203685477579."
       },
       "reason": "With a negative exponent intValue takes the mantissa's low 64 bits as a signed integer (9223372036854775823 is -9223372036854775793) and divides it toward zero."
     },
@@ -396,7 +396,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 7766279631452241920."
+        "message": "This server speaks protocol 1; you asked for 7766279631452241920."
       },
       "reason": "Eighteen digits, trailing zeros included, make an NSDecimalNumber: 10^20 wraps to 64 bits instead of saturating."
     },
@@ -407,7 +407,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 9223372036854775807."
+        "message": "This server speaks protocol 1; you asked for 9223372036854775807."
       },
       "reason": "The integer part's leading zero is not counted: 17 significant digits are a double, which saturates."
     },
@@ -418,7 +418,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -7766279631452241920."
+        "message": "This server speaks protocol 1; you asked for -7766279631452241920."
       },
       "reason": "The fraction's leading zeros are counted: twenty digits make an NSDecimalNumber, -10^20 wrapped to 64 bits."
     },
@@ -429,7 +429,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for 9223372036854775807."
+        "message": "This server speaks protocol 1; you asked for 9223372036854775807."
       },
       "reason": "NSNumber.intValue of a double past Int64 saturates: the message names 9223372036854775807."
     },
@@ -440,7 +440,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -9223372036854775808."
+        "message": "This server speaks protocol 1; you asked for -9223372036854775808."
       },
       "reason": "NSNumber.intValue of a double below Int64 saturates: the message names -9223372036854775808."
     },
@@ -451,7 +451,7 @@
       },
       "expected": {
         "error": "unsupported_protocol",
-        "message": "This server speaks protocol 0; you asked for -9223372036854775808."
+        "message": "This server speaks protocol 1; you asked for -9223372036854775808."
       },
       "reason": "Foundation reads a negative overflow of at most 17 significant digits as minus infinity, whose NSNumber.intValue saturates: unsupported_protocol, not malformed."
     },
@@ -1201,6 +1201,150 @@
         "prompt": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
       },
       "reason": "A 1,000-character prompt parses and is trimmed."
+    },
+    {
+      "name": "registerDevice with a profile",
+      "input": {
+        "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"fake-pedal\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+      },
+      "expected": {
+        "type": "registerDevice",
+        "profileID": "fake-pedal",
+        "controls": [
+          "pedal"
+        ],
+        "defaultMapping": {
+          "pedal": {
+            "case": "pushToTalk"
+          }
+        }
+      },
+      "reason": "A script presents itself as a device with a profile file document (spec #108, DESIGN v2.25)."
+    },
+    {
+      "name": "a registerDevice profile keeps its numbers as written",
+      "input": {
+        "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1.0,\"id\":\"fake-pedal\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+      },
+      "expected": {
+        "error": "malformed_profile",
+        "message": "The profile can't be used: Its formatVersion must be the number 1."
+      },
+      "reason": "The profile is read by the profile file rules, numbers verbatim: 1.0 is not the number 1 there."
+    },
+    {
+      "name": "registerDevice without a profile is malformed_profile",
+      "input": {
+        "text": "{\"type\":\"registerDevice\"}"
+      },
+      "expected": {
+        "error": "malformed_profile",
+        "message": "The profile can't be used: registerDevice must carry a \"profile\" object."
+      },
+      "reason": "The connection stays open so the script can send a fixed one."
+    },
+    {
+      "name": "registerDevice with a profile that is a string",
+      "input": {
+        "text": "{\"type\":\"registerDevice\",\"profile\":\"{\\\"formatVersion\\\":1,\\\"id\\\":\\\"fake-pedal\\\",\\\"displayName\\\":\\\"Fake Pedal\\\",\\\"controls\\\":[{\\\"id\\\":\\\"pedal\\\",\\\"kind\\\":\\\"button\\\",\\\"displayName\\\":\\\"Pedal\\\",\\\"symbolName\\\":\\\"circle\\\"}],\\\"defaultMapping\\\":{\\\"pedal\\\":{\\\"pushToTalk\\\":{}}}}\"}"
+      },
+      "expected": {
+        "error": "malformed_profile",
+        "message": "The profile can't be used: registerDevice must carry a \"profile\" object."
+      },
+      "reason": "The document is embedded as an object, not as text."
+    },
+    {
+      "name": "registerDevice with no controls",
+      "input": {
+        "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"fake-pedal\",\"displayName\":\"Fake Pedal\",\"controls\":[],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+      },
+      "expected": {
+        "error": "malformed_profile",
+        "message": "The profile can't be used: It has no controls."
+      },
+      "reason": "Every profile file rule applies (device/profile-file.json)."
+    },
+    {
+      "name": "registerDevice with a built-in id",
+      "input": {
+        "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"dualsense\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+      },
+      "expected": {
+        "error": "malformed_profile",
+        "message": "The profile can't be used: Its id \"dualsense\" belongs to a built-in profile."
+      },
+      "reason": "A script cannot pass for a pad the app drives itself."
+    },
+    {
+      "name": "control began",
+      "input": {
+        "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"began\"}"
+      },
+      "expected": {
+        "type": "control",
+        "profile": "fake-pedal",
+        "control": "pedal",
+        "phase": "began"
+      },
+      "reason": "A press of a registered device's control."
+    },
+    {
+      "name": "control ended",
+      "input": {
+        "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"ended\"}"
+      },
+      "expected": {
+        "type": "control",
+        "profile": "fake-pedal",
+        "control": "pedal",
+        "phase": "ended"
+      },
+      "reason": "Its release."
+    },
+    {
+      "name": "control with an unknown phase is malformed",
+      "input": {
+        "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"held\"}"
+      },
+      "expected": {
+        "error": "malformed",
+        "message": "Messages must be single JSON objects with a \"type\" field."
+      },
+      "reason": "Only began and ended exist; anything else is a broken client."
+    },
+    {
+      "name": "control without a control id is malformed",
+      "input": {
+        "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"phase\":\"began\"}"
+      },
+      "expected": {
+        "error": "malformed",
+        "message": "Messages must be single JSON objects with a \"type\" field."
+      },
+      "reason": "Both ids are required."
+    },
+    {
+      "name": "control with an empty profile id is malformed",
+      "input": {
+        "text": "{\"type\":\"control\",\"profile\":\"\",\"control\":\"pedal\",\"phase\":\"began\"}"
+      },
+      "expected": {
+        "error": "malformed",
+        "message": "Messages must be single JSON objects with a \"type\" field."
+      },
+      "reason": "An empty id names nothing."
+    },
+    {
+      "name": "hello asking for protocol 2 is unsupported_protocol",
+      "input": {
+        "text": "{\"type\":\"hello\",\"token\":\"t\",\"protocol\":2}"
+      },
+      "expected": {
+        "error": "unsupported_protocol",
+        "message": "This server speaks protocol 1; you asked for 2."
+      },
+      "reason": "A future version is refused, naming both."
     }
   ]
 }

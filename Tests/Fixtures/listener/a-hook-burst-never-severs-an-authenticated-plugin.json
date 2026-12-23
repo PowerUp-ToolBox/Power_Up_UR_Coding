@@ -57,7 +57,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },
@@ -87,7 +87,7 @@
           "connection": 1,
           "message": {
             "type": "welcome",
-            "protocol": 0,
+            "protocol": 1,
             "app": "PowerUp",
             "version": "1.4.0"
           }

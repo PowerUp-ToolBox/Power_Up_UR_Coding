@@ -22,17 +22,32 @@ use powerup_core::protocol::message::{
     self, parse_client_message, ClientMessage, ClientMessageFailure, ServerMessage, SessionMessage,
 };
 
-use crate::mapping::CoreIntent;
+use crate::mapping::{CoreControlPhase, CoreIntent};
+use crate::profile_file::CoreProfileFile;
 use crate::session::CoreAppStatus;
 use crate::transcript::CoreTranscriptEntry;
 use crate::{contain, CoreBridgeError};
 
 /// A message a client sent.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum CoreClientMessage {
-    Hello { token: String },
-    Intent { intent: CoreIntent },
+    Hello {
+        token: String,
+    },
+    Intent {
+        intent: CoreIntent,
+    },
     Ping,
+    /// A device registration with its profile file (DESIGN v2.25).
+    RegisterDevice {
+        profile: CoreProfileFile,
+    },
+    /// A press or release of a registered device's control.
+    Control {
+        profile_id: String,
+        control_id: String,
+        phase: CoreControlPhase,
+    },
 }
 
 /// Why a client's message was refused: the error code as the wire spells
@@ -44,7 +59,7 @@ pub struct CoreClientMessageFailure {
 }
 
 /// How one client text frame's payload reads.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum CoreClientMessageRead {
     Message { message: CoreClientMessage },
     Failure { failure: CoreClientMessageFailure },
@@ -58,6 +73,18 @@ impl From<ClientMessage> for CoreClientMessage {
                 intent: intent.into(),
             },
             ClientMessage::Ping => CoreClientMessage::Ping,
+            ClientMessage::RegisterDevice(file) => CoreClientMessage::RegisterDevice {
+                profile: (*file).into(),
+            },
+            ClientMessage::Control {
+                profile_id,
+                control_id,
+                phase,
+            } => CoreClientMessage::Control {
+                profile_id,
+                control_id,
+                phase: phase.into(),
+            },
         }
     }
 }
@@ -402,7 +429,7 @@ mod tests {
                 CoreServerMessage::Welcome {
                     app_version: "1.2".to_owned(),
                 },
-                Some(r#"{"type":"welcome","protocol":0,"app":"PowerUp","version":"1.2"}"#),
+                Some(r#"{"type":"welcome","protocol":1,"app":"PowerUp","version":"1.2"}"#),
             ),
             (
                 CoreServerMessage::Status {

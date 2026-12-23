@@ -11,7 +11,7 @@
 
 mod support;
 
-use powerup_core::intent::Intent;
+use powerup_core::intent::{ControlPhase, Intent};
 use powerup_core::protocol::listener::{
     hook_post, BindError, HookPost, Listener, ListenerEffect, ListenerStatus, MAX_AUTHENTICATED,
     MAX_CONNECTIONS,
@@ -229,6 +229,25 @@ fn effect_descriptor(effect: &ListenerEffect) -> Value {
         ListenerEffect::Welcome { connection } => {
             json!({"effect": "welcome", "connection": connection})
         }
+        ListenerEffect::DeliverRegistration {
+            generation,
+            connection,
+            profile,
+        } => json!({
+            "effect": "deliverRegistration", "generation": generation,
+            "connection": connection, "profileID": profile.profile.id,
+        }),
+        ListenerEffect::DeliverControl {
+            generation,
+            connection,
+            profile_id,
+            control_id,
+            phase,
+        } => json!({
+            "effect": "deliverControl", "generation": generation, "connection": connection,
+            "profile": profile_id, "control": control_id,
+            "phase": match phase { ControlPhase::Began => "began", ControlPhase::Ended => "ended" },
+        }),
     }
 }
 

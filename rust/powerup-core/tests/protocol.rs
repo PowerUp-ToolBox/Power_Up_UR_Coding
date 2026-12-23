@@ -10,7 +10,7 @@ mod support;
 
 use std::collections::BTreeSet;
 
-use powerup_core::intent::Intent;
+use powerup_core::intent::{ControlPhase, Intent};
 use powerup_core::protocol::framing::{
     close_code, decode_frames, encode_close, encode_frame, encode_text, Opcode,
 };
@@ -22,7 +22,8 @@ use powerup_core::protocol::message::{
 };
 use serde_json::{json, Value};
 use support::{
-    case_table, descriptor_bytes, hex_descriptor, intent_descriptor, server_message_from, CaseTable,
+    action_descriptor, case_table, descriptor_bytes, hex_descriptor, intent_descriptor,
+    server_message_from, CaseTable,
 };
 
 fn fail(file: &str, name: &str, reason: &str, expected: &Value, actual: &Value) -> String {
@@ -66,6 +67,24 @@ fn client_message(payload: &[u8]) -> Value {
             descriptor
         }
         Ok(ClientMessage::Ping) => json!({"type": "ping"}),
+        Ok(ClientMessage::RegisterDevice(file)) => json!({
+            "type": "registerDevice",
+            "profileID": file.profile.id,
+            "controls": file.profile.controls.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+            "defaultMapping": file.default_mapping.iter()
+                .map(|(control, action)| (control.clone(), action_descriptor(action)))
+                .collect::<serde_json::Map<_, _>>(),
+        }),
+        Ok(ClientMessage::Control {
+            profile_id,
+            control_id,
+            phase,
+        }) => json!({
+            "type": "control",
+            "profile": profile_id,
+            "control": control_id,
+            "phase": match phase { ControlPhase::Began => "began", ControlPhase::Ended => "ended" },
+        }),
         Err(failure) => json!({"error": failure.code().name(), "message": failure.message()}),
     }
 }
@@ -157,7 +176,7 @@ fn client_message_cases() {
         Clone::clone,
     );
     let expected: Vec<&Value> = table.cases.iter().map(|case| &case.expected).collect();
-    for kind in ["hello", "intent", "ping"] {
+    for kind in ["hello", "intent", "ping", "registerDevice", "control"] {
         assert!(
             expected.iter().any(|e| e["type"] == kind),
             "client-message.json has no {kind} case"
@@ -169,6 +188,7 @@ fn client_message_cases() {
         "bad_hello",
         "unsupported_protocol",
         "unknown_intent",
+        "malformed_profile",
     ] {
         assert!(
             expected.iter().any(|e| e["error"] == code),

@@ -7,23 +7,27 @@
 //! Foundation's `JSONSerialization` reads a client's bytes and writes a
 //! server's.
 
-use crate::intent::Intent;
+use crate::intent::{ControlPhase, Intent};
 use crate::json::{self, JsonNumber, JsonValue};
+use crate::profile::BUILT_IN_PROFILE_IDS;
+use crate::profile_file::{parse_profile_file, ProfileFile};
 use crate::status::AppStatus;
 use crate::text::trim;
 use crate::transcript::TranscriptEntry;
 use crate::wire;
 
-/// The protocol version this server speaks. Pre-1.0: it may change
-/// incompatibly between app versions, which the hello and welcome
-/// exchange makes fail loudly (HK-217).
-pub const PROTOCOL_VERSION: i64 = 0;
+/// The protocol version this server speaks. 1 since device registration
+/// (DESIGN v2.25): a hello asking for 0 is refused, so a client written
+/// for v0 learns it is talking to a newer app instead of half-working; a
+/// hello without a version gets this one (HK-217, docs/protocol.md
+/// "Versioning rules").
+pub const PROTOCOL_VERSION: i64 = 1;
 
 /// The app name a welcome carries.
 pub const APP_NAME: &str = "PowerUp";
 
 /// A message a client sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ClientMessage {
     /// Authenticate with the listener token.
     Hello { token: String },
@@ -31,6 +35,15 @@ pub enum ClientMessage {
     Intent(Intent),
     /// Liveness check, answered with a pong.
     Ping,
+    /// Present this connection as a device with this profile (DESIGN
+    /// v2.25): a Controller candidate until the connection closes.
+    RegisterDevice(Box<ProfileFile>),
+    /// A press or release of one of the registered device's controls.
+    Control {
+        profile_id: String,
+        control_id: String,
+        phase: ControlPhase,
+    },
 }
 
 /// The error codes clients branch on (HK-229): the five a message can fail
@@ -45,6 +58,10 @@ pub enum ErrorCode {
     AuthFailed,
     NotAuthenticated,
     ServerBusy,
+    /// A registerDevice whose profile cannot be used (DESIGN v2.25).
+    MalformedProfile,
+    /// A registered device's hold action the person has not allowed.
+    UntrustedDevice,
 }
 
 impl ErrorCode {
@@ -59,6 +76,8 @@ impl ErrorCode {
             ErrorCode::AuthFailed => "auth_failed",
             ErrorCode::NotAuthenticated => "not_authenticated",
             ErrorCode::ServerBusy => "server_busy",
+            ErrorCode::MalformedProfile => "malformed_profile",
+            ErrorCode::UntrustedDevice => "untrusted_device",
         }
     }
 }
@@ -72,6 +91,11 @@ pub const NOT_AUTHENTICATED_MESSAGE: &str = "Send hello with the token before an
 
 /// The `server_busy` message: the authenticated client cap is reached.
 pub const SERVER_BUSY_MESSAGE: &str = "Too many protocol clients are connected.";
+
+/// The `untrusted_device` message: a registered device sent a hold action
+/// (push-to-talk) the person has not allowed it in Settings.
+pub const UNTRUSTED_DEVICE_MESSAGE: &str =
+    "This device may not start the microphone \u{2014} allow it in Settings \u{2192} Devices.";
 
 /// Why a client's message was refused. The listener answers each with an
 /// error message ([`ServerMessage::failure`]); what it then does with the
@@ -89,6 +113,8 @@ pub enum ClientMessageFailure {
     UnsupportedProtocol(i64),
     /// An intent name the table refuses, as sent (`""` when absent).
     UnknownIntent(String),
+    /// A registerDevice whose profile cannot be used, with the reason.
+    MalformedProfile(String),
 }
 
 impl ClientMessageFailure {
@@ -99,6 +125,7 @@ impl ClientMessageFailure {
             ClientMessageFailure::BadHello => ErrorCode::BadHello,
             ClientMessageFailure::UnsupportedProtocol(_) => ErrorCode::UnsupportedProtocol,
             ClientMessageFailure::UnknownIntent(_) => ErrorCode::UnknownIntent,
+            ClientMessageFailure::MalformedProfile(_) => ErrorCode::MalformedProfile,
         }
     }
 
@@ -117,6 +144,9 @@ impl ClientMessageFailure {
             ClientMessageFailure::UnknownIntent(name) => format!(
                 "Unknown or disallowed intent \"{name}\" (see docs/protocol.md for the allowed set)."
             ),
+            ClientMessageFailure::MalformedProfile(reason) => {
+                format!("The profile can't be used: {reason}")
+            }
         }
     }
 }
@@ -170,8 +200,51 @@ pub fn parse_client_message(payload: &[u8]) -> Result<ClientMessage, ClientMessa
                 .ok_or_else(|| ClientMessageFailure::UnknownIntent(name.to_owned()))
         }
         "ping" => Ok(ClientMessage::Ping),
+        "registerDevice" => register_device(root.get("profile")),
+        "control" => {
+            let field = |key: &str| {
+                root.get(key)
+                    .and_then(JsonValue::as_str)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+            };
+            let phase = match root.get("phase").and_then(JsonValue::as_str) {
+                Some("began") => ControlPhase::Began,
+                Some("ended") => ControlPhase::Ended,
+                _ => return Err(ClientMessageFailure::Malformed),
+            };
+            match (field("profile"), field("control")) {
+                (Some(profile_id), Some(control_id)) => Ok(ClientMessage::Control {
+                    profile_id,
+                    control_id,
+                    phase,
+                }),
+                _ => Err(ClientMessageFailure::Malformed),
+            }
+        }
         other => Err(ClientMessageFailure::UnknownType(other.to_owned())),
     }
+}
+
+/// A registerDevice's `profile`: a profile file document (DESIGN v2.24),
+/// read by the same rules as a file in the profiles folder, written back
+/// with its numbers verbatim first. A built-in profile's id is refused, so
+/// a script cannot pass for a pad the app drives itself.
+fn register_device(profile: Option<&JsonValue>) -> Result<ClientMessage, ClientMessageFailure> {
+    let malformed = |reason: &str| ClientMessageFailure::MalformedProfile(reason.to_owned());
+    let profile = match profile {
+        Some(profile @ JsonValue::Object(_)) => profile,
+        _ => return Err(malformed("registerDevice must carry a \"profile\" object.")),
+    };
+    let text = json::write_verbatim(profile).map_err(|_| malformed("It isn't valid JSON."))?;
+    let file = parse_profile_file(&text).map_err(|reason| malformed(&reason))?;
+    if BUILT_IN_PROFILE_IDS.contains(&file.profile.id.as_str()) {
+        return Err(malformed(&format!(
+            "Its id \"{}\" belongs to a built-in profile.",
+            file.profile.id
+        )));
+    }
+    Ok(ClientMessage::RegisterDevice(Box::new(file)))
 }
 
 /// A hello's `protocol` as Swift read it, `(as? NSNumber)?.intValue ?? 0`:

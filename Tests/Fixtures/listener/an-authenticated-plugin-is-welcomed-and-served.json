@@ -57,7 +57,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },
@@ -103,7 +103,7 @@
           "connection": 1,
           "message": {
             "type": "welcome",
-            "protocol": 0,
+            "protocol": 1,
             "app": "PowerUp",
             "version": "1.4.0"
           }
@@ -252,7 +252,7 @@
             "hex": "81ad00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"wrong\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"wrong\",\"protocol\":1}"
           }
         ]
       },
@@ -362,7 +362,7 @@
       "receive": {
         "connection": 2,
         "bytes": {
-          "hex": "2274797065223a2268656c6c6f222c22746f6b656e223a22736563726574222c2270726f746f636f6c223a307d"
+          "hex": "2274797065223a2268656c6c6f222c22746f6b656e223a22736563726574222c2270726f746f636f6c223a317d"
         }
       },
       "reason": "The rest: the hello is read.",
@@ -402,7 +402,7 @@
             "hex": "81ae00000000"
           },
           {
-            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":0}"
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
           }
         ]
       },
