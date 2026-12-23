@@ -10,6 +10,11 @@ import json
 import os
 import sys
 
+# The CLI's pipes are UTF-8 on every OS; Python's default on Windows is the
+# ANSI code page, which would garble the prompt.
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 model = "claude-fake-1"
 
