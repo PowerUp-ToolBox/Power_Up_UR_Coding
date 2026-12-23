@@ -215,12 +215,15 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
         case xboxID: return xbox
         case genericGamepadID: return genericGamepad
         case keyboardID: return keyboard
+        case mediaKeysID: return mediaKeys
         default: return dualSense
         }
     }
 
     static let keyboard = builtIn(id: keyboardID)
         ?? DeviceProfile(id: keyboardID, displayName: "Keyboard (F13–F24)", controls: [])
+    static let mediaKeys = builtIn(id: mediaKeysID)
+        ?? DeviceProfile(id: mediaKeysID, displayName: "Media Keys", controls: [])
 }
 
 extension ControlDescriptor {

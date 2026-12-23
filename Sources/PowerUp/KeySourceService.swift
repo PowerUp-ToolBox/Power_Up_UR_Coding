@@ -1,28 +1,36 @@
 import Foundation
+import AppKit
 import CoreGraphics
 import Carbon.HIToolbox
+import ApplicationServices
 
-/// The keyboard profile's input source on macOS (DESIGN v2.21, v2.22): F13 to
-/// F24 from any keyboard, pedal or macropad, delivered beside the Controller
-/// slot. A session event tap that only listens sees the keys while any app is
-/// in front; it never consumes them, and it is installed only while the
-/// profile is on. The ⌘ shortcuts stay window-local in AppState's own key
-/// monitor, untouched by this.
+/// A key-profile input source on macOS, beside the Controller slot (DESIGN
+/// v2.21–v2.23). Two exist:
 ///
-/// Key events become control phases through the core's key rule
-/// (`keys::KeyState`): autorepeat, duplicate downs and ⌘/⌃/⌥ presses are
-/// ignored, so one hold of F13 is one capture.
+/// - **keyboard** (`KeySourceService()`): F13–F20 from any keyboard, pedal
+///   or macro pad, through a session event tap that only listens and needs
+///   Input Monitoring. Keys still reach the app in front.
+/// - **media keys** (`KeySourceService.mediaKeys(remote:)`): play/pause,
+///   next, previous, volume and mute, through a tap that **consumes** each
+///   media key given an action, so the music app no longer sees it. A tap
+///   that consumes needs Accessibility, asked for through Remote Control's
+///   existing trust flow (`RemoteControlService.requestAXTrust`).
+///
+/// Each tap is installed only while its profile is on. Key events become
+/// control phases through the core's key rule (`keys::KeyState`), so
+/// autorepeat, duplicate downs and ⌘/⌃/⌥ presses are ignored. The ⌘
+/// shortcuts stay window-local in AppState's own key monitor.
 @MainActor
 final class KeySourceService: ObservableObject {
 
-    /// Where the keyboard profile stands, for Settings → Devices.
+    /// Where the profile stands, for Settings → Devices.
     enum Status: Equatable {
         /// The profile is off; no tap is installed.
         case off
-        /// The profile is on but macOS has not granted Input Monitoring, so
-        /// no tap could be installed. Settings explains and offers the prompt.
+        /// The profile is on but macOS has not granted the permission its tap
+        /// needs. Settings explains and offers the prompt.
         case needsPermission
-        /// The tap is installed and listening.
+        /// The tap is installed.
         case listening
         /// The profile is on and permitted, but the tap could not be created.
         case unavailable
@@ -30,23 +38,58 @@ final class KeySourceService: ObservableObject {
 
     @Published private(set) var status: Status = .off
 
-    /// A press or release of a keyboard-profile key, as (profile id, control
-    /// id, phase): `("keyboard", "f13", .began)`.
+    /// The profile this source delivers: `keyboard` or `media-keys`.
+    let profileID: String
+
+    /// A press or release of one of the profile's keys, as (profile id,
+    /// control id, phase): `("keyboard", "f13", .began)`.
     var onKeyPhase: ((String, String, ControlPhase) -> Void)?
 
+    /// Whether a key of the profile is taken from other apps (consuming taps
+    /// only): AppState answers true for a key mapped to an action. Nil, or a
+    /// listen-only tap, takes nothing.
+    var shouldConsume: ((String) -> Bool)?
+
     private let tap: any KeyEventTapping
-    private let access: any InputMonitoringAccess
+    private let access: any KeyTapAccess
+    private let controlForKeyCode: (Int64) -> String?
     private var keyState = CoreBridge.KeyState()
+    /// The keys whose down was consumed: their repeats and up are too, and
+    /// nothing else is.
+    private var consumed: Set<String> = []
     private var wantsOn = false
 
-    /// nil means the real thing: a listen-only session tap and the system's
-    /// Input Monitoring check. Tests pass a fake tap.
-    init(tap: (any KeyEventTapping)? = nil, access: (any InputMonitoringAccess)? = nil) {
-        self.tap = tap ?? SessionKeyTap()
-        self.access = access ?? SystemInputMonitoringAccess()
+    /// The keyboard (F13–F20) source. nil means the real thing: a listen-only
+    /// session tap and the system's Input Monitoring check. Tests pass fakes.
+    convenience init(tap: (any KeyEventTapping)? = nil, access: (any KeyTapAccess)? = nil) {
+        self.init(profileID: DeviceProfile.keyboardID,
+                  tap: tap ?? SessionKeyTap(kind: .functionKeys),
+                  access: access ?? SystemInputMonitoringAccess(),
+                  controlForKeyCode: Self.keyboardControl(forKeyCode:))
     }
 
-    /// Turns the profile on or off. On installs the tap when Input Monitoring
+    /// The media-keys source: a consuming tap, gated on Accessibility through
+    /// Remote Control's trust flow. Tests pass a fake tap and access.
+    static func mediaKeys(remote: RemoteControlService,
+                          tap: (any KeyEventTapping)? = nil,
+                          access: (any KeyTapAccess)? = nil) -> KeySourceService {
+        KeySourceService(profileID: DeviceProfile.mediaKeysID,
+                         tap: tap ?? SessionKeyTap(kind: .mediaKeys),
+                         access: access ?? RemoteAccessibilityAccess(remote: remote),
+                         controlForKeyCode: Self.mediaControl(forKeyType:))
+    }
+
+    init(profileID: String, tap: any KeyEventTapping, access: any KeyTapAccess,
+         controlForKeyCode: @escaping (Int64) -> String?) {
+        self.profileID = profileID
+        self.tap = tap
+        self.access = access
+        self.controlForKeyCode = controlForKeyCode
+    }
+
+    var isEnabled: Bool { wantsOn }
+
+    /// Turns the profile on or off. On installs the tap when the permission
     /// is granted and otherwise waits in `.needsPermission` without prompting;
     /// off removes the tap and releases any key still held.
     func setEnabled(_ enabled: Bool) {
@@ -59,10 +102,10 @@ final class KeySourceService: ObservableObject {
         }
     }
 
-    /// Asks macOS for Input Monitoring (the one prompt, shown only after the
+    /// Asks macOS for the permission (the one prompt, shown only after the
     /// person read Settings' explanation and clicked), then installs the tap
-    /// if it was granted. macOS often grants only after a relaunch; the status
-    /// stays `.needsPermission` until then.
+    /// if it was granted. A grant that arrives later is picked up by
+    /// `refreshPermission()`.
     func requestPermission() {
         guard wantsOn else { return }
         _ = access.request()
@@ -85,7 +128,7 @@ final class KeySourceService: ObservableObject {
             return
         }
         let installed = tap.install { [weak self] event in
-            self?.receive(event)
+            self?.receive(event) ?? false
         }
         status = installed ? .listening : .unavailable
     }
@@ -95,32 +138,44 @@ final class KeySourceService: ObservableObject {
         releaseHeldKeys()
     }
 
-    private func receive(_ event: KeyTapEvent) {
+    /// Handles one tap event; true when the event is to be consumed.
+    private func receive(_ event: KeyTapEvent) -> Bool {
         switch event {
         case .key(let keyCode, let down, let isRepeat, let hasCommandModifier):
-            guard let control = Self.keyboardControl(forKeyCode: keyCode) else { return }
+            guard let control = controlForKeyCode(keyCode) else { return false }
             let step = CoreBridge.keyStep(
-                profileID: DeviceProfile.keyboardID, state: keyState,
+                profileID: profileID, state: keyState,
                 event: CoreBridge.KeyEvent(key: control, down: down, isRepeat: isRepeat,
                                            hasCommandModifier: hasCommandModifier))
             keyState = step.state
             if let phase = step.phase {
-                onKeyPhase?(DeviceProfile.keyboardID, phase.control, phase.phase)
+                onKeyPhase?(profileID, phase.control, phase.phase)
             }
+            // A first down is taken when it began a phase and the key has an
+            // action, so a ⌘/⌃/⌥ press passes through (v2.21 C); its repeats
+            // and its up follow the down.
+            if down, !isRepeat, step.phase?.phase == .began, shouldConsume?(control) ?? false {
+                consumed.insert(control)
+                return true
+            }
+            if !down { return consumed.remove(control) != nil }
+            return consumed.contains(control)
         case .disabled:
             // macOS turned the tap off (a slow callback, or secure input).
             // Releases may have been missed meanwhile, so a held key is let
             // go rather than left owning a capture; then listening resumes.
             releaseHeldKeys()
             if wantsOn { tap.reenable() }
+            return false
         }
     }
 
     private func releaseHeldKeys() {
         let held = CoreBridge.keyReleaseAll(keyState)
         keyState = CoreBridge.KeyState()
+        consumed = []
         for control in held {
-            onKeyPhase?(DeviceProfile.keyboardID, control, .ended)
+            onKeyPhase?(profileID, control, .ended)
         }
     }
 
@@ -137,6 +192,21 @@ final class KeySourceService: ObservableObject {
         case kVK_F18: return "f18"
         case kVK_F19: return "f19"
         case kVK_F20: return "f20"
+        default: return nil
+        }
+    }
+
+    /// The media-keys control an `NX_KEYTYPE_*` value (IOKit's
+    /// `ev_keymap.h`) is, or nil. Fast-forward and rewind are not in the
+    /// profile and pass through.
+    nonisolated static func mediaControl(forKeyType keyType: Int64) -> String? {
+        switch keyType {
+        case 16: return "play-pause"      // NX_KEYTYPE_PLAY
+        case 17: return "next-track"      // NX_KEYTYPE_NEXT
+        case 18: return "previous-track"  // NX_KEYTYPE_PREVIOUS
+        case 0: return "volume-up"        // NX_KEYTYPE_SOUND_UP
+        case 1: return "volume-down"      // NX_KEYTYPE_SOUND_DOWN
+        case 7: return "mute"             // NX_KEYTYPE_MUTE
         default: return nil
         }
     }
@@ -158,7 +228,8 @@ final class KeySourceService: ObservableObject {
 
 // MARK: - Seams
 
-/// One event from a key tap.
+/// One event from a key tap. For a media key, `keyCode` is its
+/// `NX_KEYTYPE_*` value.
 enum KeyTapEvent: Equatable {
     case key(keyCode: Int64, down: Bool, isRepeat: Bool, hasCommandModifier: Bool)
     /// macOS disabled the tap (on timeout or user input); it must be
@@ -171,42 +242,77 @@ enum KeyTapEvent: Equatable {
 @MainActor
 protocol KeyEventTapping: AnyObject {
     var isInstalled: Bool { get }
-    /// Installs the tap; false when macOS refused to create it.
-    func install(_ handler: @escaping (KeyTapEvent) -> Void) -> Bool
+    /// Installs the tap; false when macOS refused to create it. The handler
+    /// answers whether to consume the event (a listen-only tap ignores it).
+    func install(_ handler: @escaping (KeyTapEvent) -> Bool) -> Bool
     func remove()
     func reenable()
 }
 
-/// Input Monitoring, the permission a listen-only key tap needs.
-protocol InputMonitoringAccess {
+/// The permission a tap needs: Input Monitoring for a listen-only tap,
+/// Accessibility for one that consumes.
+@MainActor
+protocol KeyTapAccess {
     func isGranted() -> Bool
     /// Shows the system prompt (once per app identity); true when granted.
     func request() -> Bool
 }
 
-struct SystemInputMonitoringAccess: InputMonitoringAccess {
+struct SystemInputMonitoringAccess: KeyTapAccess {
     func isGranted() -> Bool { CGPreflightListenEventAccess() }
     func request() -> Bool { CGRequestListenEventAccess() }
 }
 
-/// A listen-only session event tap for key downs and ups, on the main run
-/// loop, so its callback runs on the main thread.
+/// Accessibility through Remote Control's trust flow, so PowerUp has one
+/// Accessibility prompt path (#190): `requestAXTrust` prompts and keeps
+/// re-checking, and its published `axTrusted` is what Settings shows.
+struct RemoteAccessibilityAccess: KeyTapAccess {
+    let remote: RemoteControlService
+
+    func isGranted() -> Bool { AXIsProcessTrusted() }
+    func request() -> Bool {
+        remote.requestAXTrust()
+        return remote.axTrusted
+    }
+}
+
+/// A session event tap on the main run loop, so its callback runs on the
+/// main thread: listen-only for F-keys, consuming for media keys (which
+/// arrive as `NX_SYSDEFINED` events, subtype 8).
 @MainActor
 final class SessionKeyTap: KeyEventTapping {
+    enum Kind {
+        case functionKeys, mediaKeys
+    }
+
+    let kind: Kind
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
-    private var handler: ((KeyTapEvent) -> Void)?
+    private var handler: ((KeyTapEvent) -> Bool)?
+
+    init(kind: Kind) {
+        self.kind = kind
+    }
 
     var isInstalled: Bool { port != nil }
 
-    func install(_ handler: @escaping (KeyTapEvent) -> Void) -> Bool {
+    func install(_ handler: @escaping (KeyTapEvent) -> Bool) -> Bool {
         guard port == nil else { return true }
         self.handler = handler
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+        let mask: CGEventMask
+        let options: CGEventTapOptions
+        switch kind {
+        case .functionKeys:
+            mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+            options = .listenOnly
+        case .mediaKeys:
+            mask = CGEventMask(1 << SessionKeyTap.systemDefinedType)
+            options = .defaultTap
+        }
         let context = Unmanaged.passUnretained(self).toOpaque()
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap,
-                                           place: .tailAppendEventTap,
-                                           options: .listenOnly,
+                                           place: kind == .mediaKeys ? .headInsertEventTap : .tailAppendEventTap,
+                                           options: options,
                                            eventsOfInterest: mask,
                                            callback: sessionKeyTapCallback,
                                            userInfo: context) else {
@@ -234,33 +340,59 @@ final class SessionKeyTap: KeyEventTapping {
         if let port { CGEvent.tapEnable(tap: port, enable: true) }
     }
 
-    fileprivate func deliver(_ event: KeyTapEvent) {
-        handler?(event)
+    /// `NX_SYSDEFINED`, the event type media keys arrive as; CGEventType has
+    /// no case for it.
+    nonisolated static let systemDefinedType: UInt32 = 14
+
+    /// Delivers one event; true to consume it. A listen-only tap never does.
+    fileprivate func deliver(_ event: KeyTapEvent) -> Bool {
+        let consume = handler?(event) ?? false
+        return kind == .mediaKeys && consume
+    }
+
+    /// The event a raw tap event is, or nil for one PowerUp ignores.
+    nonisolated static func tapEvent(type: CGEventType, event: CGEvent) -> KeyTapEvent? {
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            return .disabled
+        case .keyDown, .keyUp:
+            return .key(keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+                        down: type == .keyDown,
+                        isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                        hasCommandModifier: hasCommandModifier(event.flags))
+        default:
+            guard type.rawValue == systemDefinedType,
+                  let ns = NSEvent(cgEvent: event), ns.subtype.rawValue == 8 else { return nil }
+            return mediaKeyEvent(data1: ns.data1, flags: event.flags)
+        }
+    }
+
+    /// Decodes an `NX_SYSDEFINED` subtype-8 event's `data1`: the key type in
+    /// bits 16–31, the state in bits 8–15 (0xA down, 0xB up) and the repeat
+    /// flag in bit 0.
+    nonisolated static func mediaKeyEvent(data1: Int, flags: CGEventFlags) -> KeyTapEvent? {
+        let keyType = Int64((data1 & 0xFFFF_0000) >> 16)
+        let state = (data1 & 0xFF00) >> 8
+        guard state == 0xA || state == 0xB else { return nil }
+        return .key(keyCode: keyType, down: state == 0xA, isRepeat: data1 & 0x1 != 0,
+                    hasCommandModifier: hasCommandModifier(flags))
+    }
+
+    nonisolated static func hasCommandModifier(_ flags: CGEventFlags) -> Bool {
+        flags.contains(.maskCommand) || flags.contains(.maskControl) || flags.contains(.maskAlternate)
     }
 }
 
 /// The C callback: runs on the main run loop (the source is added there), so
-/// it assumes main-actor isolation synchronously and keeps event order.
+/// it assumes main-actor isolation synchronously, keeps event order and
+/// answers in time whether to consume.
 private func sessionKeyTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                                    userInfo: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
-    guard let userInfo else { return Unmanaged.passUnretained(event) }
-    let tapEvent: KeyTapEvent
-    switch type {
-    case .tapDisabledByTimeout, .tapDisabledByUserInput:
-        tapEvent = .disabled
-    case .keyDown, .keyUp:
-        let flags = event.flags
-        tapEvent = .key(keyCode: event.getIntegerValueField(.keyboardEventKeycode),
-                        down: type == .keyDown,
-                        isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
-                        hasCommandModifier: flags.contains(.maskCommand)
-                            || flags.contains(.maskControl)
-                            || flags.contains(.maskAlternate))
-    default:
+    guard let userInfo, let tapEvent = SessionKeyTap.tapEvent(type: type, event: event) else {
         return Unmanaged.passUnretained(event)
     }
-    MainActor.assumeIsolated {
+    let consume = MainActor.assumeIsolated {
         Unmanaged<SessionKeyTap>.fromOpaque(userInfo).takeUnretainedValue().deliver(tapEvent)
     }
-    return Unmanaged.passUnretained(event)
+    return consume ? nil : Unmanaged.passUnretained(event)
 }

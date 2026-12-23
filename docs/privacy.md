@@ -33,6 +33,9 @@ Here is exactly where your data goes:
   as it arrives, nothing you type is recorded or stored, and every key still
   reaches the app you are typing in. With the switch off, PowerUp doesn't
   listen at all.
+- With **Media Keys** turned on, PowerUp sees only the media keys, and only
+  takes the ones you gave an action. This needs Accessibility, the same
+  access Remote Control uses.
 
 ## The local listener
 

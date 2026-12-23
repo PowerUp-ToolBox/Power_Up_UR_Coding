@@ -4354,3 +4354,63 @@ A wrong type reads as `false`. `config/round-trip.json` pins all three.
 - **Buttons.** Settings → Buttons has a "Keys" profile tab.
 
 ⌘ shortcuts are untouched: they stay window-local in AppState's own monitor.
+
+# v2.23 addendum — the macOS media-keys source (#190)
+
+Spec #107 step 4.2.3, building on v2.21 and v2.22.
+
+**A. Config.** `mediaKeysEnabled` (v2.22 A) turns the media-keys profile on.
+It is off by default.
+
+**B. The tap.**
+
+- **Source.** `KeySourceService.mediaKeys(remote:)` is a second
+  `KeySourceService`, for profile `media-keys`. Its `SessionKeyTap(kind:
+  .mediaKeys)` is a `.defaultTap` at the head of the session, for
+  `NX_SYSDEFINED` (type 14), subtype 8.
+- **Decoding.** `data1` carries:
+  - the `NX_KEYTYPE_*` in bits 16–31,
+  - 0xA for down and 0xB for up in bits 8–15,
+  - repeat in bit 0.
+- **Controls.** The key types map as follows. Fast-forward and rewind pass
+  through.
+
+  | Key type | Control |
+  |---|---|
+  | `PLAY` (16) | `play-pause` |
+  | `NEXT` (17) | `next-track` |
+  | `PREVIOUS` (18) | `previous-track` |
+  | `SOUND_UP` (0) | `volume-up` |
+  | `SOUND_DOWN` (1) | `volume-down` |
+  | `MUTE` (7) | `mute` |
+- **What is taken.** A first down that began a phase is consumed **only when
+  its key's resolved action is not `none`** (`shouldConsume`, answered by
+  AppState). Its repeats and its up follow it. Nothing else is taken:
+  - a media key left unbound keeps playing music and changing the volume;
+  - a press with ⌘, ⌃ or ⌥ passes through.
+
+  The default layout binds nothing (v2.21 B), so turning the profile on
+  takes nothing until a key is mapped.
+- **Listen-only stays listen-only.** The keyboard tap from v2.22 never
+  consumes, whatever its source answers.
+
+**C. Trust.**
+
+- **Permission.** A consuming tap needs Accessibility.
+  `RemoteAccessibilityAccess` checks `AXIsProcessTrusted()` and prompts
+  through `RemoteControlService.requestAXTrust()`, the same prompt and
+  re-check loop as Remote Control. PowerUp has one Accessibility prompt path.
+- **Picking up a grant.** `syncKeySources()` re-checks a source that is
+  waiting for its permission on every derived update. AppState already
+  observes `remote`, so the grant the re-check loop finds installs the tap.
+
+**D. UI.**
+
+- **Devices.** Settings → Devices has a "Media Keys" section: the toggle, the
+  blunt copy about taking mapped keys from every other app, and Grant Access
+  with the signing note.
+- **Buttons.** Settings → Buttons has a "Media Keys" tab.
+
+**Not verified live.** On macOS 27, consuming `NX_SYSDEFINED` in a session tap
+keeps the key from Music. This is the long-standing mechanism, but it is not
+yet checked on this OS: the manual check in #190 covers it.
