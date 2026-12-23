@@ -403,14 +403,13 @@ mod imp {
             if steps.is_empty() {
                 return Ok(());
             }
+            // The injector stays process-agnostic for `Foreground` (the
+            // app's RemoteWorker refuses while a PowerUp window has focus,
+            // DESIGN v2.56 B; tests/typing_window.rs types into a window of
+            // its own process). A named target never picks one of this
+            // process's windows: `visit` leaves them out.
             if let InjectionTarget::App(name) = target {
                 bring_forward(name)?;
-            }
-            // SAFETY: a plain query.
-            if is_own(unsafe { GetForegroundWindow() }) {
-                return Err(PlatformError::Failed(String::from(
-                    "PowerUp's own window is in front — click into your terminal first, then press again.",
-                )));
             }
             let held: Vec<u16> = MODIFIERS
                 .iter()

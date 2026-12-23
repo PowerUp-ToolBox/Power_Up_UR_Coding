@@ -7238,10 +7238,13 @@ remote mode now works there, without hook read-back (G).
   your terminal first, then press again."), an Error bubble as in A. A
   named window is the injector's to pick, and both leave PowerUp's own
   windows out of the search: `WindowsInjector` skips windows of the
-  current process (`GetWindowThreadProcessId`) and refuses when the window
-  in front is its own after bringing one forward; `X11Injector` skips
-  windows whose `_NET_WM_PID` is its own. The portal and uinput have no
-  window list; the worker's check covers them.
+  current process (`GetWindowThreadProcessId`), so the window it brings
+  forward is never PowerUp's; `X11Injector` skips windows whose
+  `_NET_WM_PID` is its own. The injectors don't check the window in front
+  themselves: that stays the worker's job, so an injector keeps typing into
+  a window of its own process when asked (`powerup-platform-windows`'
+  `tests/typing_window.rs` does exactly that). The portal and uinput have
+  no window list; the worker's check covers them.
 
 **C. Route and cmux (`powerup_app::remote`).** Swift's rules, copied:
 
@@ -7376,7 +7379,7 @@ window.
   `remoteTargetRows` marks unavailable kinds but
   keeps the chosen one, `remoteWorkspaceRows` keeps a pinned ref that is
   away, `workspaceName`, and `settingValue` of the new keys.
-- Ledger: the Evidence of HK-038, HK-204, HK-208 and HK-209 names the app's tests;
+- Ledger: the Evidence of HK-035, HK-038, HK-039, HK-204, HK-208 and HK-209 names the app's tests;
   the rows stay "stays in Swift" (v2.14 C), because this is a private copy.
 
 **I. Left for the maintainer.**
