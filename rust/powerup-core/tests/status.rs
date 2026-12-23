@@ -136,3 +136,26 @@ fn remote_turn_cases() {
 fn the_remote_turn_expiry_is_fifteen_minutes() {
     assert_eq!(REMOTE_TURN_EXPIRY_SECONDS, 900.0);
 }
+
+#[test]
+fn light_color_cases() {
+    let file = "light-color.json";
+    let failures: Vec<String> = case_table("status", file)
+        .cases
+        .iter()
+        .filter_map(|case| {
+            let input = &case.input;
+            let status = support::status_from(input["status"].as_str().unwrap_or_default());
+            let color =
+                powerup_core::platform::drive::light_color(status, flag(input, "lightEnabled"));
+            check(
+                file,
+                &case.name,
+                &case.reason,
+                &case.expected,
+                &serde_json::json!(color),
+            )
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

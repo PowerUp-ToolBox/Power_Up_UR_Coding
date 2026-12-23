@@ -254,6 +254,15 @@ extension CoreBridge {
     // MARK: Status
 
     /// The status precedence (HK-121); `.noController` when the core fails.
+    /// The light the controller in the slot shows for a status, dark when
+    /// the light is off (DESIGN v2.30); dark when the core fails.
+    static func statusLightColor(_ status: AppStatus, lightEnabled: Bool) -> (r: Float, g: Float, b: Float) {
+        call("statusLightColor", fallback: (0, 0, 0)) {
+            let color = try PowerUpCore.statusLightColor(status: status.core, lightEnabled: lightEnabled)
+            return (Float(color.red), Float(color.green), Float(color.blue))
+        }
+    }
+
     static func derivedStatus(controllerConnected: Bool, isPTTActive: Bool, isSpeaking: Bool,
                               isWorking: Bool) -> AppStatus {
         call("derivedStatus", fallback: .noController) {

@@ -77,6 +77,28 @@ final class StatusDerivationTests: XCTestCase {
         }
     }
 
+    struct LightInput: Decodable {
+        let status: String
+        let lightEnabled: Bool
+    }
+
+    func testLightColorTableMatchesFixture() throws {
+        let fileName = "light-color.json"
+        let file = try TextSafetyFixtures.load(fileName, area: "status", input: LightInput.self, expected: [Double].self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        let statuses: [AppStatus] = [.noController, .idle, .listening, .thinking, .speaking]
+        for fixtureCase in file.cases {
+            guard let status = statuses.first(where: { Self.fixtureName($0) == fixtureCase.input.status }) else {
+                XCTFail("\(fileName): unknown status \(fixtureCase.input.status)"); continue
+            }
+            let color = CoreBridge.statusLightColor(status, lightEnabled: fixtureCase.input.lightEnabled)
+            let actual = [Double(color.r), Double(color.g), Double(color.b)].map { ($0 * 1e6).rounded() / 1e6 }
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+        }
+    }
+
     func testPrecedenceTableMatchesFixture() throws {
         let file = try TextSafetyFixtures.load(Self.derivationFile, area: "status",
                                                input: DerivationInput.self, expected: String.self)

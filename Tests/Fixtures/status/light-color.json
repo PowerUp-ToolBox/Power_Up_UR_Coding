@@ -1,0 +1,99 @@
+{
+  "description": "The light a controller in the Controller slot shows for each status, each channel 0 to 1 (DESIGN v1, v2.30). The slot rule (only the controller in the slot is lit, every other connected one is dark) is platform::drive::show_status, tested with the mocks in rust/powerup-core/tests/platform.rs.",
+  "function": "platform::drive::light_color(status, light_enabled) (Swift: CoreBridge.statusLightColor, which AppState.lightColor calls) \u2014 input {status, lightEnabled}, expected [red, green, blue]",
+  "verifiedBy": "rust/powerup-core/tests/status.rs light_color_cases and Tests/PowerUpTests/StatusDerivationTests.swift testLightColorTableMatchesFixture; the values are AppState.applyLight's before the move.",
+  "capturedAgainst": "PowerUp macOS app at the v2.29 stack, 2026-12-22",
+  "cases": [
+    {
+      "name": "noController with the light on",
+      "input": {
+        "status": "noController",
+        "lightEnabled": true
+      },
+      "expected": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "reason": "With no controller there is nothing to light; a pad that connects goes dark until the status changes."
+    },
+    {
+      "name": "idle with the light on",
+      "input": {
+        "status": "idle",
+        "lightEnabled": true
+      },
+      "expected": [
+        0.0,
+        1.0,
+        0.2
+      ],
+      "reason": "Green: connected and waiting (DESIGN v1 light table)."
+    },
+    {
+      "name": "listening with the light on",
+      "input": {
+        "status": "listening",
+        "lightEnabled": true
+      },
+      "expected": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "reason": "Red: the microphone is open, so the person can see it is."
+    },
+    {
+      "name": "thinking with the light on",
+      "input": {
+        "status": "thinking",
+        "lightEnabled": true
+      },
+      "expected": [
+        1.0,
+        0.45,
+        0.0
+      ],
+      "reason": "Orange: the harness is working."
+    },
+    {
+      "name": "speaking with the light on",
+      "input": {
+        "status": "speaking",
+        "lightEnabled": true
+      },
+      "expected": [
+        0.55,
+        0.0,
+        1.0
+      ],
+      "reason": "Purple: a reply is being read aloud."
+    },
+    {
+      "name": "idle with the light off",
+      "input": {
+        "status": "idle",
+        "lightEnabled": false
+      },
+      "expected": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "reason": "With lightEnabled off every status is dark, so the pad never shows a color the person turned off."
+    },
+    {
+      "name": "listening with the light off",
+      "input": {
+        "status": "listening",
+        "lightEnabled": false
+      },
+      "expected": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "reason": "With lightEnabled off every status is dark, so the pad never shows a color the person turned off."
+    }
+  ]
+}

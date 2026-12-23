@@ -1,0 +1,31 @@
+# The Windows platform adapters (spec #102, DESIGN v2.30): what the Windows
+# app does for the core. Stubs for now, plus a developer harness that lists
+# the machine's audio devices and game controllers. It builds on every OS
+# (the Windows code is behind cfg(windows)), so the workspace stays one.
+[package]
+name = "powerup-platform-windows"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+powerup-core = { path = "../powerup-core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+] }
+
+[[bin]]
+name = "powerup-dev"
+path = "src/bin/powerup-dev.rs"
+
+[lints]
+workspace = true
