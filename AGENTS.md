@@ -71,8 +71,22 @@ clearly without them. CI runs the cargo job on macOS, Windows and Linux.
 - **Workspace.** `rust/` holds `powerup-core` (the logic), `powerup-core-ffi`
   (the uniffi bridge the macOS app links), `powerup-platform-windows` (the
   Windows platform adapters and the `powerup-dev` harness; it builds on every
-  OS, its Windows code behind `cfg(windows)`) and `uniffi-bindgen` (generates
-  the Swift side). The compiler is pinned in `rust/rust-toolchain.toml`.
+  OS, its Windows code behind `cfg(windows)`), `powerup-app` (the Tauri v2
+  app for Windows and Linux) and `uniffi-bindgen` (generates the Swift side).
+  The compiler is pinned in `rust/rust-toolchain.toml`.
+- **The Tauri app.** `powerup-app` is not a default workspace member, so
+  plain `cargo build` and `cargo test` skip it. Build it with
+  `cargo build -p powerup-app` (Linux needs WebKitGTK 4.1:
+  `libwebkit2gtk-4.1-dev`). Its front end is static files in `ui/`, with no
+  build step and no npm dependencies, and it reaches the Rust side only
+  through the typed IPC in `src/ipc.rs`. `node --test ui-tests/` (run from
+  `rust/powerup-app`) checks the view rules. On a Mac, build it with
+  `TAURI_CONFIG='{"identifier":"com.powerup.tauri-dev"}'` so its web view
+  data never shares the macOS app's bundle id. It keeps its files in
+  `~/Library/Application Support/PowerUp (Tauri dev)` there, never the
+  macOS app's.
+  A cross-check for Windows from another OS needs `llvm-rc` for the app's
+  Windows resource. CI's Windows job builds it natively.
 - **Platform adapters.** `powerup_core::platform` defines them as traits, with
   mocks in `platform::mock` and the rules on top of them in `platform::drive`.
   Logic tests use the mocks, never hardware. To check Windows code from

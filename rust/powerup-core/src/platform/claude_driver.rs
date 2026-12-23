@@ -86,6 +86,17 @@ impl ClaudeDriver {
         self.run(host, effects)
     }
 
+    pub fn set_permission_mode(
+        &mut self,
+        host: &mut dyn ProcessHost,
+        mode: &str,
+    ) -> Vec<HarnessEvent> {
+        let effects = self
+            .adapter
+            .set_permission_mode(mode, self.current.is_some());
+        self.run(host, effects)
+    }
+
     pub fn interrupt(&mut self, host: &mut dyn ProcessHost) -> Vec<HarnessEvent> {
         let effects = self.adapter.interrupt(self.current.is_some());
         self.run(host, effects)
