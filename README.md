@@ -72,6 +72,7 @@ straight to Claude, **⌘↩** sends.
 |---|---|
 | [Getting started](docs/getting-started.md) | Requirements, building, first run, permissions |
 | [Buttons & controls](docs/controls.md) | Full default mapping, dictate→review→send, cycle model/effort/permission, interrupting |
+| [Devices](docs/devices.md) | The three slots, adding a controller with a profile file or a script, the plugin list, testing a device |
 | [Voice & speech](docs/voice.md) | Multilingual read-back, getting a better voice, spoken-length limit |
 | [Harnesses](docs/harnesses.md) | Driving agents beyond Claude Code (opencode & other ACP agents), controller-button tool approval |
 | [Remote Control mode](docs/remote-control.md) | Driving an existing session in cmux or a terminal, hooks setup, Accessibility & stable signing |
