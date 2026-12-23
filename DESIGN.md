@@ -4108,3 +4108,24 @@ real Claude Code session read back on the configured port, and a plugin
 (`websocat`) driving that app, is the manual check; agents may not connect
 to, signal or stop the user's running PowerUp or its port, so no agent
 runs it. With #163 every ticket of stage 2.6 has landed.
+
+# v2.16 addendum — the ACP adapter ignores SIGPIPE (#209)
+
+Recorded 2026-12-21 for issue #209. Supersedes v2.13 D's "`ACPAdapter`
+still never ignores SIGPIPE (only `ClaudeService.spawn` does)" and the
+rest of that paragraph's description of the gap.
+
+- `ACPAdapter.spawn` ignores SIGPIPE (`signal(SIGPIPE, SIG_IGN)`) before
+  it starts the agent, on every spawn, privately in `ACPAdapter.swift`.
+  A line written to an agent that has already exited (a permission answer
+  or `session/cancel` racing its exit) now fails quietly, as the write's
+  `try?` expects, and the exit is reported as before, instead of the
+  signal terminating the app in a run that never spawned the Claude
+  adapter. `ClaudeService` keeps its once-per-process ignore (HK-268).
+- The disposition is process-wide, so this also covers any other pipe
+  the app writes to after an ACP spawn; nothing else changes. The core is
+  not involved: this is the Swift executor's process handling (HK-411).
+- `ACPAdapterSIGPIPETests` pins it: with SIGPIPE at its default action,
+  the adapter writes `session/new` to an agent that closed its stdin
+  after `initialize`, and the test process must survive and see `ended`.
+  Before the fix that test process died of signal 13.

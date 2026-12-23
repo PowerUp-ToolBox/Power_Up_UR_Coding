@@ -186,11 +186,13 @@ final class ACPAdapter: ObservableObject, HarnessAdapter {
     }
 
     /// Spawns the agent with three pipes. The core hears `spawned` or
-    /// `spawnFailed` before anything else happens. Unlike
-    /// `ClaudeService.spawn` it does not ignore SIGPIPE, so a run that only
-    /// spawns ACP agents keeps the default action (HK-411, a gap kept as it
-    /// was before slice 2.4).
+    /// `spawnFailed` before anything else happens. SIGPIPE is ignored first,
+    /// as `ClaudeService.spawn` does, so a line written to an agent that has
+    /// already exited fails quietly even in a run that never spawned the
+    /// Claude adapter (#209, HK-411).
     private func spawn(generation: UInt64, executable: String, arguments: [String], projectDir: URL) {
+        ACPAdapter.ignoreSIGPIPE()
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)
         proc.arguments = arguments
@@ -254,6 +256,13 @@ final class ACPAdapter: ObservableObject, HarnessAdapter {
         lines = queue
         // initialize goes out and the start watchdog is armed.
         run(core.spawned(generation: generation))
+    }
+
+    /// SIGPIPE would otherwise kill the app when a write reaches an agent
+    /// that stopped reading. Set on every spawn rather than once: it is
+    /// idempotent, and it holds even if something reset the disposition.
+    private static func ignoreSIGPIPE() {
+        signal(SIGPIPE, SIG_IGN)
     }
 
     // MARK: - Incoming
