@@ -117,6 +117,11 @@ pub const KEY_HOLD_PREFIX: &str = "keyboard/";
 /// The notice when two holds cancel a recording (#175).
 pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
 
+/// Why Settings → Plugins shows the ACP harnesses unavailable: this app
+/// refuses to start them (DESIGN v2.52). The web view puts "Unavailable
+/// here: " in front.
+const ACP_UNAVAILABLE: &str = "the Windows and Linux app runs Claude Code only for now.";
+
 /// The mapping a profile's presses resolve to: what is stored, else its
 /// built-in layout (macOS `effectiveMapping`, with the DualSense's
 /// shipped layout as its fallback, as `resolve_action_or_default` has).
@@ -791,6 +796,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                     let events = self.driver.start(&mut self.host, &configuration);
                     self.feed(events, out);
                 }
+                // This app doesn't run ACP agents yet, so `plugins()` marks
+                // every `harness:acp:*` unavailable (DESIGN v2.52). The change
+                // that starts ACP agents here removes that mark too.
                 SessionEffect::StartHarness { harness: HarnessKind::Acp, .. } => self.append(
                     TranscriptKind::Error,
                     "ACP agents aren't in this version of the app yet. Choose Claude Code in Settings.",
@@ -1282,12 +1290,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
     /// Settings → Buttons' profiles, each with the mapping its presses
     /// resolve to.
     /// Settings → Plugins: the core's inventory (DESIGN v2.28) with what
-    /// this app can't run marked unavailable (DESIGN v2.51). It reads no
-    /// profile files and has no protocol listener yet, so the list is the
-    /// built-in profiles and the harnesses.
+    /// this app can't run marked unavailable (DESIGN v2.51): media keys,
+    /// the keyboard profile where no keys source works, and every ACP
+    /// harness, because `carry_out` refuses to start them (DESIGN v2.52).
+    /// It reads no profile files and has no protocol listener yet, so the
+    /// list is the built-in profiles and the harnesses.
     pub fn plugins(&self) -> Vec<crate::ipc::UiPlugin> {
         use powerup_core::inventory::{
-            inventory, plugin_key, InventoryInput, PluginKind, PluginSource, PluginState,
+            harness_ids, inventory, plugin_key, InventoryInput, PluginKind, PluginSource,
+            PluginState,
         };
         let mut unavailable = std::collections::BTreeMap::new();
         unavailable.insert(
@@ -1303,6 +1314,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                 String::from(
                     "this desktop doesn't let apps hear the F13–F24 keys from the background.",
                 ),
+            );
+        }
+        for id in harness_ids().iter().filter(|id| id.starts_with("acp:")) {
+            unavailable.insert(
+                plugin_key(PluginKind::Harness, id),
+                String::from(ACP_UNAVAILABLE),
             );
         }
         let input = InventoryInput {
