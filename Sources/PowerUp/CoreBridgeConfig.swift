@@ -114,6 +114,7 @@ fileprivate extension AppConfig {
             listenerPort: Int(clamping: core.listenerPort),
             listenerToken: core.listenerToken,
             recentProjectDirs: core.recentProjectDirs,
+            trustedDeviceProfiles: core.trustedDeviceProfiles,
             sessionIDsByProject: core.sessionIdsByProject,
             deviceMappings: [String: DeviceMapping](core: core.deviceMappings)
         )
@@ -156,6 +157,7 @@ fileprivate extension AppConfig {
             listenerPort: Int64(listenerPort),
             listenerToken: listenerToken,
             recentProjectDirs: recentProjectDirs,
+            trustedDeviceProfiles: trustedDeviceProfiles,
             sessionIdsByProject: sessionIDsByProject,
             deviceMappings: deviceMappings.core
         )

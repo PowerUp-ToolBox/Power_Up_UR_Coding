@@ -29,10 +29,10 @@ final class ListenerScenarioTests: XCTestCase {
         // left unplayed.
         XCTAssertEqual(inputsPlayed, ["start", "stop", "bindReady", "bindWaiting", "bindFailed", "bindCancelled",
                                       "listenRefused", "retryFired", "accept", "receive", "endOfStream", "closed",
-                                      "deadlineFired", "broadcast", "welcome"])
+                                      "deadlineFired", "untrustedHold", "broadcast", "welcome"])
         XCTAssertEqual(effectsSeen, ["publish", "listen", "stopListening", "scheduleBindRetry", "admit", "refuse",
                                      "armIdleDeadline", "send", "broadcast", "close", "cancel", "deliverHook",
-                                     "deliverIntent", "welcome"])
+                                     "deliverIntent", "deliverRegistration", "deliverControl", "deviceGone", "welcome"])
     }
 
     private var inputsPlayed: Set<String> = []
@@ -114,6 +114,7 @@ final class ListenerScenarioTests: XCTestCase {
         case "endOfStream": return policy.endOfStream(connection: try Self.id(value))
         case "closed": return policy.closed(connection: try Self.id(value))
         case "deadlineFired": return policy.deadlineFired(connection: try Self.id(value))
+        case "untrustedHold": return policy.untrustedHold(connection: try Self.id(value))
         case "broadcast": return policy.broadcast(try ProtocolFixtureTests.serverMessageValue(value))
         case "welcome":
             guard case .array(let snapshot)? = value["snapshot"] else {
@@ -160,6 +161,7 @@ final class ListenerScenarioTests: XCTestCase {
             return object("deliverIntent", ["generation": .integer(Int64(generation)),
                                             "intent": intent.fixtureDescriptor])
         case .welcome(let connection): return object("welcome", ["connection": .integer(Int64(connection))])
+        case .deviceGone(let connection): return object("deviceGone", ["connection": .integer(Int64(connection))])
         case .deliverRegistration(let generation, let connection, let profile):
             return object("deliverRegistration", ["generation": .integer(Int64(generation)),
                                                   "connection": .integer(Int64(connection)),

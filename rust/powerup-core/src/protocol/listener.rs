@@ -43,7 +43,8 @@ use super::framing::{self, close_code, decode_frames, Frame, Opcode};
 use super::handshake::{header_boundary, upgrade_decision, RequestHead, UpgradeDecision};
 use super::message::{
     encode, parse_client_message, ClientMessage, ClientMessageFailure, ErrorCode, ServerMessage,
-    AUTH_FAILED_MESSAGE, NOT_AUTHENTICATED_MESSAGE, SERVER_BUSY_MESSAGE,
+    AUTH_FAILED_MESSAGE, NOT_AUTHENTICATED_MESSAGE, SERVER_BUSY_MESSAGE, UNKNOWN_DEVICE_MESSAGE,
+    UNTRUSTED_DEVICE_MESSAGE,
 };
 use crate::intent::{ControlPhase, Intent};
 use crate::json::{self, JsonValue};
@@ -253,6 +254,10 @@ pub enum ListenerEffect {
         control_id: String,
         phase: ControlPhase,
     },
+    /// The device this connection registered is gone: the connection was
+    /// forgotten or the listener stopped. Carried out whatever the
+    /// generation, so a hold the device owned is always released.
+    DeviceGone { connection: ConnectionId },
     /// The connection is now an authenticated protocol client: call
     /// [`Listener::welcome`] for it with the app version and the snapshot
     /// messages (HK-234). It already receives broadcasts (HK-260).
@@ -295,6 +300,10 @@ struct Connection {
     /// Counted against [`MAX_AUTHENTICATED`] until the connection is
     /// forgotten, closing or not.
     authenticated: bool,
+    /// The profile id of the device this connection registered, if any
+    /// (DESIGN v2.26): its controls are delivered, and its forgetting is
+    /// reported as [`ListenerEffect::DeviceGone`].
+    registered: Option<String>,
     phase: Phase,
 }
 
@@ -539,6 +548,7 @@ impl Listener {
         self.connections.push(Connection {
             id,
             authenticated: false,
+            registered: None,
             phase: Phase::Http(HttpRequest::default()),
         });
 
@@ -690,6 +700,30 @@ impl Listener {
         self.finish()
     }
 
+    /// The app refused a registered device's hold action the person has not
+    /// allowed (DESIGN v2.26): the device is told `untrusted_device`, and
+    /// its connection stays open. Nothing is sent to a connection that is
+    /// gone or closing meanwhile.
+    pub fn untrusted_hold(&mut self, connection: ConnectionId) -> Vec<ListenerEffect> {
+        let open = self.connections.iter().any(|c| {
+            c.id == connection && c.registered.is_some() && !matches!(c.phase, Phase::Closing)
+        });
+        if open {
+            let mut cx = Context {
+                connection,
+                token: "",
+                generation: self.generation,
+                authenticated: 0,
+                effects: &mut self.effects,
+            };
+            cx.send_message(&ServerMessage::error(
+                ErrorCode::UntrustedDevice,
+                UNTRUSTED_DEVICE_MESSAGE,
+            ));
+        }
+        self.finish()
+    }
+
     // MARK: helpers
 
     fn start_inner(&mut self, port: u16, token: &str) {
@@ -730,6 +764,11 @@ impl Listener {
         self.port = None;
         self.token = None;
         for connection in mem::take(&mut self.connections) {
+            if connection.registered.is_some() {
+                self.push(ListenerEffect::DeviceGone {
+                    connection: connection.id,
+                });
+            }
             self.push(ListenerEffect::Cancel {
                 connection: connection.id,
             });
@@ -740,13 +779,17 @@ impl Listener {
         generation == self.generation && self.listening
     }
 
-    /// Drops a held connection and asks for it to be cancelled.
+    /// Drops a held connection and asks for it to be cancelled; a device it
+    /// registered is reported gone first.
     fn forget(&mut self, connection: ConnectionId) {
-        let before = self.connections.len();
-        self.connections.retain(|c| c.id != connection);
-        if self.connections.len() != before {
-            self.push(ListenerEffect::Cancel { connection });
+        let Some(index) = self.connections.iter().position(|c| c.id == connection) else {
+            return;
+        };
+        let held = self.connections.remove(index);
+        if held.registered.is_some() {
+            self.push(ListenerEffect::DeviceGone { connection });
         }
+        self.push(ListenerEffect::Cancel { connection });
     }
 
     fn push(&mut self, effect: ListenerEffect) {
@@ -955,6 +998,8 @@ impl Connection {
             }
             Ok(ClientMessage::RegisterDevice(profile)) => {
                 if self.authenticated {
+                    // A new registration replaces the connection's last one.
+                    self.registered = Some(profile.profile.id.clone());
                     cx.effects.push(ListenerEffect::DeliverRegistration {
                         generation: cx.generation,
                         connection: cx.connection,
@@ -969,7 +1014,14 @@ impl Connection {
                 control_id,
                 phase,
             }) => {
-                if self.authenticated {
+                if !self.authenticated {
+                    self.refuse_unauthenticated(cx);
+                } else if self.registered.as_deref() != Some(profile_id.as_str()) {
+                    cx.send_message(&ServerMessage::error(
+                        ErrorCode::UnknownDevice,
+                        UNKNOWN_DEVICE_MESSAGE,
+                    ));
+                } else {
                     cx.effects.push(ListenerEffect::DeliverControl {
                         generation: cx.generation,
                         connection: cx.connection,
@@ -977,8 +1029,6 @@ impl Connection {
                         control_id,
                         phase,
                     });
-                } else {
-                    self.refuse_unauthenticated(cx);
                 }
             }
             Ok(ClientMessage::Ping) => cx.send_message(&ServerMessage::Pong),

@@ -170,6 +170,8 @@ final class AppState: ObservableObject {
     /// microphone), it is replaced with a fresh `HoldTracker()` so a trigger
     /// still physically held can't end or cancel the next capture.
     private var holdTracker = HoldTracker()
+    /// The registered devices' profile files, by protocol connection.
+    private(set) var registeredDevices: [UInt64: ProfileFile] = [:]
     /// Mode of the capture `startPushToTalk` began; only meaningful while capturing.
     private var pttMode: VoiceCaptureMode = .send
     /// True when the active draft hold belongs to remote mode: the transcript
@@ -585,6 +587,23 @@ final class AppState: ObservableObject {
         listener.onIntent = { [weak self] intent in
             self?.handleProtocolIntent(intent)
         }
+        // Registered devices (DESIGN v2.26): a Controller candidate per
+        // connection, live only when picked, gone with its connection.
+        listener.onDeviceRegistration = { [weak self] connection, file in
+            guard let self else { return }
+            self.registeredDevices[connection] = file
+            DeviceProfile.registered[file.profile.id] = file.profile
+            self.controller.addRegisteredDevice(connection: connection, profile: file.profile)
+        }
+        listener.onDeviceControl = { [weak self] connection, _, control, phase in
+            self?.controller.registeredControl(connection: connection, control: control,
+                                               pressed: phase == .began)
+        }
+        listener.onDeviceGone = { [weak self] connection in
+            guard let self else { return }
+            self.controller.removeRegisteredDevice(connection: connection)
+            self.registeredDevices[connection] = nil
+        }
         listener.welcomeSnapshot = { [weak self] in
             self?.protocolSnapshot() ?? []
         }
@@ -685,15 +704,34 @@ final class AppState: ObservableObject {
 
     private func handleControlDown(_ control: String) {
         // Resolve through the (profile, control) mapper — the same path every
-        // future input surface (HID profiles, virtual devices) routes through.
-        // The controller service reports the control id of the pad's profile
-        // (DESIGN v2.20). Only the controller in the slot delivers presses,
-        // so its profile is the one to resolve against (DESIGN v2.7 B).
-        let action = configStore.config.action(
-            onProfile: controller.active?.profileID ?? DeviceProfile.dualSenseID,
-            control: control)
+        // input surface routes through. The controller service reports the
+        // control id of the pad's profile (DESIGN v2.20). Only the controller
+        // in the slot delivers presses, so its profile is the one to resolve
+        // against (DESIGN v2.7 B).
+        let action = activeAction(for: control)
+        // A registered device's hold needs the person's permission to start
+        // the microphone (DESIGN v2.26); it is told when refused.
+        if action.isHoldAction, let connection = controller.activeRegisteredConnection,
+           let profileID = controller.active?.profileID,
+           !configStore.config.trustedDeviceProfiles.contains(profileID) {
+            listener.refuseUntrustedHold(connection: connection)
+            return
+        }
         apply(holdTracker.effect(for: action, control: control, phase: .began,
                                  toggleCaptureActive: isToggleCaptureActive))
+    }
+
+    /// The action of a control of the controller in the slot: the stored
+    /// mapping, or for a registered device's control with none stored, the
+    /// default layout its profile brought (DESIGN v2.26).
+    private func activeAction(for control: String) -> Action {
+        let profileID = controller.active?.profileID ?? DeviceProfile.dualSenseID
+        if let connection = controller.activeRegisteredConnection,
+           let file = registeredDevices[connection] {
+            return configStore.config.deviceMappings[profileID]?[control]
+                ?? file.defaultMapping[control] ?? .none
+        }
+        return configStore.config.action(onProfile: profileID, control: control)
     }
 
     private func handleControlUp(_ control: String) {
@@ -701,9 +739,7 @@ final class AppState: ObservableObject {
         // whatever that control is mapped to *now* — so a mapping edit mid-hold
         // can't strand the recorder, and every other release (both releases
         // after a cancel included) does nothing.
-        let action = configStore.config.action(
-            onProfile: controller.active?.profileID ?? DeviceProfile.dualSenseID,
-            control: control)
+        let action = activeAction(for: control)
         apply(holdTracker.effect(for: action, control: control, phase: .ended,
                                  toggleCaptureActive: isToggleCaptureActive))
     }

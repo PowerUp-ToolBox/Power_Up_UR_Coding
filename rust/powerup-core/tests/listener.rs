@@ -84,6 +84,7 @@ fn run(listener: &mut Listener, step: &ListenerStep) -> Vec<ListenerEffect> {
         ),
         "endOfStream" => listener.end_of_stream(connection(value)),
         "closed" => listener.closed(connection(value)),
+        "untrustedHold" => listener.untrusted_hold(connection(value)),
         "deadlineFired" => listener.deadline_fired(connection(value)),
         "broadcast" => listener.broadcast(&server_message_from(value)),
         "welcome" => {
@@ -228,6 +229,9 @@ fn effect_descriptor(effect: &ListenerEffect) -> Value {
         }),
         ListenerEffect::Welcome { connection } => {
             json!({"effect": "welcome", "connection": connection})
+        }
+        ListenerEffect::DeviceGone { connection } => {
+            json!({"effect": "deviceGone", "connection": connection})
         }
         ListenerEffect::DeliverRegistration {
             generation,

@@ -434,6 +434,10 @@ private struct DevicesSettingsTab: View {
                     }
                 }
 
+                SettingsSection(title: "Registered Devices") {
+                    RegisteredDevicesSection()
+                }
+
                 SettingsSection(title: "Pedals and Macro Keys") {
                     KeyboardKeysSection()
                 }
@@ -445,6 +449,65 @@ private struct DevicesSettingsTab: View {
             .padding(20)
         }
         .background(SettingsPalette.background)
+    }
+}
+
+/// Devices scripts and plugins registered over the PowerUp protocol (DESIGN
+/// v2.26): each is inert until picked in the Controller menu, and may start
+/// the microphone only once allowed here.
+private struct RegisteredDevicesSection: View {
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var controller: ControllerService
+
+    /// Connected registered devices by profile id, then trusted ones that
+    /// are not connected, so a grant can always be taken back.
+    private var rows: [(profileID: String, name: String, connected: Bool)] {
+        var seen = Set<String>()
+        var rows: [(String, String, Bool)] = []
+        for device in controller.connected
+        where device.id.hasPrefix(ControllerService.registeredKind + "/") && seen.insert(device.profileID).inserted {
+            rows.append((device.profileID, device.displayName, true))
+        }
+        for id in configStore.config.trustedDeviceProfiles where seen.insert(id).inserted {
+            rows.append((id, DeviceProfile.registered[id]?.displayName ?? id, false))
+        }
+        return rows
+    }
+
+    private func trust(_ profileID: String) -> Binding<Bool> {
+        Binding {
+            configStore.config.trustedDeviceProfiles.contains(profileID)
+        } set: { allowed in
+            var ids = Set(configStore.config.trustedDeviceProfiles)
+            if allowed { ids.insert(profileID) } else { ids.remove(profileID) }
+            configStore.config.trustedDeviceProfiles = ids.sorted()
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("A script or plugin can present itself as a controller over the PowerUp protocol. It does nothing until you pick it in the Controller menu above, and it can't start the microphone until you allow it here.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if rows.isEmpty {
+                Text("No device is registered right now.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(rows, id: \.profileID) { row in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name)
+                        Text(row.connected ? row.profileID : "\(row.profileID) — not connected")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("May start the microphone", isOn: trust(row.profileID))
+                }
+            }
+        }
     }
 }
 

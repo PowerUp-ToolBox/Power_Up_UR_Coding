@@ -123,7 +123,9 @@ and releases:
   profile that can't be used gets `error` (`malformed_profile`) with the
   reason, and the connection stays open.
 - **The control event.** A `control` without both ids, or with a phase other
-  than `began` or `ended`, is `malformed`.
+  than `began` or `ended`, is `malformed`. A `control` for a profile this
+  connection hasn't registered is `unknown_device`. Registering again on the
+  same connection replaces the device.
 - **Actions only.** A registered device reaches only the actions the person
   mapped to its controls, never intents directly.
 - **The microphone.** Its hold actions (push-to-talk) need the person's
@@ -164,6 +166,7 @@ connection stays open. Nothing is ever performed for an unrecognized name.
 | `unknown_type`, `unknown_intent` | Connection stays open |
 | `malformed_profile` | Connection stays open: a `registerDevice` whose profile can't be used |
 | `untrusted_device` | Connection stays open: a registered device's hold action the person hasn't allowed |
+| `unknown_device` | Connection stays open: a `control` for a profile this connection hasn't registered |
 | `server_busy` | Connection closes (1013) — client cap reached (16) |
 
 The `code` strings and their messages are contract: clients may branch on

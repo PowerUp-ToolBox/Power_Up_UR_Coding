@@ -210,7 +210,15 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
     /// The profile the window and Settings show for `profileID`: the cached
     /// built-in one, or the DualSense for any other id (the slot empty, a
     /// profile this build does not know).
+    /// Profiles registered devices brought over the protocol (DESIGN v2.26),
+    /// so the window can name their controls. Kept after the device leaves:
+    /// the same script brings the same profile back.
+    static let registered = RegisteredProfiles()
+
     static func shown(forProfileID profileID: String?) -> DeviceProfile {
+        if let profileID, let profile = registered[profileID] {
+            return profile
+        }
         switch profileID {
         case xboxID: return xbox
         case genericGamepadID: return genericGamepad
@@ -224,6 +232,17 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
         ?? DeviceProfile(id: keyboardID, displayName: "Keyboard (F13–F24)", controls: [])
     static let mediaKeys = builtIn(id: mediaKeysID)
         ?? DeviceProfile(id: mediaKeysID, displayName: "Media Keys", controls: [])
+}
+
+/// The profiles registered devices brought, by id; safe from any thread.
+final class RegisteredProfiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var profiles: [String: DeviceProfile] = [:]
+
+    subscript(id: String) -> DeviceProfile? {
+        get { lock.lock(); defer { lock.unlock() }; return profiles[id] }
+        set { lock.lock(); defer { lock.unlock() }; profiles[id] = newValue }
+    }
 }
 
 extension ControlDescriptor {
@@ -287,6 +306,9 @@ struct AppConfig: Equatable {
     // MARK: Multiple conversations (several folders)
 
     var recentProjectDirs: [String]       // most-recent-first, capped; Cycle Project steps through it
+    /// Registered-device profile ids the person let start the microphone
+    /// (DESIGN v2.26); sorted, written only when not empty.
+    var trustedDeviceProfiles: [String] = []
     var sessionIDsByProject: [String: String]  // project path -> resumable session id
 
     /// The mapping truth: profile id → (control id → action). The DualSense

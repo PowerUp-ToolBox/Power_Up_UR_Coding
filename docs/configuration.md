@@ -52,6 +52,12 @@ works the same way: it is `false` by default and written only when it is
 `true`. Their mappings live under `deviceMappings["media-keys"]`, and every
 key starts at `none`.
 
+`trustedDeviceProfiles` lists the ids of the
+[registered devices](profiles.md#registered-devices) you let start the
+microphone (Settings → Devices → Registered Devices). It is sorted, holds no
+repeats, and is written only when it isn't empty. A list holding anything but
+strings is read as empty, which trusts no device.
+
 ## How sessions & resume work
 
 PowerUp keeps a single long-lived `claude` subprocess running per project,
