@@ -18,7 +18,7 @@ This ledger was reconstructed on 2026-10-28 from the code, the tests and DESIGN.
 | powerup-core (#254) | 1 |
 | powerup-core (#255) | 1 |
 | powerup-core (#256) | 1 |
-| stays in Swift | 161 |
+| stays in Swift | 162 |
 | **Total** | **435** |
 
 ## Ledger

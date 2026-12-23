@@ -362,6 +362,25 @@ pub type CmuxLocator = Box<dyn Fn() -> Option<PathBuf> + Send>;
 /// Whether one of PowerUp's own windows has the keyboard focus right now.
 pub type OwnWindowCheck = Box<dyn Fn() -> bool + Send>;
 
+/// Picks the answer the worker's own-window check gives (DESIGN v2.56 B).
+/// On Windows the OS's: the window in front belongs to this process. That
+/// covers native dialogs (a folder picker), which aren't web view windows,
+/// and doesn't hang on the window's focus flag, which tao clears once
+/// WebView2's child window takes the keyboard focus. Elsewhere the web view
+/// windows' own focus, which on Linux is GTK's `is_active`, a property of
+/// the toplevel window.
+pub fn own_window_check<F, W>(foreground_is_own: F, webview_focused: W) -> OwnWindowCheck
+where
+    F: Fn() -> bool + Send + 'static,
+    W: Fn() -> bool + Send + 'static,
+{
+    if cfg!(windows) {
+        Box::new(foreground_is_own)
+    } else {
+        Box::new(webview_focused)
+    }
+}
+
 /// What the person is told when "Whatever is in front" would type into
 /// PowerUp itself: its prompt box would take the text, and an Enter would
 /// send it back to remote mode, again and again.
@@ -1432,6 +1451,14 @@ mod tests {
         });
         assert_eq!(result(worker.run(text("hello", true, named))), Ok(()));
         assert_eq!(worker.typists.injector.calls.len(), 1);
+    }
+
+    #[test]
+    fn the_own_window_check_asks_the_os_on_windows_and_the_web_view_elsewhere() {
+        let only_the_os_says_so = own_window_check(|| true, || false);
+        let only_the_web_view_says_so = own_window_check(|| false, || true);
+        assert_eq!(only_the_os_says_so(), cfg!(windows));
+        assert_eq!(only_the_web_view_says_so(), !cfg!(windows));
     }
 
     #[test]

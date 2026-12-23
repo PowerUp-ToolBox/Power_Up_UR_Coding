@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use powerup_core::platform::drive::typing_plan;
 use powerup_core::platform::{InjectionTarget, Injector};
-use powerup_platform_windows::WindowsInjector;
+use powerup_platform_windows::{foreground_is_own, WindowsInjector};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, SetFocus, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -109,6 +109,16 @@ fn surrogate_pairs_and_a_held_ctrl_survive_sendinput() {
         return;
     }
 
+    // The remote worker's own-window guard asks the OS, not a webview's
+    // focus flag: a plain window of this process in front (as a native
+    // dialog would be) counts as PowerUp's own (DESIGN v2.56 B).
+    assert!(
+        foreground_is_own(),
+        "a window of this process in front is its own"
+    );
+
+    // The injector itself stays process-agnostic: it types into this
+    // process's window when asked.
     let mut injector = WindowsInjector;
     let text = "a😀b 中文\r\n𝄞 ok";
     injector

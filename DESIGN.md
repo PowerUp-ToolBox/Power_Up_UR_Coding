@@ -7231,11 +7231,21 @@ remote mode now works there, without hook read-back (G).
 - **Never into PowerUp itself.** Typed into PowerUp's own prompt box, the
   text and an auto-submit Enter would come straight back as a new remote
   prompt, in a loop. So `RemoteWorker::with_own_window_check(check)` takes
-  a closure (in `main.rs`: any of the app's webview windows
-  `is_focused()`); a Text or Key job for "Whatever is in front"
-  (`Injection(None)`) while it is true types nothing and fails with
-  `OWN_WINDOW_IN_FRONT` ("PowerUp's own window is in front — click into
-  your terminal first, then press again."), an Error bubble as in A. A
+  a closure, which `main.rs` builds with `remote::own_window_check`. On
+  Windows it asks the OS: `powerup_platform_windows::foreground_is_own()`
+  is true when the process owning `GetForegroundWindow()` is
+  `GetCurrentProcessId()`, so a native dialog of PowerUp's (the folder
+  picker) counts too. A webview window's `is_focused()` can't be used
+  there: tao reads it from the top-level window's WM_SETFOCUS and
+  WM_KILLFOCUS, and wry moves the keyboard focus into WebView2's child
+  window, so it reads false while PowerUp is in front. On Linux it asks
+  whether any of the app's webview windows `is_focused()` (GTK's
+  `is_active`, a property of the toplevel window); off Windows
+  `foreground_is_own()` is always false. A Text or Key job for "Whatever
+  is in front" (`Injection(None)`) while it is true types nothing and
+  fails with `OWN_WINDOW_IN_FRONT` ("PowerUp's own window is in front —
+  click into your terminal first, then press again."), an Error bubble as
+  in A. A
   named window is the injector's to pick, and both leave PowerUp's own
   windows out of the search: `WindowsInjector` skips windows of the
   current process (`GetWindowThreadProcessId`), so the window it brings
@@ -7357,7 +7367,11 @@ window.
   once; the `remote_targets` matrix (Windows, X11, portal, uinput,
   unsupported with the probe's message, Linux before the probe, macOS);
   "Whatever is in front" refusing Text and Key jobs while PowerUp's own
-  window is in front, a named window still typed.
+  window is in front, a named window still typed; `own_window_check`
+  picking the OS's answer on Windows and the webview's elsewhere (with
+  fakes). `powerup-platform-windows`' `tests/typing_window.rs` asserts
+  `foreground_is_own()` with its own edit box in front, a plain window of
+  the process like a native dialog, before typing into it.
   Under `cfg(unix)`, `StdCommandRunner` runs a script the test writes, by
   its absolute path: argv and `CMUX_QUIET` arrive, stdin is null, a run
   past its deadline is killed, a missing program is a spawn failure.
@@ -7387,9 +7401,12 @@ window.
 1. Windows 11: Whatever is in front, and A window or program with
    `WindowsTerminal`, typing into Claude Code; Approve, Reject and Cycle
    Permission Mode press Enter, Escape and Shift+Tab; an elevated terminal
-   gives the friendly refusal; with PowerUp's own window in front,
-   Whatever is in front types nothing and says so, and a window name that
-   matches PowerUp's title (`PowerUp`) never picks PowerUp.
+   gives the friendly refusal; with PowerUp's own window in front (click
+   into its prompt box first, so WebView2 has the keyboard focus), and
+   again with its project-folder picker open (Settings → General,
+   Choose…), Whatever is in front types nothing and says so, and a window
+   name that matches PowerUp's title (`PowerUp`) never picks PowerUp. No automated test runs this guard
+   against the real app window.
 2. X11: typing into gnome-terminal or xterm from a controller press, with
    and without a window name; PowerUp in front types nothing.
 3. GNOME and KDE on Wayland: the consent prompt on the first press, then

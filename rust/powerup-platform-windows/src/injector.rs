@@ -192,6 +192,11 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct WindowsInjector;
 
+    /// Off Windows there is no foreground window to ask about.
+    pub fn foreground_is_own() -> bool {
+        false
+    }
+
     impl Injector for WindowsInjector {
         fn perform(&mut self, _steps: &[KeyStep], _target: &InjectionTarget) -> PlatformResult<()> {
             Err(PlatformError::Unsupported(String::from(
@@ -300,6 +305,17 @@ mod imp {
     fn is_own(window: HWND) -> bool {
         // SAFETY: a plain query.
         window_process(window) == unsafe { GetCurrentProcessId() }
+    }
+
+    /// Whether the window in front belongs to this process: any of
+    /// PowerUp's windows, its web view's child windows and its native
+    /// dialogs (a folder picker) alike. The OS answers, so it doesn't hang
+    /// on a window's focus flag, which WebView2's child window takes from
+    /// the top-level window (DESIGN v2.56 B). No window in front is false.
+    pub fn foreground_is_own() -> bool {
+        // SAFETY: a plain query; it may return a null handle.
+        let window = unsafe { GetForegroundWindow() };
+        !window.is_null() && is_own(window)
     }
 
     fn program_path(window: HWND) -> String {
@@ -436,7 +452,7 @@ mod imp {
     }
 }
 
-pub use imp::WindowsInjector;
+pub use imp::{foreground_is_own, WindowsInjector};
 
 #[cfg(test)]
 mod tests {
@@ -451,6 +467,12 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_the_window_in_front_is_never_powerups() {
+        assert!(!foreground_is_own());
     }
 
     #[test]
