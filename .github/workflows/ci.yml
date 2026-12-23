@@ -125,7 +125,9 @@ jobs:
       # devices: none, but every Windows device API it calls must work.
       - name: Developer harness lists devices
         if: runner.os == 'Windows'
-        run: cargo run --locked -p powerup-platform-windows --bin powerup-dev -- devices
+        run: |
+          cargo run --locked -p powerup-platform-windows --bin powerup-dev -- devices
+          cargo run --locked -p powerup-platform-windows --bin powerup-dev -- controller 0
 
   rust-licenses:
     name: Rust licenses

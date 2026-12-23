@@ -209,6 +209,30 @@ final class DeviceFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: connection-identity.json
+
+    struct IdentityInput: Decodable {
+        let kind: String
+        let name: String
+        let taken: [String]
+    }
+
+    func testConnectionIdentityTable() throws {
+        let fileName = "connection-identity.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: IdentityInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        for fixtureCase in file.cases {
+            let input = fixtureCase.input
+            let identity = ControllerService.connectionIdentity(kind: input.kind, name: input.name,
+                                                                taken: Set(input.taken))
+            let actual = JSONValue.object(["id": .string(identity.id), "displayName": .string(identity.displayName)])
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+        }
+    }
+
     // MARK: hold-rule.json
 
     /// One tracker per case, starting idle; the steps play in order, as the

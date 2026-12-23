@@ -197,6 +197,17 @@ enum CoreBridge {
         }
     }
 
+    /// The id and picker name of a controller that just connected
+    /// (`powerup-core` `slots::connection_identity`, HK-015). Off the core,
+    /// the rule's first answer, so a failing core still names the pad.
+    nonisolated static func connectionIdentity(kind: String, name: String,
+                                               taken: Set<String>) -> (id: String, displayName: String) {
+        call("connectionIdentity", fallback: ("\(kind)/\(name)", name)) {
+            let identity = try PowerUpCore.connectionIdentity(kind: kind, name: name, taken: Array(taken))
+            return (identity.id, identity.displayName)
+        }
+    }
+
     /// One input through the hold rule (`powerup-core` `hold::HoldState::step`):
     /// the owner to keep and the effect to apply. When the core fails the
     /// owner is kept and the input is ignored.

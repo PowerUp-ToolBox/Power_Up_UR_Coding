@@ -4859,3 +4859,73 @@ Errors are `PlatformError::{Unsupported, Failed}`.
 over USB, then over Bluetooth. Record the output in the PR: it should list
 the pad with profile `dualsense`.
 
+# v2.31 addendum — the Windows controller adapter (#165)
+
+Spec #102 step 3.1.2.
+
+**A. One id rule.** `slots::connection_identity(kind, name, taken)` is
+the rule from `ControllerService.connectionIdentity`, unchanged: the id is
+`<kind>/<name>`, or `<kind>/<name>#N` with picker name "<name> N", using
+the lowest free N from 2.
+
+- macOS now calls the core's version.
+- `device/connection-identity.json` pins the rule in both languages.
+
+**B. Wire formats in the core** (`platform::gamepad`). These are pure
+functions over bytes, tested without a pad, with the layouts of Linux's
+`hid-playstation`:
+
+- **`dualsense_pressed(report)`** returns the held controls in profile
+  order. It reads three report shapes:
+  - the USB report `0x01` (64 bytes);
+  - the Bluetooth full report `0x31`;
+  - the Bluetooth short report.
+
+  The d-pad hat's diagonals hold two directions. L2 and R2 use the pad's
+  own digital bits, which play the part `isPressed` plays on macOS.
+- **`dualsense_output_report(transport, sequence, light, rumble)`** builds
+  the USB report `0x02` or the Bluetooth report `0x31`. The Bluetooth one
+  carries the 4-bit sequence and a CRC-32 over `0xA2` and its first 74
+  bytes. Every report carries both the light and the motors, so a rumble
+  never resets the light.
+- **`xinput_pressed(buttons, lt, rt)`** reads the triggers past XInput's
+  threshold of 30. `guide` is not in XInput's public state.
+- **`ControlTracker`** turns repeated reports into presses and releases,
+  releases first. `release_all` is for a pad that goes away mid-press.
+
+**C. The Windows adapter** (`WindowsControllers`, `ControllerHost`):
+
+- **DualSense** pads, over USB and Bluetooth, use raw HID.
+  - Each pad has a reader thread on its own handle and a second handle for
+    output, since a synchronous handle serializes its I/O.
+  - On Bluetooth, the adapter reads the calibration feature report `0x05`,
+    which turns on full reports.
+  - Rumble stops when its time is up, at the next `poll`.
+- **Xbox** pads use XInput: the rumble motors only, since an Xbox pad has
+  no light.
+- **The rescan** runs once a second.
+- **Order.** Pads are listed most recently connected first.
+- **Other HID gamepads** are listed by `powerup-dev devices` but not
+  driven. Spike S4 decides whether SDL3 or gilrs replaces this; whatever it
+  picks keeps B.
+
+**D. The harness.** `powerup-dev controller [seconds]` prints every
+control of every pad. Like the app:
+
+- the slot is Automatic;
+- the pad in the slot drives the hold rule with the default layout;
+- its light follows the status, and it rumbles (0.5 for 0.05 s) when a
+  capture begins;
+- every other pad is printed as inert.
+
+CI runs `controller 0` on the Windows runner.
+
+**E. Left for the maintainer.** On the Windows 11 machine, run
+`powerup-dev controller`. Check:
+
+- a DualSense over USB, then over Bluetooth: every control prints with
+  its id;
+- holding Cross turns the light red and rumbles once, and releasing it
+  turns the light back to green;
+- a second pad prints as inert and stays dark.
+

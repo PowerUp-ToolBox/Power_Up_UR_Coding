@@ -1,0 +1,417 @@
+//! Controller wire formats for the platform adapters that talk to the pads
+//! themselves (DESIGN v2.31): the DualSense's HID input and output reports
+//! and XInput's button word, turned into the built-in profiles' control ids.
+//! Pure bytes in, ids out, so every rule here is tested without a pad; the
+//! Windows adapter (and later Linux's) only does the reading and writing.
+//!
+//! The layouts are the ones Linux's `hid-playstation` driver uses, which
+//! Sony's pads have followed since 2020.
+
+use std::collections::BTreeSet;
+
+use crate::profile::{DUALSENSE_CONTROL_IDS, XBOX_CONTROL_IDS};
+
+/// Sony's USB vendor id.
+pub const SONY_VENDOR_ID: u16 = 0x054C;
+/// The DualSense and the DualSense Edge.
+pub const DUALSENSE_PRODUCT_IDS: [u16; 2] = [0x0CE6, 0x0DF2];
+
+/// Whether a HID device is a DualSense, by its USB ids.
+pub fn is_dualsense(vendor_id: u16, product_id: u16) -> bool {
+    vendor_id == SONY_VENDOR_ID && DUALSENSE_PRODUCT_IDS.contains(&product_id)
+}
+
+/// How a DualSense is connected; the report layouts differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Transport {
+    Usb,
+    Bluetooth,
+}
+
+impl Transport {
+    /// From the HID input report length the system gives: 64 over USB,
+    /// 78 over Bluetooth.
+    pub fn from_input_report_length(length: usize) -> Transport {
+        if length >= 78 {
+            Transport::Bluetooth
+        } else {
+            Transport::Usb
+        }
+    }
+}
+
+/// The HID feature report that switches a DualSense on Bluetooth from its
+/// short report (no triggers, no touchpad) to the full one: reading it is
+/// enough. 41 bytes with the id.
+pub const DUALSENSE_CALIBRATION_FEATURE: (u8, usize) = (0x05, 41);
+
+/// The controls held in a report's three button bytes: the d-pad hat in
+/// the low nibble of the first, then the buttons, as `hid-playstation`
+/// reads them.
+fn dualsense_buttons(buttons: [u8; 3]) -> Vec<&'static str> {
+    let [first, second, third] = buttons;
+    let mut pressed = BTreeSet::new();
+    // Hat: 0 up, then clockwise in eighths; 8 (or more) is centered.
+    let hat = first & 0x0F;
+    let (up, right, down, left) = match hat {
+        0 => (true, false, false, false),
+        1 => (true, true, false, false),
+        2 => (false, true, false, false),
+        3 => (false, true, true, false),
+        4 => (false, false, true, false),
+        5 => (false, false, true, true),
+        6 => (false, false, false, true),
+        7 => (true, false, false, true),
+        _ => (false, false, false, false),
+    };
+    let bits: [(bool, &str); 18] = [
+        (first & 0x20 != 0, "cross"),
+        (first & 0x40 != 0, "circle"),
+        (first & 0x10 != 0, "square"),
+        (first & 0x80 != 0, "triangle"),
+        (up, "dpadUp"),
+        (down, "dpadDown"),
+        (left, "dpadLeft"),
+        (right, "dpadRight"),
+        (second & 0x01 != 0, "l1"),
+        (second & 0x02 != 0, "r1"),
+        // The digital trigger bits: the pad's own press threshold, as
+        // GameController's `isPressed` is on macOS.
+        (second & 0x04 != 0, "l2"),
+        (second & 0x08 != 0, "r2"),
+        (second & 0x40 != 0, "l3"),
+        (second & 0x80 != 0, "r3"),
+        (second & 0x10 != 0, "create"),
+        (second & 0x20 != 0, "options"),
+        (third & 0x02 != 0, "touchpad"),
+        (third & 0x01 != 0, "ps"),
+    ];
+    for (down, id) in bits {
+        if down {
+            pressed.insert(id);
+        }
+    }
+    // Profile order, so a caller's list reads like the mapping editor.
+    DUALSENSE_CONTROL_IDS
+        .iter()
+        .copied()
+        .filter(|id| pressed.contains(id))
+        .collect()
+}
+
+/// The DualSense controls held down in one input report, in profile order,
+/// or `None` for a report that is not an input report (or too short).
+///
+/// - USB: report `0x01`, 64 bytes; buttons at bytes 8 to 10.
+/// - Bluetooth full: report `0x31`, 78 bytes; one more header byte, so
+///   buttons at 9 to 11.
+/// - Bluetooth short: report `0x01` under 64 bytes, before the
+///   calibration read; buttons at 5 to 7.
+pub fn dualsense_pressed(report: &[u8]) -> Option<Vec<&'static str>> {
+    let start = match (report.first(), report.len()) {
+        (Some(0x01), length) if length >= 64 => 8,
+        (Some(0x01), length) if length >= 10 => 5,
+        (Some(0x31), length) if length >= 12 => 9,
+        _ => return None,
+    };
+    let buttons = report.get(start..start + 3)?;
+    Some(dualsense_buttons([buttons[0], buttons[1], buttons[2]]))
+}
+
+/// A channel 0 to 1 as a byte; NaN is off.
+fn channel(value: f64) -> u8 {
+    if value.is_nan() {
+        return 0;
+    }
+    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// One DualSense output report: the light bar's color and both rumble
+/// motors (0 stops them). Every report carries both, so a rumble never
+/// resets the light.
+///
+/// - USB: report `0x02`, 48 bytes.
+/// - Bluetooth: report `0x31`, 78 bytes, with the 4-bit sequence number
+///   and the CRC-32 the pad checks (over `0xA2` and the first 74 bytes).
+pub fn dualsense_output_report(
+    transport: Transport,
+    sequence: u8,
+    light: [f64; 3],
+    rumble: f64,
+) -> Vec<u8> {
+    // The common part, 47 bytes.
+    let mut common = [0u8; 47];
+    common[0] = 0x01 | 0x02; // compatible vibration, haptics select
+    common[1] = 0x04; // light bar control
+    let motor = channel(rumble);
+    common[2] = motor; // right (small)
+    common[3] = motor; // left (large)
+    common[44] = channel(light[0]);
+    common[45] = channel(light[1]);
+    common[46] = channel(light[2]);
+    match transport {
+        Transport::Usb => {
+            let mut report = Vec::with_capacity(48);
+            report.push(0x02);
+            report.extend_from_slice(&common);
+            report
+        }
+        Transport::Bluetooth => {
+            let mut report = vec![0u8; 78];
+            report[0] = 0x31;
+            report[1] = (sequence & 0x0F) << 4;
+            report[2] = 0x10; // "HID output" tag
+            report[3..50].copy_from_slice(&common);
+            let mut seeded = Vec::with_capacity(75);
+            seeded.push(0xA2);
+            seeded.extend_from_slice(&report[..74]);
+            report[74..78].copy_from_slice(&crc32(&seeded).to_le_bytes());
+            report
+        }
+    }
+}
+
+/// CRC-32 (IEEE 802.3, the zlib one), bitwise: reports are short.
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// XInput's trigger press threshold (`XINPUT_GAMEPAD_TRIGGER_THRESHOLD`).
+pub const XINPUT_TRIGGER_THRESHOLD: u8 = 30;
+
+/// The Xbox controls held down in one XInput state, in profile order. The
+/// Xbox button is not in XInput's public state, so `guide` never shows
+/// here; the S4 stack may bring it.
+pub fn xinput_pressed(buttons: u16, left_trigger: u8, right_trigger: u8) -> Vec<&'static str> {
+    let down = |mask: u16| buttons & mask != 0;
+    let held: [(bool, &str); 16] = [
+        (down(0x1000), "a"),
+        (down(0x2000), "b"),
+        (down(0x4000), "x"),
+        (down(0x8000), "y"),
+        (down(0x0001), "dpad-up"),
+        (down(0x0002), "dpad-down"),
+        (down(0x0004), "dpad-left"),
+        (down(0x0008), "dpad-right"),
+        (down(0x0100), "lb"),
+        (down(0x0200), "rb"),
+        (left_trigger > XINPUT_TRIGGER_THRESHOLD, "lt"),
+        (right_trigger > XINPUT_TRIGGER_THRESHOLD, "rt"),
+        (down(0x0040), "ls"),
+        (down(0x0080), "rs"),
+        (down(0x0020), "view"),
+        (down(0x0010), "menu"),
+    ];
+    let pressed: BTreeSet<&str> = held
+        .iter()
+        .filter(|(down, _)| *down)
+        .map(|(_, id)| *id)
+        .collect();
+    XBOX_CONTROL_IDS
+        .iter()
+        .copied()
+        .filter(|id| pressed.contains(id))
+        .collect()
+}
+
+/// The controls held down last time, so each new report becomes presses
+/// and releases (a report repeats while nothing changes).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ControlTracker {
+    held: BTreeSet<&'static str>,
+}
+
+impl ControlTracker {
+    /// The changes from the last report to `now`: releases first, then
+    /// presses, each in id order, so a release never lands after the press
+    /// that replaced it.
+    pub fn update(&mut self, now: &[&'static str]) -> Vec<(&'static str, bool)> {
+        let now: BTreeSet<&'static str> = now.iter().copied().collect();
+        let mut changes: Vec<(&'static str, bool)> =
+            self.held.difference(&now).map(|id| (*id, false)).collect();
+        changes.extend(now.difference(&self.held).map(|id| (*id, true)));
+        self.held = now;
+        changes
+    }
+
+    /// Releases for everything held, for a pad that went away mid-press
+    /// (the hold rule's forced release does the rest).
+    pub fn release_all(&mut self) -> Vec<(&'static str, bool)> {
+        self.update(&[])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn usb(buttons: [u8; 3]) -> Vec<u8> {
+        let mut report = vec![0u8; 64];
+        report[0] = 0x01;
+        report[8..11].copy_from_slice(&buttons);
+        report
+    }
+
+    #[test]
+    fn a_centered_hat_and_no_buttons_hold_nothing() {
+        assert_eq!(dualsense_pressed(&usb([0x08, 0, 0])), Some(vec![]));
+    }
+
+    #[test]
+    fn every_dualsense_control_has_its_bit() {
+        let all = dualsense_pressed(&usb([0xF0 | 0x08, 0xFF, 0x03])).unwrap_or_default();
+        let without_dpad: Vec<&str> = DUALSENSE_CONTROL_IDS
+            .iter()
+            .copied()
+            .filter(|id| !id.starts_with("dpad"))
+            .collect();
+        assert_eq!(all, without_dpad);
+    }
+
+    #[test]
+    fn the_hat_s_diagonals_hold_two_directions() {
+        let cases = [
+            (0, vec!["dpadUp"]),
+            (1, vec!["dpadUp", "dpadRight"]),
+            (2, vec!["dpadRight"]),
+            (3, vec!["dpadDown", "dpadRight"]),
+            (4, vec!["dpadDown"]),
+            (5, vec!["dpadDown", "dpadLeft"]),
+            (6, vec!["dpadLeft"]),
+            (7, vec!["dpadUp", "dpadLeft"]),
+            (8, vec![]),
+            (15, vec![]),
+        ];
+        for (hat, expected) in cases {
+            assert_eq!(
+                dualsense_pressed(&usb([hat, 0, 0])),
+                Some(expected),
+                "hat {hat}"
+            );
+        }
+    }
+
+    #[test]
+    fn single_buttons_land_on_their_ids() {
+        let cases: [([u8; 3], &str); 6] = [
+            ([0x28, 0, 0], "cross"),
+            ([0x48, 0, 0], "circle"),
+            ([0x08, 0x04, 0], "l2"),
+            ([0x08, 0x10, 0], "create"),
+            ([0x08, 0, 0x01], "ps"),
+            ([0x08, 0, 0x02], "touchpad"),
+        ];
+        for (buttons, id) in cases {
+            assert_eq!(
+                dualsense_pressed(&usb(buttons)),
+                Some(vec![id]),
+                "{buttons:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bluetooth_reports_are_read_at_their_own_offsets() {
+        let mut full = vec![0u8; 78];
+        full[0] = 0x31;
+        full[9..12].copy_from_slice(&[0x28, 0x01, 0x00]);
+        assert_eq!(dualsense_pressed(&full), Some(vec!["cross", "l1"]));
+        let mut short = vec![0u8; 10];
+        short[0] = 0x01;
+        short[5..8].copy_from_slice(&[0x48, 0x00, 0x00]);
+        assert_eq!(dualsense_pressed(&short), Some(vec!["circle"]));
+    }
+
+    #[test]
+    fn other_reports_are_not_input() {
+        assert_eq!(dualsense_pressed(&[]), None);
+        assert_eq!(dualsense_pressed(&[0x05; 41]), None);
+        assert_eq!(dualsense_pressed(&[0x01, 0, 0]), None);
+    }
+
+    #[test]
+    fn the_usb_output_report_carries_light_and_rumble() {
+        let report = dualsense_output_report(Transport::Usb, 0, [1.0, 0.5, f64::NAN], 0.5);
+        assert_eq!(report.len(), 48);
+        assert_eq!(report[0], 0x02);
+        assert_eq!(report[1], 0x03);
+        assert_eq!(report[2], 0x04);
+        assert_eq!((report[3], report[4]), (128, 128));
+        assert_eq!(&report[45..48], &[255, 128, 0]);
+    }
+
+    #[test]
+    fn the_bluetooth_output_report_is_sequenced_and_checksummed() {
+        let report = dualsense_output_report(Transport::Bluetooth, 0x13, [0.0, 1.0, 0.2], 0.0);
+        assert_eq!(report.len(), 78);
+        assert_eq!(&report[..3], &[0x31, 0x30, 0x10], "sequence keeps 4 bits");
+        assert_eq!(&report[47..50], &[0, 255, 51]);
+        let mut seeded = vec![0xA2];
+        seeded.extend_from_slice(&report[..74]);
+        assert_eq!(report[74..78], crc32(&seeded).to_le_bytes());
+    }
+
+    #[test]
+    fn crc32_is_zlib_s() {
+        assert_eq!(crc32(b""), 0);
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn xinput_buttons_and_triggers() {
+        assert_eq!(xinput_pressed(0, 0, 0), Vec::<&str>::new());
+        assert_eq!(xinput_pressed(0x1000 | 0x0010, 0, 0), vec!["a", "menu"]);
+        assert_eq!(
+            xinput_pressed(0, 30, 31),
+            vec!["rt"],
+            "past the threshold only"
+        );
+        assert_eq!(
+            xinput_pressed(0xF3FF, 255, 255).len(),
+            16,
+            "every control but guide"
+        );
+    }
+
+    #[test]
+    fn only_dualsenses_are_dualsenses() {
+        assert!(is_dualsense(0x054C, 0x0CE6));
+        assert!(is_dualsense(0x054C, 0x0DF2));
+        assert!(!is_dualsense(0x054C, 0x09CC));
+        assert!(!is_dualsense(0x045E, 0x0CE6));
+    }
+
+    #[test]
+    fn the_tracker_turns_reports_into_presses_and_releases() {
+        let mut tracker = ControlTracker::default();
+        assert_eq!(tracker.update(&["cross"]), [("cross", true)]);
+        assert!(
+            tracker.update(&["cross"]).is_empty(),
+            "a repeated report changes nothing"
+        );
+        assert_eq!(
+            tracker.update(&["circle"]),
+            [("cross", false), ("circle", true)],
+            "the release comes first"
+        );
+        assert_eq!(tracker.release_all(), [("circle", false)]);
+        assert!(tracker.release_all().is_empty());
+    }
+
+    #[test]
+    fn the_transport_follows_the_report_length() {
+        assert_eq!(Transport::from_input_report_length(64), Transport::Usb);
+        assert_eq!(
+            Transport::from_input_report_length(78),
+            Transport::Bluetooth
+        );
+    }
+}

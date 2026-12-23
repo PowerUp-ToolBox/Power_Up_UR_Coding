@@ -7,6 +7,7 @@
 //! top of them.
 
 pub mod drive;
+pub mod gamepad;
 pub mod mock;
 
 use std::fmt;
