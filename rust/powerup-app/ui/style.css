@@ -341,3 +341,5 @@ button.danger { color: var(--danger); }
 .pairing { padding: 8px 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--stroke); }
 .pairing summary { cursor: pointer; font-weight: 550; }
 .pairing ol { margin: 8px 0; padding-left: 20px; line-height: 1.6; color: var(--text); }
+
+.settings-problem { color: var(--amber); }

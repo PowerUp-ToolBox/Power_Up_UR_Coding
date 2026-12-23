@@ -2363,6 +2363,7 @@ name = "powerup-app"
 version = "0.1.0"
 dependencies = [
  "powerup-core",
+ "powerup-platform-linux",
  "powerup-platform-windows",
  "serde",
  "serde_json",
@@ -2394,6 +2395,7 @@ dependencies = [
 name = "powerup-platform-linux"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "powerup-core",
  "serde",
  "serde_json",

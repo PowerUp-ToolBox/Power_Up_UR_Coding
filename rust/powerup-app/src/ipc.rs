@@ -264,6 +264,9 @@ pub struct UiSettings {
     /// The Controller picker: Automatic first (the window adds it), then
     /// each connected controller, and a pinned one that is away.
     pub controllers: Vec<UiControllerChoice>,
+    /// The controller adapter's doctor message: a device the user may not
+    /// open (Linux, pointing at the udev rule).
+    pub controller_problem: Option<String>,
     /// The Input picker's microphones.
     pub inputs: Vec<UiAudioChoice>,
     /// The Output picker's speakers; empty when the system offers no choice

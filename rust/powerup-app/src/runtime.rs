@@ -301,6 +301,8 @@ pub struct Runtime<
     /// the one running.
     download_job: Option<String>,
     download: Option<UiDownload>,
+    /// The controller adapter's doctor message (Linux device permissions).
+    controller_problem: Option<String>,
     voice: UiVoice,
     job: Option<TranscribeJob>,
     config: AppConfig,
@@ -359,6 +361,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             speech_error_shown: false,
             download_job: None,
             download: None,
+            controller_problem: None,
             voice: UiVoice::default(),
             job: None,
             config,
@@ -377,6 +380,22 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
 
     pub fn config(&self) -> &AppConfig {
         &self.config
+    }
+
+    /// The controller host, for what only its own type offers (the Linux
+    /// adapter's doctor message).
+    pub fn controller_host(&self) -> &C {
+        &self.controllers
+    }
+
+    /// The controller adapter's doctor message, shown in Settings →
+    /// Devices; Settings is told when it changes.
+    pub fn set_controller_problem(&mut self, problem: Option<String>) -> Vec<UiEvent> {
+        if problem == self.controller_problem {
+            return Vec::new();
+        }
+        self.controller_problem = problem;
+        vec![UiEvent::SettingsChanged]
     }
 
     pub fn last_reply(&self) -> &str {
@@ -1184,6 +1203,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         UiSettings {
             values,
             controllers,
+            controller_problem: self.controller_problem.clone(),
             inputs,
             outputs: Vec::new(),
             voices,

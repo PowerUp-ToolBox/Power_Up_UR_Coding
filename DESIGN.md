@@ -5883,3 +5883,90 @@ Spec #104 step 3.3.1. ADR 0009 is the stance this implements.
    (`cargo build -p powerup-app`).
 2. Run `powerup-linux-dev probe` there: it says X11.
 
+# v2.44 addendum — the Linux controller adapter (#178)
+
+Spec #104 step 3.3.2.
+
+**A. The backend: evdev directly, plus hidraw.** This is spec #104's
+"evdev directly" option: it needs no SDL and no other new dependency,
+only `libc` for three ioctls. sysfs finds the pads once a second, and each
+open node gets a reader thread; a read error means the pad is gone.
+
+- **DualSense.** Read through `/dev/hidraw*` (vendor `054C`, product
+  `0CE6`/`0DF2` from the `uevent`'s `HID_ID`) with the core's report
+  rules, as on Windows, so the light bar and rumble work.
+  - The transport comes from the first report's length.
+  - A Bluetooth pad gets the calibration feature read (`HIDIOCGFEATURE`)
+    that turns on full reports, as on Windows; hid-playstation has done it
+    already when it is bound.
+  - The pad's input nodes under the same HID device are skipped.
+- **The DualSense without the udev rule.** When the hidraw node can't be
+  opened, the pad's input node is read instead (hid-playstation's
+  layout). Its buttons work, but the light bar and rumble don't.
+- **Xbox and other pads.** Read through `/dev/input/event*` nodes whose
+  `capabilities/key` has `BTN_GAMEPAD` or `BTN_JOYSTICK`. A DualSense's
+  touchpad and motion nodes have neither.
+  - Vendor `045E` reads as the Xbox profile, anything else as the
+    generic one.
+  - Rumble is a force-feedback `FF_RUMBLE` effect (`EVIOCSFF`, then
+    `EV_FF` play/stop). The effect ends where the Windows one does, in
+    `poll`.
+
+**B. Layouts (`evdev.rs`, pure).**
+
+- **Xbox.** As xpad reports it: X is `BTN_X` (0x133) and Y is `BTN_Y`
+  (0x134). The kernel's gamepad spec also calls 0x133 "north", but xpad
+  predates the spec.
+- **DualSense.** As hid-playstation reports it: triangle is north (0x133)
+  and square is west (0x134).
+- **Generic.** By the spec's positions (south, east, west, north are
+  buttons 1 to 4), with the old joystick buttons (`BTN_TRIGGER` …) as
+  buttons 1 to 6.
+- **The D-pad.** `ABS_HAT0X`/`ABS_HAT0Y` or the `BTN_DPAD_*` keys.
+- **Triggers.** The digital `BTN_TL2`/`BTN_TR2`, or `ABS_Z`/`ABS_RZ`
+  (`ABS_BRAKE`/`ABS_GAS`) past 30/255 of the axis's own range
+  (`EVIOCGABS`), as XInput's threshold. With no range read, the axis is
+  ignored.
+
+**C. Doctor message.**
+
+- `LinuxControllers::problem()` gives the doctor message (`sysfs.rs`,
+  pure) from the last scan.
+- A denied input node is the worse case: "PowerUp isn't allowed to read a
+  connected controller". Otherwise a denied DualSense hidraw node: its
+  buttons work, its light bar and rumble don't.
+- Both point at `packaging/linux/70-powerup-controllers.rules`. The rule
+  now also tags every `ID_INPUT_JOYSTICK` event node `uaccess`.
+- **In the app.**
+  - On Linux, the app's Controller slot uses `LinuxControllers`; elsewhere
+    it uses `WindowsControllers`.
+  - Each poll passes the message to `Runtime::set_controller_problem`,
+    which tells Settings when it changes.
+  - `UiSettings.controllerProblem` shows the message under the Controller
+    picker.
+
+**D. Active-only delivery.** Every pad reports; the runtime delivers only
+the slot's presses (ADR 0013, unchanged).
+
+**E. The harness.** `powerup-linux-dev controller [s]` is the Windows
+harness's command: the slot's pad drives the hold rule, its light follows
+the status and it rumbles when push-to-talk starts. It also prints the
+doctor message. CI runs it for 0 s on the Linux runner.
+
+**F. Tests.**
+
+- `evdev.rs`: the records, the Xbox, DualSense and generic layouts, the
+  trigger threshold, and a trigger with no range.
+- `sysfs.rs`: `HID_ID`, capability masks in 64- and 32-bit words, the
+  profiles, and the doctor message.
+- App: the message reaches Settings, once, and clears.
+
+**G. Left for the maintainer.** On Ubuntu, run
+`powerup-linux-dev controller` with a DualSense:
+
+1. First without the rule. The doctor message shows, and the buttons
+   print.
+2. Then with the rule. The light follows the status, and push-to-talk
+   rumbles.
+3. Then with an Xbox pad.
+

@@ -18,6 +18,7 @@ path = "src/lib.rs"
 [dependencies]
 powerup-core = { path = "../powerup-core" }
 powerup-platform-windows = { path = "../powerup-platform-windows" }
+powerup-platform-linux = { path = "../powerup-platform-linux" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }

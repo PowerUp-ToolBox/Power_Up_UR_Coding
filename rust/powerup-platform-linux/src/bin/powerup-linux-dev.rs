@@ -1,14 +1,139 @@
-//! The Linux developer harness (spec #104): `powerup-linux-dev probe`
-//! prints what the capability probe decides for this session.
+//! The Linux developer harness (spec #104).
+//!
+//! - `powerup-linux-dev probe` prints what the capability probe decides for
+//!   this session.
+//! - `powerup-linux-dev controller [s]` shows every control of every pad
+//!   for `s` seconds (60), as the app would treat it: the pad in the slot
+//!   drives the hold rule with the default layout, its light follows the
+//!   status and it rumbles when push-to-talk starts; any other pad is
+//!   printed as inert. A device the user may not open gets the doctor
+//!   message.
 
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
+use powerup_core::hold::{HoldEffect, HoldState};
+use powerup_core::intent::ControlPhase;
+use powerup_core::mapping::{default_mapping, resolve_action_or_default, DeviceMappings};
+use powerup_core::platform::drive::{rumble_active, show_status};
+use powerup_core::platform::{ControllerEvent, ControllerHost};
+use powerup_core::profile::DUALSENSE_PROFILE_ID;
+use powerup_core::slots::{select_active_controller, ConnectedController};
+use powerup_core::status::AppStatus;
 use powerup_platform_linux::probe::{probe, Session};
+use powerup_platform_linux::LinuxControllers;
+
+fn active(host: &dyn ControllerHost) -> Option<String> {
+    let connected: Vec<ConnectedController> = host
+        .connected()
+        .into_iter()
+        .map(|device| ConnectedController {
+            id: device.id,
+            profile_id: device.profile_id,
+            display_name: device.display_name,
+        })
+        .collect();
+    select_active_controller(&connected, None).map(|controller| controller.id.clone())
+}
+
+fn controller(seconds: u64) -> ExitCode {
+    let mut host = LinuxControllers::new();
+    let mut mappings = DeviceMappings::new();
+    mappings.insert(DUALSENSE_PROFILE_ID.to_owned(), default_mapping());
+    let mut hold = HoldState::default();
+    let mut status = AppStatus::NoController;
+    let mut slot: Option<String> = None;
+    let mut problem: Option<String> = None;
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    println!("Press buttons on any pad; {seconds}s. Ctrl-C ends it early.");
+    while Instant::now() < deadline {
+        for event in host.poll() {
+            match event {
+                ControllerEvent::Connected(device) => println!(
+                    "connected     {}  ({}, profile {})",
+                    device.id, device.display_name, device.profile_id
+                ),
+                ControllerEvent::Disconnected { id } => println!("disconnected  {id}"),
+                ControllerEvent::Battery {
+                    device,
+                    level,
+                    charging,
+                } => println!(
+                    "battery       {device}  {:.0}%{}",
+                    level * 100.0,
+                    if charging { " charging" } else { "" }
+                ),
+                ControllerEvent::Control {
+                    device,
+                    control,
+                    pressed,
+                } => {
+                    let verb = if pressed { "pressed " } else { "released" };
+                    if slot.as_deref() != Some(device.as_str()) {
+                        println!("{verb}      {device}  {control}   (not in the slot: inert)");
+                        continue;
+                    }
+                    let profile = host
+                        .connected()
+                        .into_iter()
+                        .find(|pad| pad.id == device)
+                        .map(|pad| pad.profile_id)
+                        .unwrap_or_default();
+                    let action = resolve_action_or_default(&mappings, &profile, &control);
+                    let phase = if pressed {
+                        ControlPhase::Began
+                    } else {
+                        ControlPhase::Ended
+                    };
+                    let step = hold.step(&action, &control, phase, false);
+                    hold = step.state;
+                    println!("{verb}      {device}  {control}   → {}", step.effect.name());
+                    match step.effect {
+                        HoldEffect::BeginCapture(_) => {
+                            status = AppStatus::Listening;
+                            rumble_active(&mut host, slot.as_deref(), 0.5, 0.05, true);
+                        }
+                        HoldEffect::EndCapture | HoldEffect::CancelCapture => {
+                            status = AppStatus::Idle
+                        }
+                        HoldEffect::Deliver(intent) => {
+                            println!("              intent {}", intent.name())
+                        }
+                        HoldEffect::Ignore => {}
+                    }
+                }
+            }
+        }
+        let now_problem = host.problem();
+        if now_problem != problem {
+            problem = now_problem;
+            if let Some(text) = &problem {
+                println!("problem       {text}");
+            }
+        }
+        let now_active = active(&host);
+        if now_active != slot {
+            if slot.is_some() {
+                hold = hold.release_all().state;
+            }
+            slot = now_active;
+            println!("slot          {}", slot.as_deref().unwrap_or("(empty)"));
+        }
+        status = match (&slot, status) {
+            (None, _) => AppStatus::NoController,
+            (Some(_), AppStatus::NoController) => AppStatus::Idle,
+            (Some(_), other) => other,
+        };
+        show_status(&mut host, slot.as_deref(), status, true);
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    ExitCode::SUCCESS
+}
 
 fn main() -> ExitCode {
-    let command = std::env::args().nth(1).unwrap_or_default();
-    match command.as_str() {
-        "probe" => {
+    let mut arguments = std::env::args().skip(1);
+    match arguments.next().as_deref() {
+        Some("probe") => {
             // The portals and uinput are looked up by the adapters that use
             // them; here only the environment is read.
             let session = Session::from_env(|name| std::env::var(name).ok());
@@ -21,8 +146,15 @@ fn main() -> ExitCode {
             println!("{}", answer.message);
             ExitCode::SUCCESS
         }
+        Some("controller") => {
+            let seconds = arguments
+                .next()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(60);
+            controller(seconds)
+        }
         _ => {
-            eprintln!("usage: powerup-linux-dev probe");
+            eprintln!("usage: powerup-linux-dev probe | controller [seconds]");
             ExitCode::from(2)
         }
     }
