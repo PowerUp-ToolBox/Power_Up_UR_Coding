@@ -1027,6 +1027,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             });
             return;
         }
+        // Nothing live is recording, but a hold whose press started nothing
+        // (no project folder yet, or words still on their way then) may
+        // still own the live rule. Its release now goes to the test state,
+        // so drop it here: no stale owner may cancel the next capture once
+        // test mode is off (HK-032).
+        self.hold = HoldState::default();
         let test = self.test_mode.get_or_insert_with(TestMode::default);
         out.push(UiEvent::TestMode {
             test: Some(test.view()),

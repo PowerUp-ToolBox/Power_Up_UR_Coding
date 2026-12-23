@@ -583,12 +583,14 @@ function markTestPresses() {
   }
 }
 
-/** Turns test mode off when it is on: leaving Buttons, closing Settings
- * or the page going out of sight. */
+/** Turns test mode off when it is on, or when turning it on is still on
+ * its way (its reply would land on another tab): leaving Buttons, closing
+ * Settings or the page going out of sight. */
 function stopTestMode() {
+  const wasAsked = testAsked;
   testAsked = false;
   testRefused = false;
-  if (testState === null) return;
+  if (testState === null && !wasAsked) return;
   testState = null;
   send({ type: 'setTestMode', on: false });
 }

@@ -7067,6 +7067,12 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   Tauri answers `test: null` and the Notice "Finish the recording first.",
   and the strip says so too. A transcript already on its way when test mode
   starts still sends: that press was live.
+- Turning on also drops the live hold state (Tauri). Nothing is recording
+  then, but a hold whose press started nothing (no project folder, or
+  words still on their way) still owns the live rule, and its release
+  would go to the test state; left in place, that owner would cancel the
+  next live hold once test mode is off (HK-032). macOS needs no step: its
+  hold press always sets `isPTTActive`, which refuses test mode.
 - Turning off drops the test state. A control still held then releases
   into the live tracker, which has no owner, so the release does nothing
   (the HK-032 reasoning).
@@ -7118,7 +7124,10 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   (no audio, controller or process call, no voice, notice or entry event,
   no job; off: R1 runs again), `test_mode_is_refused_while_recording`
   (capturing and transcribing), `a_keyboard_key_in_test_mode_is_reported_not_run`,
-  `test_mode_follows_the_slot_and_ends_with_the_window`; `ipc.rs` pins the
+  `test_mode_follows_the_slot_and_ends_with_the_window`,
+  `a_hold_that_never_recorded_leaves_no_owner_behind_test_mode` (R2 held
+  with no project, test mode on, released, off, a project picked: the
+  next R2 records); `ipc.rs` pins the
   command and the event's wire shape. node: `view-fixtures.test.js`
   registers `'test-press.json': (input) => testPressLine(input)`;
   `view.test.js` pins `isTestHeld`, `actionName` and `testPressInput`.

@@ -1253,3 +1253,40 @@ fn test_mode_follows_the_slot_and_ends_with_the_window() {
         "off already: no event"
     );
 }
+
+#[test]
+fn a_hold_that_never_recorded_leaves_no_owner_behind_test_mode() {
+    // No project folder: R2's press takes the hold but starts nothing.
+    let mut runtime = runtime("test-stale-owner", |config| config.project_dir = None);
+    connect(&mut runtime, FIRST);
+    press(&mut runtime, FIRST, "r2", true);
+    assert!(
+        runtime.audio.calls.is_empty(),
+        "nowhere to send: no capture"
+    );
+    let on = command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    assert_eq!(test_reports(&on)[0]["down"], json!([]));
+    press(&mut runtime, FIRST, "r2", false);
+    command(&mut runtime, json!({"type": "setTestMode", "on": false}));
+
+    let folder = std::env::temp_dir().join(format!(
+        "powerup-app-devices-test-stale-owner-pick-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    command(
+        &mut runtime,
+        json!({"type": "adoptProject", "path": folder.to_string_lossy()}),
+    );
+    let began = press(&mut runtime, FIRST, "r2", true);
+    assert!(
+        began
+            .iter()
+            .any(|event| event["type"] == "voice" && event["voice"]["mode"] == "send"),
+        "the next hold records, not cancels: {began:?}"
+    );
+    assert!(
+        !began.iter().any(|event| event["type"] == "notice"),
+        "no cancel notice: {began:?}"
+    );
+}
