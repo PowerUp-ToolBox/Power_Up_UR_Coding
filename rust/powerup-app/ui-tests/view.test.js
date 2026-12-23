@@ -9,7 +9,7 @@ import {
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
-  actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_TRY_HELP,
+  actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -214,7 +214,7 @@ test('the Buttons editor shows the slot profile and keeps a prompt text', () => 
   ]);
   assert.equal(mappingRows(profiles[1])[0].kind, 'none', 'unbound reads as None');
   assert.deepEqual(actionFor('sendPrompt', { kind: 'sendPrompt', text: 'Continue' }), { kind: 'sendPrompt', text: 'Continue' });
-  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: '' });
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: 'Continue' }, 'no earlier text starts from Continue, as on macOS');
   assert.deepEqual(actionFor('approve', { kind: 'sendPrompt', text: 'x' }), { kind: 'approve' });
   const kinds = ACTION_GROUPS.flatMap(([, rows]) => rows.map(([kind]) => kind));
   assert.equal(new Set(kinds).size, 19, 'every action the config stores, once');
@@ -311,7 +311,7 @@ test('the Buttons picture shows only the profile’s own controls (DESIGN v2.54)
   assert.equal(editor.mode, 'list', 'a profile with picture: null reads as the list');
   assert.equal(PROFILE_TABS['media-keys'], 'Media Keys', 'a future Media Keys tab is named');
   assert.equal(PROMPT_STARTERS.length, 5);
-  assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canTry, false, 'no text is empty');
+  assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });
 
 test('test mode lights a key on its own profile and a pad only on the slot’s (DESIGN v2.55)', () => {
@@ -337,6 +337,6 @@ test('test mode names the action in the menu’s words and says nothing is sent'
   assert.equal(testPressLine(testPressInput(talk)), 'Would start dictating into the prompt box');
   assert.equal(testPressLine({ phase: 'began', effect: 'deliver', mode: null, actionName: null }), 'Would run its action');
   assert.match(TEST_MODE_BANNER, /nothing is sent/);
-  assert.match(TEST_MODE_TRY_HELP, /Test buttons/);
+  assert.match(TEST_MODE_SEND_HELP, /Test buttons/);
 });
 
