@@ -355,3 +355,130 @@ export function inlineMarkdown(source) {
   push('text', text.slice(at));
   return runs;
 }
+
+// MARK: Settings (#174, DESIGN v2.40)
+
+/** The Controller picker's rows: Automatic, each connected controller (the
+ * one in the slot marked in use), and a pinned one that is away, so the
+ * picker never snaps back to Automatic on its own (macOS ControllerPicker,
+ * HK-048). `value` '' is Automatic. */
+export function controllerRows(controllers) {
+  const rows = [{ value: '', label: 'Automatic' }];
+  for (const pad of controllers ?? []) {
+    let label = pad.name;
+    if (!pad.connected) label = `${pad.name} — not connected`;
+    else if (pad.active) label = `${pad.name} — in use`;
+    rows.push({ value: pad.id, label });
+  }
+  return rows;
+}
+
+/** The line under the Controller picker: which controller responds, and
+ * why none does (macOS `ControllerPicker.note`, HK-049). */
+export function controllerNote(controllers, pinnedId) {
+  const keyboard = 'The keyboard and the mic button still work.';
+  const connected = (controllers ?? []).filter((pad) => pad.connected);
+  if (pinnedId) {
+    const pinned = connected.find((pad) => pad.id === pinnedId);
+    if (pinned) return `Only ${pinned.name} responds. Other controllers are ignored.`;
+    const away = (controllers ?? []).find((pad) => pad.id === pinnedId);
+    const name = away?.name ?? pinnedId;
+    return `${name} is not connected, so no controller responds until it returns. Choose Automatic to use another controller. ${keyboard}`;
+  }
+  const active = connected.find((pad) => pad.active);
+  if (!active) return `No controller is connected. ${keyboard}`;
+  return `Automatic uses the most recently connected controller: ${active.name}. Other controllers are ignored.`;
+}
+
+/** A microphone or speaker picker: System Default, the devices, and a
+ * chosen one that is unplugged (macOS's "(Disconnected device)"). */
+export function audioRows(devices, chosen) {
+  const rows = [{ value: '', label: 'System Default' }];
+  for (const device of devices ?? []) rows.push({ value: device.uid, label: device.name });
+  if (chosen && !(devices ?? []).some((device) => device.uid === chosen)) {
+    rows.push({ value: chosen, label: '(Disconnected device)' });
+  }
+  return rows;
+}
+
+/** The Voice picker: Automatic picks one for each reply's language. */
+export function voiceRows(voices, chosen) {
+  const rows = [{ value: '', label: 'Automatic (a voice for the reply’s language)' }];
+  const sorted = [...(voices ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  for (const voice of sorted) rows.push({ value: voice.id, label: `${voice.name} — ${voice.language}` });
+  if (chosen && !sorted.some((voice) => voice.id === chosen)) {
+    rows.push({ value: chosen, label: `${chosen} — not installed` });
+  }
+  return rows;
+}
+
+export const MODEL_ROWS = [
+  { value: 'default', label: 'Default' },
+  { value: 'sonnet', label: 'Sonnet' },
+  { value: 'opus', label: 'Opus' },
+  { value: 'haiku', label: 'Haiku' },
+  { value: 'fable', label: 'Fable' },
+];
+
+export const EFFORT_ROWS = [
+  { value: 'default', label: 'Default' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'xhigh', label: 'Extra High' },
+  { value: 'max', label: 'Ultra (dynamic workflows)' },
+];
+
+export const PERMISSION_ROWS = [
+  { value: 'acceptEdits', label: 'Accept Edits (Recommended)', help: 'Automatically accepts file edits; still asks before other risky actions.' },
+  { value: 'default', label: 'Default', help: 'Asks for your approval before edits and other risky actions.' },
+  { value: 'plan', label: 'Plan', help: "Claude plans out changes but won't apply anything until you approve." },
+  { value: 'bypassPermissions', label: 'Bypass Permissions', help: 'Auto-approves everything, including risky actions. Use with caution.' },
+];
+
+/** The languages whisper.cpp hears, by the locale the config stores. */
+export const LOCALE_ROWS = [
+  ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['zh-CN', 'Chinese, Simplified'],
+  ['zh-TW', 'Chinese, Traditional'], ['ja-JP', 'Japanese'], ['ko-KR', 'Korean'], ['fr-FR', 'French'],
+  ['de-DE', 'German'], ['es-ES', 'Spanish'], ['it-IT', 'Italian'], ['pt-BR', 'Portuguese (Brazil)'],
+  ['ru-RU', 'Russian'], ['nl-NL', 'Dutch'], ['pl-PL', 'Polish'], ['tr-TR', 'Turkish'], ['uk-UA', 'Ukrainian'],
+].map(([value, name]) => ({ value, label: `${name} — ${value}` }));
+
+/** A choice list with the stored value kept even when it isn't one of the
+ * choices (a hand-edited config is never silently changed). */
+export function withCurrent(rows, value, describe = (v) => `${v} — custom`) {
+  if (value === null || value === undefined || rows.some((row) => row.value === value)) return rows;
+  return [{ value, label: describe(value) }, ...rows];
+}
+
+/** "488 MB" for a model's size. */
+export function megabytes(bytes) {
+  return `${Math.round((bytes ?? 0) / 1_000_000)} MB`;
+}
+
+/** A model row's state: installed, downloading (with percent) or not. */
+export function modelState(model, download) {
+  if (download?.id === model.id) {
+    const percent = download.total > 0 ? Math.floor((download.done * 100) / download.total) : 0;
+    return { kind: 'downloading', label: `Downloading… ${percent}%`, percent };
+  }
+  if (model.installed) return { kind: 'installed', label: `Installed — ${megabytes(model.bytes)}` };
+  return { kind: 'missing', label: `${megabytes(model.bytes)} download`, canDownload: !download };
+}
+
+/** The value a field sends: '' is "none" for an optional id. */
+export function settingValue(key, raw) {
+  const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath'];
+  if (optional.includes(key)) return raw === '' || raw === null ? null : raw;
+  if (key === 'modelCycle') return String(raw).split(',').map((part) => part.trim()).filter(Boolean);
+  if (key === 'ttsRate') return Number(raw);
+  if (key === 'maxSpokenChars') return Math.max(0, Math.round(Number(raw) || 0));
+  return raw;
+}
+
+/** The speaking rate as words: Slower, Normal, Faster around 0.5. */
+export function rateLabel(rate) {
+  if (rate < 0.45) return 'Slower';
+  if (rate > 0.55) return 'Faster';
+  return 'Normal';
+}

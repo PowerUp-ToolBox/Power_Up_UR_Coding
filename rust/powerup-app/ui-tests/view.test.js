@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
-  headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString, MAX_ENTRIES, BUBBLE_KINDS,
+  headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
+  controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel, MAX_ENTRIES, BUBBLE_KINDS,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -149,4 +150,48 @@ test('a tool line splits into its name and detail', () => {
   assert.deepEqual(toolParts('Bash: npm test'), { name: 'Bash', detail: 'npm test' });
   assert.deepEqual(toolParts('TodoWrite'), { name: 'TodoWrite', detail: null });
   assert.equal(timeString(0).length, 5);
+});
+
+test('the Controller picker keeps a pin that is away and marks the slot', () => {
+  const controllers = [
+    { id: 'dualsense/DualSense', name: 'DualSense', connected: true, active: true },
+    { id: 'xbox/Xbox Controller', name: 'Xbox Controller', connected: true, active: false },
+  ];
+  assert.deepEqual(controllerRows(controllers).map((row) => row.label),
+    ['Automatic', 'DualSense — in use', 'Xbox Controller']);
+  assert.equal(controllerNote(controllers, null),
+    'Automatic uses the most recently connected controller: DualSense. Other controllers are ignored.');
+  assert.equal(controllerNote(controllers, 'xbox/Xbox Controller'),
+    'Only Xbox Controller responds. Other controllers are ignored.');
+  const away = [{ id: 'dualsense/DualSense#2', name: 'DualSense 2', connected: false, active: false }];
+  assert.deepEqual(controllerRows(away).map((row) => row.label), ['Automatic', 'DualSense 2 — not connected']);
+  assert.match(controllerNote(away, 'dualsense/DualSense#2'), /^DualSense 2 is not connected, so no controller responds until it returns\. Choose Automatic to use another controller\. The keyboard and the mic button still work\.$/);
+  assert.equal(controllerNote([], null), 'No controller is connected. The keyboard and the mic button still work.');
+});
+
+test('device, voice and choice rows keep what is stored', () => {
+  assert.deepEqual(audioRows([{ uid: 'a', name: 'Mic' }], 'gone').map((row) => row.label),
+    ['System Default', 'Mic', '(Disconnected device)']);
+  assert.deepEqual(voiceRows([{ id: 'v2', name: 'Zira', language: 'en-US' }, { id: 'v1', name: 'David', language: 'en-US' }], null)
+    .map((row) => row.value), ['', 'v1', 'v2']);
+  assert.equal(withCurrent(MODEL_ROWS, 'claude-x')[0].label, 'claude-x — custom');
+  assert.equal(withCurrent(MODEL_ROWS, 'opus'), MODEL_ROWS);
+});
+
+test('settings values are sent as the config stores them', () => {
+  assert.equal(settingValue('controllerDeviceId', ''), null);
+  assert.equal(settingValue('ttsVoiceId', 'v1'), 'v1');
+  assert.deepEqual(settingValue('modelCycle', ' sonnet, opus ,, haiku'), ['sonnet', 'opus', 'haiku']);
+  assert.equal(settingValue('ttsRate', '0.55'), 0.55);
+  assert.equal(settingValue('maxSpokenChars', '-4'), 0);
+  assert.equal(settingValue('effort', 'max'), 'max');
+});
+
+test('a model row says whether it is there, coming or can be fetched', () => {
+  const model = { id: 'small', bytes: 488_000_000, installed: false };
+  assert.deepEqual(modelState(model, null), { kind: 'missing', label: '488 MB download', canDownload: true });
+  assert.equal(modelState(model, { id: 'small', done: 244, total: 488 }).label, 'Downloading… 50%');
+  assert.equal(modelState({ ...model, id: 'base' }, { id: 'small', done: 0, total: 0 }).canDownload, false, 'one download at a time');
+  assert.equal(modelState({ ...model, installed: true }, null).label, 'Installed — 488 MB');
+  assert.equal(rateLabel(0.5), 'Normal');
 });

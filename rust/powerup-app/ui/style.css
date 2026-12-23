@@ -245,3 +245,71 @@ input, textarea {
 }
 .voice-banner .wave { color: var(--danger); }
 .composer-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.icon-button {
+  background: var(--card-raised);
+  border: 1px solid var(--stroke);
+  color: var(--text-2);
+  padding: 3px 9px;
+  font-size: 15px;
+}
+.icon-button:hover { color: var(--text); background: rgba(255, 255, 255, 0.12); }
+
+/* Settings: a sheet over the window. */
+.settings {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 10;
+}
+.settings-card {
+  width: min(760px, calc(100vw - 32px));
+  height: min(640px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #121726, #0a0d16);
+  border: 1px solid var(--stroke);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.settings-head { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--stroke); }
+.settings-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.settings-tabs { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.tab { background: transparent; color: var(--text-2); padding: 5px 11px; }
+.tab:hover { background: var(--card-raised); color: var(--text); }
+.tab.selected { background: var(--card-raised); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent-bright); }
+.settings-body { flex: 1; overflow-y: auto; padding: 6px 18px 18px; }
+.settings-section { padding: 12px 0; border-bottom: 1px solid var(--stroke); display: flex; flex-direction: column; gap: 9px; }
+.settings-section:last-child { border-bottom: none; }
+.settings-section h3 { margin: 0; font-size: 11.5px; font-weight: 650; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.settings-label { color: var(--text); }
+.settings-field { display: flex; flex-direction: column; gap: 4px; }
+.settings-note { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.5; }
+.settings-inline { display: flex; gap: 8px; align-items: center; }
+.settings-inline input[type=text] { flex: 1; }
+.settings-section > button { align-self: flex-start; }
+.settings-value { color: var(--text-2); min-width: 54px; font-size: 12px; }
+.settings select, .settings input[type=text], .settings input[type=number] {
+  font: inherit;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--stroke);
+  border-radius: 7px;
+  padding: 6px 8px;
+  min-width: 240px;
+  max-width: 60%;
+}
+.settings input[type=number] { min-width: 110px; }
+.settings select:disabled { opacity: 0.5; }
+.settings input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.settings-recents, .settings-models { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.settings-recents li, .settings-models li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--card); }
+.recent-name, .model-name { font-weight: 600; }
+.recent-path { flex: 1; color: var(--text-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-state { flex: 1; color: var(--text-2); font-size: 12px; }
+.model-state.installed { color: var(--success); }
+.settings-models progress { width: 140px; accent-color: var(--accent); }
+.project-bar .row button { white-space: nowrap; }

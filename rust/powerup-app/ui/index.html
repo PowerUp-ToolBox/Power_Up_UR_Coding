@@ -13,6 +13,7 @@
     <div id="status-pill" class="pill" role="status" aria-live="polite"></div>
     <div class="spacer"></div>
     <div id="chips-trail" class="chips"></div>
+    <button id="open-settings" type="button" class="icon-button" title="Settings (Ctrl+,)" aria-label="Settings">⚙</button>
   </header>
 
   <section id="project-bar" class="project-bar" hidden aria-label="Project folder">
@@ -20,6 +21,7 @@
     <div class="row">
       <input id="project-path" type="text" spellcheck="false" autocomplete="off"
              placeholder="The folder's full path">
+      <button id="project-choose" type="button" class="secondary">Choose…</button>
       <button id="project-use" type="button">Use This Folder</button>
     </div>
   </section>
@@ -58,5 +60,16 @@
       <button id="send" type="button">Send</button>
     </div>
   </footer>
+
+  <section id="settings" class="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="settings-card">
+      <div class="settings-head">
+        <h2 id="settings-title">Settings</h2>
+        <nav id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></nav>
+        <button id="settings-close" type="button">Done</button>
+      </div>
+      <div id="settings-body" class="settings-body"></div>
+    </div>
+  </section>
 </body>
 </html>

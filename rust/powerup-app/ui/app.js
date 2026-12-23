@@ -7,6 +7,7 @@ import {
   canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
   mergeDictation, emptyTranscriptPrompt, shortcutFor, inlineMarkdown, toolParts, timeString,
 } from './view.js';
+import { initSettings, openSettings, refreshSettings, showDownload } from './settings.js';
 
 const tauri = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
@@ -186,7 +187,7 @@ function wire() {
     else if (shortcut === 'talkToggle') send({ type: 'toggleVoice', mode: 'send' });
     else if (shortcut === 'newSession') intent('newSession');
     else if (shortcut === 'sendDraft') submitPrompt();
-    // openSettings: the Settings window comes with #174.
+    else if (shortcut === 'openSettings') openSettings();
   });
   $('interrupt').addEventListener('click', () => intent('interrupt'));
   $('new-session').addEventListener('click', () => intent('newSession'));
@@ -197,6 +198,10 @@ function wire() {
     if (path) send({ type: 'adoptProject', path });
   };
   $('project-use').addEventListener('click', useFolder);
+  $('project-choose').addEventListener('click', async () => {
+    const picked = await tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the project folder' });
+    if (typeof picked === 'string' && picked) send({ type: 'adoptProject', path: picked });
+  });
   $('project-path').addEventListener('keydown', (event) => {
     if (isSendKey(event)) useFolder();
   });
@@ -205,7 +210,22 @@ function wire() {
 async function start() {
   $('empty-prompt').textContent = emptyTranscriptPrompt();
   wire();
+  initSettings(tauri, send);
   await tauri.event.listen('ui-event', ({ payload }) => {
+    if (payload?.type === 'settingsChanged') {
+      refreshSettings();
+      return;
+    }
+    if (payload?.type === 'download') {
+      showDownload(payload.download ?? null);
+      return;
+    }
+    if (payload?.type === 'sendDraft') {
+      // The pad's Send Draft: what the prompt box holds, or the error cue.
+      if (canSend($('prompt').value, state.status)) submitPrompt();
+      else send({ type: 'nothingToSend' });
+      return;
+    }
     state = reduce(state, payload);
     render();
   });
