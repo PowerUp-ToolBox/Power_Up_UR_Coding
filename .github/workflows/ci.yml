@@ -129,6 +129,12 @@ jobs:
           cargo run --locked -p powerup-platform-windows --bin powerup-dev -- devices
           cargo run --locked -p powerup-platform-windows --bin powerup-dev -- controller 0
 
+      # The Linux developer harness (DESIGN v2.43): the runner has no
+      # display, so the probe must say "unknown" without failing.
+      - name: Linux capability probe
+        if: runner.os == 'Linux'
+        run: cargo run --locked -p powerup-platform-linux --bin powerup-linux-dev -- probe
+
   # The Tauri app for Windows and Linux (spec #103, DESIGN v2.37). It is
   # left out of the workspace's default members, so the core's job above
   # needs no web view toolkit; this job builds, lints and tests it on the
