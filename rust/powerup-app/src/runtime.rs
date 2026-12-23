@@ -523,6 +523,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                 self.set_uinput(on, &mut out);
                 Vec::new()
             }
+            UiCommand::SetPlugin { key, enabled } => {
+                self.config =
+                    powerup_core::inventory::set_plugin_enabled(&self.config, &key, enabled);
+                self.save_config(&mut out);
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
             UiCommand::ResetMapping { profile } => {
                 reset_mapping(&mut self.config, &profile);
                 self.save_config(&mut out);
@@ -1254,6 +1261,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             controllers,
             controller_problem: self.controller_problem.clone(),
             linux: self.linux_view(),
+            plugins: self.plugins(),
             inputs,
             outputs: Vec::new(),
             voices,
@@ -1273,6 +1281,66 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
 
     /// Settings → Buttons' profiles, each with the mapping its presses
     /// resolve to.
+    /// Settings → Plugins: the core's inventory (DESIGN v2.28) with what
+    /// this app can't run marked unavailable (DESIGN v2.51). It reads no
+    /// profile files and has no protocol listener yet, so the list is the
+    /// built-in profiles and the harnesses.
+    pub fn plugins(&self) -> Vec<crate::ipc::UiPlugin> {
+        use powerup_core::inventory::{
+            inventory, plugin_key, InventoryInput, PluginKind, PluginSource, PluginState,
+        };
+        let mut unavailable = std::collections::BTreeMap::new();
+        unavailable.insert(
+            plugin_key(
+                PluginKind::Profile,
+                powerup_core::profile::MEDIA_KEYS_PROFILE_ID,
+            ),
+            String::from("the Windows and Linux app doesn't read media keys yet."),
+        );
+        if self.keys_path() == Some(powerup_platform_linux::KeysPath::Unavailable) {
+            unavailable.insert(
+                plugin_key(PluginKind::Profile, KEYBOARD_PROFILE_ID),
+                String::from(
+                    "this desktop doesn't let apps hear the F13–F24 keys from the background.",
+                ),
+            );
+        }
+        let input = InventoryInput {
+            disabled: self.config.disabled_plugins.clone(),
+            trusted: self.config.trusted_device_profiles.clone(),
+            unavailable,
+            ..Default::default()
+        };
+        inventory(&input)
+            .into_iter()
+            .map(|entry| {
+                let (state, problem) = match &entry.state {
+                    PluginState::On => ("on", None),
+                    PluginState::Off => ("off", None),
+                    PluginState::Unavailable { reason } => ("unavailable", Some(reason.clone())),
+                    PluginState::Failed { error } => ("failed", Some(error.clone())),
+                };
+                crate::ipc::UiPlugin {
+                    kind: entry.kind.name(),
+                    key: entry.key(),
+                    source: match &entry.source {
+                        PluginSource::BuiltIn => String::from("Built in"),
+                        PluginSource::UserFile { file_name } => {
+                            format!("Profiles folder · {file_name}")
+                        }
+                        PluginSource::Connection { connection } => {
+                            format!("Registered by a connected script · connection {connection}")
+                        }
+                    },
+                    id: entry.id,
+                    display_name: entry.display_name,
+                    state,
+                    problem,
+                }
+            })
+            .collect()
+    }
+
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
         let in_use = self.slot.as_ref().and_then(|slot| {
             self.controllers

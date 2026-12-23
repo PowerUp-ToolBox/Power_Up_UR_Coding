@@ -6,7 +6,7 @@ import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
-  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -258,4 +258,22 @@ test('the Buttons tab says why the keys are unavailable on Wayland without the p
   assert.equal(profileStatus(keys, null), 'Off — turn on in Settings → Devices', 'Windows and X11');
   assert.equal(profileStatus({ id: 'xbox', inUse: true }, sway), 'In use', 'only the keyboard profile');
   assert.equal(profileStatus({ id: 'dualsense', inUse: false }, null), '');
+});
+
+test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () => {
+  const plugins = [
+    { kind: 'profile', id: 'dualsense', state: 'on' },
+    { kind: 'profile', id: 'xbox', state: 'off' },
+    { kind: 'profile', id: 'media-keys', state: 'unavailable', problem: 'the Windows and Linux app doesn’t read media keys yet.' },
+    { kind: 'harness', id: 'claude', state: 'on' },
+  ];
+  assert.deepEqual(pluginGroups(plugins).map(([title, rows]) => [title, rows.length]), [['Profiles', 3], ['Harnesses', 1]]);
+  assert.deepEqual(pluginGroups([{ kind: 'harness', id: 'claude', state: 'on' }]).map(([title]) => title), ['Harnesses']);
+  assert.equal(pluginProblem(plugins[2]), 'Unavailable here: the Windows and Linux app doesn’t read media keys yet.');
+  assert.equal(pluginProblem({ state: 'failed', problem: 'bad JSON' }), 'Didn’t load: bad JSON');
+  assert.equal(pluginProblem(plugins[1]), '', 'off can be switched back on');
+  const profiles = [{ id: 'dualsense' }, { id: 'xbox' }, { id: 'keyboard' }];
+  assert.deepEqual(shownProfiles(profiles, plugins, null).map((p) => p.id), ['dualsense', 'keyboard']);
+  assert.deepEqual(shownProfiles(profiles, plugins, 'xbox').map((p) => p.id), ['dualsense', 'xbox', 'keyboard'], 'picked stays');
+  assert.deepEqual(shownProfiles([{ id: 'xbox', inUse: true }], plugins, null).map((p) => p.id), ['xbox'], 'in use stays');
 });

@@ -7,12 +7,13 @@ import {
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
-  linuxRemote, linuxKeys, profileStatus,
+  linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
 } from './view.js';
 
 const TABS = [
   ['general', 'General'],
   ['devices', 'Devices'],
+  ['plugins', 'Plugins'],
   ['voice', 'Voice'],
   ['buttons', 'Buttons'],
   ['feedback', 'Feedback'],
@@ -238,12 +239,38 @@ function pairing(profileId, platform, open) {
   return box;
 }
 
+/** Settings → Plugins (DESIGN v2.51): the core's inventory, grouped, each
+ * with its source and a switch that writes `disabledPlugins`. */
+function plugins(settings) {
+  const parts = [note('What PowerUp can drive and talk to on this computer. Turn one off to hide it from the pickers; a device in use keeps working. This is not a store: nothing is downloaded.')];
+  for (const [title, rows] of pluginGroups(settings.plugins)) {
+    const items = rows.map((plugin) => {
+      const box = element('input');
+      box.type = 'checkbox';
+      box.checked = plugin.state === 'on';
+      box.dataset.key = `plugin:${plugin.key}`;
+      const problem = pluginProblem(plugin);
+      box.disabled = Boolean(problem);
+      box.addEventListener('change', () => send({ type: 'setPlugin', key: plugin.key, enabled: box.checked }));
+      const line = element('label', 'settings-row');
+      const label = element('span', 'settings-label');
+      label.append(element('div', '', plugin.displayName), element('div', 'settings-note', plugin.source));
+      if (problem) label.append(element('div', 'settings-note settings-problem', problem));
+      line.append(label, box);
+      return line;
+    });
+    parts.push(section(title, ...items));
+  }
+  return parts;
+}
+
 function buttons(settings) {
-  const profile = shownProfile(settings.profiles, pickedProfile);
+  const choices = shownProfiles(settings.profiles, settings.plugins, pickedProfile);
+  const profile = shownProfile(choices, pickedProfile);
   if (!profile) return [note('No controller profiles are available.')];
   const tabs = element('div', 'segmented');
   tabs.setAttribute('role', 'tablist');
-  for (const choice of settings.profiles) {
+  for (const choice of choices) {
     const node = button(PROFILE_TABS[choice.id] ?? choice.displayName, () => { pickedProfile = choice.id; render(); },
       choice.id === profile.id ? 'segment selected' : 'segment');
     node.setAttribute('aria-selected', String(choice.id === profile.id));
@@ -357,6 +384,7 @@ function render() {
   const panes = {
     general: () => general(current.values),
     devices: () => devices(current),
+    plugins: () => plugins(current),
     voice: () => voice(current),
     buttons: () => buttons(current),
     feedback: () => feedback(current.values),

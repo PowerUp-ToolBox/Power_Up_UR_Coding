@@ -58,6 +58,28 @@ pub enum UiCommand {
     /// Linux: the uinput virtual keyboard, on only after its consent text
     /// (DESIGN v2.46).
     SetUinput { on: bool },
+    /// Settings → Plugins: turn a plugin on or off by its key
+    /// (`profile:xbox`, `harness:acp:opencode`).
+    SetPlugin { key: String, enabled: bool },
+}
+
+/// One row of Settings → Plugins: the core's inventory entry (DESIGN
+/// v2.28) as the window shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPlugin {
+    /// `profile` or `harness`.
+    pub kind: &'static str,
+    pub id: String,
+    /// What a toggle writes to `disabledPlugins`.
+    pub key: String,
+    pub display_name: String,
+    /// "Built in", "Profiles folder · <file>" or the connection.
+    pub source: String,
+    /// `on`, `off`, `unavailable` or `failed`.
+    pub state: &'static str,
+    /// Why it can't be turned on: unavailable here, or its file failed.
+    pub problem: Option<String>,
 }
 
 /// Linux: what this session allows (the capability probe) and the uinput
@@ -294,6 +316,8 @@ pub struct UiSettings {
     pub profiles: Vec<UiProfile>,
     /// Linux only: what this session allows.
     pub linux: Option<UiLinux>,
+    /// Settings → Plugins, in the core's order.
+    pub plugins: Vec<UiPlugin>,
     /// `windows`, `linux` or `macos`, for the pairing steps.
     pub platform: &'static str,
 }

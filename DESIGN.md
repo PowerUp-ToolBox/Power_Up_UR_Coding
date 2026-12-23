@@ -6357,3 +6357,55 @@ portal: `Capabilities.keys` is `unavailable`.
   terminal in front.
 - On Sway, both Settings screens show the unavailable state.
 
+# v2.51 addendum — Settings → Plugins in the Tauri app (#198)
+
+Spec #109 step 4.4.3. It builds on v2.28 and v2.29.
+
+**A. The list.**
+
+- `Runtime::plugins()` projects the core's `inventory()` from:
+  - the config's `disabledPlugins` and `trustedDeviceProfiles`
+  - the plugins this app can't run, each with its reason:
+    - `profile:media-keys` always ("the Windows and Linux app doesn't read
+      media keys yet")
+    - `profile:keyboard` on a Linux session whose keys are `unavailable`
+      (v2.50)
+- It passes no profile files and no registered devices, because this app
+  has neither a profiles folder nor a protocol listener yet. The list is
+  therefore the built-in profiles, then the harnesses, in the core's
+  order.
+- Each `UiPlugin` carries:
+  - `kind`, `id`, `key` and `displayName`
+  - the source text: "Built in", "Profiles folder · <file>" or the
+    connection, as on macOS
+  - `state` (`on`, `off`, `unavailable`, `failed`)
+  - `problem`
+- **The toggle.** `setPlugin {key, enabled}` writes through
+  `set_plugin_enabled`, saves, and sends `settingsChanged`.
+
+**B. The tab.**
+
+- **Plugins**, after Devices. `view.js`'s `pluginGroups` gives "Profiles"
+  then "Harnesses", leaving out an empty group.
+- **Each row:** the name, the source, and a switch. The switch is disabled
+  when `pluginProblem` gives "Unavailable here: …" or "Didn't load: …",
+  shown in amber.
+- The intro says it is not a store.
+
+**C. Pickers.**
+
+- Buttons' tabs drop a profile that is off, except the one in use or
+  picked (`shownProfiles`, v2.28 D).
+- The harness picker is unchanged: it lists harness kinds, not agents.
+
+**D. Tests.**
+
+- App: the order, Media Keys unavailable, the toggle writing through and
+  back, and the keyboard unavailable on Sway.
+- node: the groups, the problem words, and the Buttons filter.
+
+**E. Left for the maintainer.** On Windows and Linux:
+
+1. Turn Xbox off: its Buttons tab goes, unless an Xbox pad is in use.
+2. Media Keys shows why it is unavailable.
+

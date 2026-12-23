@@ -62,7 +62,7 @@ Status:
 | Devices → Registered Devices | — | Not yet | |
 | Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
 | Devices → Media Keys | — | Not yet | |
-| Plugins | — | Not yet | |
+| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable) | Settings → Plugins, the same inventory | Done; no profiles folder or registered devices yet (no profile files or protocol listener in this app) | Turn Xbox off: its Buttons tab goes; Media Keys shows why it is unavailable |
 | Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows: SAPI; Linux: speech-dispatcher) | Test Voice speaks |
 | Voice → Summarize long replies | — | Not yet | |
 | Voice → Voice Quality (system voice settings) | — | N/A | |
