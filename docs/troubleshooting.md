@@ -89,3 +89,63 @@ open build/PowerUp.app                                # grant once — it now st
 
 See [stable signing](remote-control.md#accessibility--stable-signing-persistent-permissions)
 for the background. (cmux targets never need Accessibility at all.)
+
+## Windows
+
+**"Windows protected your PC" when opening powerup.exe.** That is
+SmartScreen: the build isn't code-signed yet. Choose **More info**, then
+**Run anyway**. If there is no Run anyway, right-click `powerup.exe` →
+**Properties**, tick **Unblock**, choose **OK** and open it again.
+
+**The window is blank or doesn't open.** PowerUp draws its window with
+Microsoft's WebView2 runtime, which comes with Windows 10 and 11 but can
+be removed. Install the "Evergreen" WebView2 runtime from Microsoft and
+open PowerUp again.
+
+**"Dictation needs whisper.cpp's whisper-cli".** `whisper-cli.exe` must
+sit next to `powerup.exe` (or in a folder on your PATH), with the `.dll`
+files that came with it. Without the DLLs it fails to start.
+
+**Nothing is heard when I dictate.** Open Windows **Settings → Privacy &
+security → Microphone**, and turn on **Let desktop apps access your
+microphone**. Then check the Input picker in PowerUp's Settings → Devices.
+
+**PowerUp can't find `claude`.** It looks on your PATH and in the native
+installer's `%USERPROFILE%\.local\bin`. Open a new PowerShell window and
+run `claude --version`. If that works but PowerUp still can't find it,
+set the path in Settings → General.
+
+## Linux
+
+**The DualSense's buttons work but its light bar and rumble don't, or
+Settings → Devices says the controller can't be opened.** The udev rule
+isn't installed, or the controller was connected before it was. Install it:
+
+```sh
+sudo cp /usr/share/powerup/udev/70-powerup-controllers.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+Then unplug the controller and plug it in again (or turn it off and on
+over Bluetooth). With the AppImage, the rule is `packaging/linux/` in the
+repository.
+
+**"a recorder for the microphone" when I dictate.** PowerUp records with
+`parecord`, `pw-record` or `arecord`, and none was found. On Ubuntu:
+`sudo apt install pulseaudio-utils`.
+
+**Replies aren't spoken.** PowerUp speaks through speech-dispatcher. Check
+that `spd-say "hello"` speaks in a terminal; if the command is missing,
+`sudo apt install speech-dispatcher`.
+
+**Typing into another app does nothing on Wayland.** Settings → Remote →
+On This Desktop says what your desktop allows. GNOME and KDE ask once to
+allow it (the Remote Desktop portal). If you declined, run it again and
+allow it. On Sway and other wlroots desktops, choose **Use cmux** there.
+The virtual keyboard (uinput) is a last resort; read
+[its warning](windows-linux.md#linux-what-works-on-which-desktop) first.
+
+**The F13–F24 keys don't work.** On Wayland they go through the desktop's
+Global Shortcuts dialog, which must be confirmed. Some desktops have
+neither that nor X11; Settings → Devices then says the keys can't be used.
+
