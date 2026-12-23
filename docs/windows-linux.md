@@ -19,8 +19,13 @@ yourself. This page says what works today and how to try it.
   (Automatic) unless you choose one in Settings → Devices. Only that one
   lights up and rumbles.
 - Spoken replies on Windows, in a voice that fits each reply's language.
-- Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Feedback and
-  Remote. You can choose the project folder there or with **Choose…**, and
+- Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Buttons,
+  Feedback and Remote. Buttons changes what each control of a DualSense,
+  an Xbox pad or another gamepad does; each kind keeps its own layout, and
+  **Reset to Defaults** brings back the built-in one. Pairing steps for
+  each kind of pad are there and in Devices.
+- Pressing the other talk trigger while you hold one cancels the recording:
+  nothing is sent, a short notice says so, and the pad buzzes twice. You can choose the project folder there or with **Choose…**, and
   download a speech model from Settings → Voice.
 - The header: the mode, controller, status, model, effort, permission-mode
   and cost chips, as in the macOS app (the cost chip hides when the agent
@@ -37,7 +42,6 @@ Not here yet:
 - ACP agents.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- The button-mapping editor.
 - The tray.
 
 Linux has no controllers, dictation or spoken replies yet; they come with

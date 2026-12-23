@@ -12,11 +12,14 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use powerup_core::action::Action;
 use powerup_core::config::AppConfig;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
 use powerup_core::hold::{HoldEffect, HoldState};
 use powerup_core::intent::{ControlPhase, Intent};
-use powerup_core::mapping::resolve_action_or_default;
+use powerup_core::mapping::{
+    built_in_default_mapping, default_mapping, resolve_action_or_default, DeviceMapping,
+};
 use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{rumble_active, show_status};
 use powerup_core::platform::speaking::pick_voice;
@@ -25,7 +28,7 @@ use powerup_core::platform::{
     AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, PlatformError,
     PlatformResult, ProcessHost, SpeechSynthesizer,
 };
-use powerup_core::profile::DUALSENSE_PROFILE_ID;
+use powerup_core::profile::{built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS};
 use powerup_core::session::{
     ConfigChange, HarnessSnapshot, PendingPermission, SessionContext, SessionEffect,
     SessionMachine, SessionSettings, TranscriptKind,
@@ -101,6 +104,45 @@ pub fn apply_change(config: &mut AppConfig, change: ConfigChange) {
             }
         },
         ConfigChange::RecentProjectDirs(paths) => config.recent_project_dirs = paths,
+    }
+}
+
+/// The notice when two holds cancel a recording (#175).
+pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
+
+/// The mapping a profile's presses resolve to: what is stored, else its
+/// built-in layout (macOS `effectiveMapping`, with the DualSense's
+/// shipped layout as its fallback, as `resolve_action_or_default` has).
+pub fn effective_mapping(config: &AppConfig, profile_id: &str) -> DeviceMapping {
+    config
+        .device_mappings
+        .get(profile_id)
+        .cloned()
+        .or_else(|| built_in_default_mapping(profile_id))
+        .unwrap_or_default()
+}
+
+/// Binds one control of one profile. The first edit of a profile with
+/// nothing stored saves its whole effective mapping first, so the other
+/// controls keep the layout they showed (macOS `setAction`).
+pub fn set_action(config: &mut AppConfig, profile_id: &str, control_id: &str, action: Action) {
+    let mut mapping = effective_mapping(config, profile_id);
+    mapping.insert(control_id.to_owned(), action);
+    config
+        .device_mappings
+        .insert(profile_id.to_owned(), mapping);
+}
+
+/// Reset to Defaults for one profile: the DualSense gets its shipped
+/// layout back; another profile drops what was stored, so it falls back to
+/// its built-in layout (macOS `resetMapping(forProfile:)`).
+pub fn reset_mapping(config: &mut AppConfig, profile_id: &str) {
+    if profile_id == DUALSENSE_PROFILE_ID {
+        config
+            .device_mappings
+            .insert(profile_id.to_owned(), default_mapping());
+    } else {
+        config.device_mappings.remove(profile_id);
     }
 }
 
@@ -394,6 +436,24 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                 self.error_haptic();
                 Vec::new()
             }
+            UiCommand::SetAction {
+                profile,
+                control,
+                action,
+            } => {
+                if let Some(action) = action.core() {
+                    set_action(&mut self.config, &profile, &control, action);
+                    self.save_config(&mut out);
+                    out.push(UiEvent::SettingsChanged);
+                }
+                Vec::new()
+            }
+            UiCommand::ResetMapping { profile } => {
+                reset_mapping(&mut self.config, &profile);
+                self.save_config(&mut out);
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
             UiCommand::AnswerPermission { allow } => self
                 .session
                 .answer_pending_permission(&self.context(), allow),
@@ -502,6 +562,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             self.voice = UiVoice::default();
             out.push(UiEvent::Voice { voice: self.voice });
         }
+        out.push(UiEvent::Notice {
+            text: String::from(CANCEL_NOTICE),
+        });
         self.error_haptic();
     }
 
@@ -1076,7 +1139,35 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                 })
                 .collect(),
             download: self.download.clone(),
+            profiles: self.profiles(),
+            platform: std::env::consts::OS,
         }
+    }
+
+    /// Settings → Buttons' profiles, each with the mapping its presses
+    /// resolve to.
+    fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
+        let in_use = self.slot.as_ref().and_then(|slot| {
+            self.controllers
+                .connected()
+                .into_iter()
+                .find(|pad| &pad.id == slot)
+                .map(|pad| pad.profile_id)
+        });
+        GAMEPAD_PROFILE_IDS
+            .iter()
+            .filter_map(|id| built_in_profile(id))
+            .map(|profile| crate::ipc::UiProfile {
+                mapping: effective_mapping(&self.config, &profile.id)
+                    .iter()
+                    .map(|(control, action)| {
+                        (control.clone(), crate::ipc::UiAction::from_core(action))
+                    })
+                    .collect(),
+                in_use: in_use.as_deref() == Some(profile.id.as_str()),
+                profile,
+            })
+            .collect()
     }
 
     /// The model download asked for, for the app to run; taken once.

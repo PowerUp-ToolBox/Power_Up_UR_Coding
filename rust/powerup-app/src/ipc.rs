@@ -9,7 +9,11 @@
 //! an intent the same way. Events mirror what the session's effects change
 //! on screen.
 
+use std::collections::BTreeMap;
+
+use powerup_core::action::Action;
 use powerup_core::intent::{Intent, VoiceCaptureMode};
+use powerup_core::profile::DeviceProfile;
 use powerup_core::session::PendingPermission;
 use powerup_core::transcript::TranscriptKind;
 use serde::{Deserialize, Serialize};
@@ -43,6 +47,58 @@ pub enum UiCommand {
     /// A Send Draft press (the pad's) found the prompt box empty: the
     /// error cue, as macOS `sendDraft` gives it.
     NothingToSend,
+    /// Settings → Buttons: bind one control of one profile (#175).
+    SetAction {
+        profile: String,
+        control: String,
+        action: UiAction,
+    },
+    /// Settings → Buttons' Reset to Defaults for one profile.
+    ResetMapping { profile: String },
+}
+
+/// A mapped action as the editor shows it: the config's case name
+/// (`approve`, `sendPrompt` …) and Send Prompt's text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiAction {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+impl UiAction {
+    pub fn from_core(action: &Action) -> UiAction {
+        UiAction {
+            kind: action.wire_name().to_owned(),
+            text: match action {
+                Action::SendPrompt(text) => Some(text.clone()),
+                _ => None,
+            },
+        }
+    }
+
+    /// The core's action, read as the config reads one; `None` for a case
+    /// this build doesn't know.
+    pub fn core(&self) -> Option<Action> {
+        let payload = match (&*self.kind, &self.text) {
+            ("sendPrompt", text) => serde_json::json!({ "_0": text.clone().unwrap_or_default() }),
+            _ => serde_json::json!({}),
+        };
+        Action::from_wire(&serde_json::json!({ self.kind.clone(): payload }))
+    }
+}
+
+/// One profile in Settings → Buttons: its controls and what each does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiProfile {
+    #[serde(flatten)]
+    pub profile: DeviceProfile,
+    /// Each control's action, the stored mapping or the profile's defaults.
+    pub mapping: BTreeMap<String, UiAction>,
+    /// The controller in the slot has this profile.
+    pub in_use: bool,
 }
 
 /// One setting the Settings window changes, by its config key. A value
@@ -211,6 +267,10 @@ pub struct UiSettings {
     pub models: Vec<UiModel>,
     /// A model download running now.
     pub download: Option<UiDownload>,
+    /// The gamepad profiles Settings → Buttons edits, DualSense first.
+    pub profiles: Vec<UiProfile>,
+    /// `windows`, `linux` or `macos`, for the pairing steps.
+    pub platform: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -343,6 +403,11 @@ pub enum UiEvent {
     /// A model download's progress; `None` when it is over.
     Download {
         download: Option<UiDownload>,
+    },
+    /// A brief notice over the prompt box (two holds cancelled a
+    /// recording, #175).
+    Notice {
+        text: String,
     },
 }
 

@@ -482,3 +482,80 @@ export function rateLabel(rate) {
   if (rate > 0.55) return 'Faster';
   return 'Normal';
 }
+
+// MARK: Buttons (#175)
+
+/** The action menu, grouped as the macOS mapping editor groups it. */
+export const ACTION_GROUPS = [
+  ['Conversation', [['approve', 'Approve (Yes)'], ['reject', 'Reject (No)'], ['sendPrompt', 'Send Prompt…'], ['sendDraft', 'Send Prompt Box']]],
+  ['Voice', [['pushToTalk', 'Push to Talk'], ['pushToTalkDraft', 'Dictate to Prompt Box'], ['stopSpeaking', 'Stop Speaking'], ['replayLastReply', 'Replay Last Reply'], ['toggleTTS', 'Toggle Speech']]],
+  ['Session', [['interrupt', 'Interrupt'], ['newSession', 'New Session'], ['cycleModel', 'Cycle Model'], ['cycleEffort', 'Cycle Effort'], ['cyclePermissionMode', 'Cycle Permission Mode'], ['cycleProject', 'Cycle Project'], ['cycleFocus', 'Cycle Session Focus'], ['toggleControlMode', 'Toggle Built-in / Remote']]],
+  ['App', [['showWindow', 'Show Window'], ['none', 'None']]],
+];
+
+export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad' };
+
+/** The editor's tab: the one picked, else the slot's controller's profile,
+ * else the DualSense (macOS `MappingView.profile`). */
+export function shownProfile(profiles, picked) {
+  const list = profiles ?? [];
+  return list.find((p) => p.id === picked) ?? list.find((p) => p.inUse) ?? list.find((p) => p.id === 'dualsense') ?? list[0] ?? null;
+}
+
+/** Each control's row: its name and what it does now (None when unbound). */
+export function mappingRows(profile) {
+  if (!profile) return [];
+  return profile.controls.map((control) => {
+    const action = profile.mapping?.[control.id] ?? { kind: 'none' };
+    return { id: control.id, name: control.displayName, kind: action.kind, text: action.text ?? '' };
+  });
+}
+
+/** The action a menu choice makes. Choosing Send Prompt keeps the text it
+ * had (macOS `ActionKind.makeAction(preserving:)`). */
+export function actionFor(kind, previous) {
+  if (kind === 'sendPrompt') return { kind, text: previous?.kind === 'sendPrompt' ? previous.text ?? '' : '' };
+  return { kind };
+}
+
+const BLUETOOTH = {
+  windows: 'Open Settings → Bluetooth & devices → Add device → Bluetooth on your PC.',
+  linux: 'Open your desktop’s Bluetooth settings (or run bluetoothctl and scan).',
+  macos: 'Open System Settings → Bluetooth on your Mac.',
+};
+
+/** The pairing steps and footnote for one kind of pad on this system
+ * (macOS `pairingHint`, DESIGN v2.20); an unknown id reads as the generic
+ * one. */
+export function pairingHint(profileId, platform) {
+  const bluetooth = BLUETOOTH[platform] ?? BLUETOOTH.windows;
+  const system = platform === 'linux' ? 'Linux' : platform === 'macos' ? 'macOS' : 'Windows';
+  if (profileId === 'dualsense') {
+    return {
+      steps: [
+        'On the controller, hold the PS button and the Create button (left of the touchpad) until the light bar flashes.',
+        bluetooth,
+        'Connect to “Wireless Controller” (or “DualSense Wireless Controller”).',
+      ],
+      note: 'A USB-C cable works too — plug it in and it connects instantly.',
+    };
+  }
+  if (profileId === 'xbox') {
+    return {
+      steps: [
+        'Turn the controller on with the Xbox button, then hold the small pair button on its top edge until the Xbox button flashes quickly.',
+        bluetooth,
+        'Connect to “Xbox Wireless Controller”.',
+      ],
+      note: `A USB cable or an Xbox Wireless Adapter works too. The Xbox button may open a ${system} overlay, so PowerUp leaves it unmapped.`,
+    };
+  }
+  return {
+    steps: [
+      'Put the controller in Bluetooth pairing mode — its manual says how (often a held pair or home button until a light flashes).',
+      bluetooth,
+      'Connect to the controller’s name.',
+    ],
+    note: `PowerUp works with any controller ${system} recognizes as a game controller. Its buttons show as numbered buttons, since PowerUp cannot know how they are labelled.`,
+  };
+}

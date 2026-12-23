@@ -288,6 +288,11 @@ fn a_second_hold_press_drops_the_half_sentence() {
             .any(|event| event["type"] == "voice" && event["voice"]["mode"].is_null()),
         "{cancelled:?}"
     );
+    assert!(
+        cancelled.iter().any(|event| event["type"] == "notice"
+            && event["text"] == "Recording cancelled — nothing was sent."),
+        "the brief notice: {cancelled:?}"
+    );
     press(&mut runtime, FIRST, "r2", false);
     press(&mut runtime, FIRST, "l2", false);
     assert!(runtime.take_job().is_none(), "nothing is sent or drafted");
@@ -408,4 +413,90 @@ fn settings_ignore_values_outside_their_choices() {
     let shown = runtime.settings(Vec::new());
     assert_eq!(shown.values.permission_mode, "plan");
     assert_eq!(shown.voices.len(), 2);
+}
+
+#[test]
+fn the_buttons_editor_writes_each_profile_mapping_alone() {
+    let mut runtime = runtime("mapping", |config| {
+        config.device_mappings.remove("xbox");
+    });
+    connect(&mut runtime, FIRST);
+    let profiles = runtime.settings(Vec::new()).profiles;
+    let ids: Vec<&str> = profiles.iter().map(|p| p.profile.id.as_str()).collect();
+    assert_eq!(ids, ["dualsense", "xbox", "generic-gamepad"]);
+    let dualsense = &profiles[0];
+    assert!(dualsense.in_use, "the slot's controller is a DualSense");
+    assert_eq!(
+        dualsense.profile.controls.len(),
+        18,
+        "every DualSense control is listed"
+    );
+    assert_eq!(dualsense.mapping["cross"].kind, "approve");
+    assert_eq!(
+        dualsense.mapping["square"].text.as_deref(),
+        Some("Continue")
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "xbox", "control": "a",
+               "action": {"kind": "sendPrompt", "text": "Ship it"}}),
+    );
+    let stored = &runtime.config().device_mappings["xbox"];
+    assert_eq!(
+        stored.get("a"),
+        Some(&powerup_core::action::Action::SendPrompt(String::from(
+            "Ship it"
+        )))
+    );
+    assert_eq!(
+        stored.get("b"),
+        Some(&powerup_core::action::Action::Interrupt),
+        "the first edit stores the whole layout, so B keeps its default"
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "dualsense", "control": "options", "action": {"kind": "cycleEffort"}}),
+    );
+    let effort = runtime.config().effort.clone();
+    press(&mut runtime, FIRST, "options", true);
+    assert_ne!(
+        runtime.config().effort,
+        effort,
+        "the new binding is what a press does now"
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "dualsense", "control": "cross", "action": {"kind": "fromTheFuture"}}),
+    );
+    assert_eq!(
+        runtime.config().device_mappings["dualsense"].get("cross"),
+        Some(&powerup_core::action::Action::Approve),
+        "an action this build doesn't know changes nothing"
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "resetMapping", "profile": "dualsense"}),
+    );
+    assert_eq!(
+        runtime.config().device_mappings["dualsense"],
+        powerup_core::mapping::default_mapping(),
+        "the DualSense gets its shipped layout back"
+    );
+    command(
+        &mut runtime,
+        json!({"type": "resetMapping", "profile": "xbox"}),
+    );
+    assert!(
+        !runtime.config().device_mappings.contains_key("xbox"),
+        "another profile drops what was stored"
+    );
+    assert_eq!(
+        runtime.settings(Vec::new()).profiles[1].mapping["a"].kind,
+        "approve",
+        "and shows its built-in layout"
+    );
 }

@@ -6,12 +6,14 @@
 import {
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
+  ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
 } from './view.js';
 
 const TABS = [
   ['general', 'General'],
   ['devices', 'Devices'],
   ['voice', 'Voice'],
+  ['buttons', 'Buttons'],
   ['feedback', 'Feedback'],
   ['remote', 'Remote'],
 ];
@@ -20,6 +22,7 @@ let tauri = null;
 let send = () => {};
 let current = null;
 let tab = 'general';
+let pickedProfile = null;
 const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
@@ -160,7 +163,12 @@ function devices(settings) {
       row('Output', select('audioOutputUid', outputs, values.audioOutputUid ?? '', { disabled: outputs.length < 2 })),
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
-  ];
+    settings.controllers.some((pad) => pad.connected)
+      ? null
+      : section('Pair a Controller', pairing('dualsense', 'DualSense', settings.platform, true),
+        pairing('xbox', 'Xbox controller', settings.platform, false),
+        pairing('generic-gamepad', 'other gamepad', settings.platform, false)),
+  ].filter(Boolean);
 }
 
 function voice(settings) {
@@ -212,6 +220,73 @@ function voice(settings) {
   ];
 }
 
+/** "How to pair" steps for one kind of pad, folded away. */
+function pairing(profileId, name, platform, open) {
+  const hint = pairingHint(profileId, platform);
+  const box = element('details', 'pairing');
+  box.open = Boolean(open);
+  box.append(element('summary', '', `How to pair a ${name}`));
+  const steps = element('ol');
+  for (const step of hint.steps) steps.append(element('li', '', step));
+  box.append(steps, note(hint.note));
+  return box;
+}
+
+function buttons(settings) {
+  const profile = shownProfile(settings.profiles, pickedProfile);
+  if (!profile) return [note('No controller profiles are available.')];
+  const tabs = element('div', 'segmented');
+  tabs.setAttribute('role', 'tablist');
+  for (const choice of settings.profiles) {
+    const node = button(PROFILE_TABS[choice.id] ?? choice.displayName, () => { pickedProfile = choice.id; render(); },
+      choice.id === profile.id ? 'segment selected' : 'segment');
+    node.setAttribute('aria-selected', String(choice.id === profile.id));
+    tabs.append(node);
+  }
+  const head = element('div', 'settings-inline');
+  head.append(tabs);
+  if (profile.inUse) head.append(element('span', 'settings-value', 'In use'));
+  const list = element('ul', 'mapping');
+  for (const control of mappingRows(profile)) {
+    const item = element('li');
+    const menu = element('select');
+    menu.dataset.key = `map:${control.id}`;
+    for (const [group, rows] of ACTION_GROUPS) {
+      const optgroup = element('optgroup');
+      optgroup.label = group;
+      for (const [kind, label] of rows) {
+        const option = element('option', '', label);
+        option.value = kind;
+        optgroup.append(option);
+      }
+      menu.append(optgroup);
+    }
+    menu.value = control.kind;
+    const setAction = (action) => send({ type: 'setAction', profile: profile.id, control: control.id, action });
+    menu.addEventListener('change', () => setAction(actionFor(menu.value, { kind: control.kind, text: control.text })));
+    const line = element('div', 'mapping-line');
+    line.append(element('span', 'mapping-name', control.name), menu);
+    item.append(line);
+    if (control.kind === 'sendPrompt') {
+      const prompt = element('input');
+      prompt.type = 'text';
+      prompt.placeholder = 'Prompt text';
+      prompt.value = control.text;
+      prompt.dataset.key = `prompt:${control.id}`;
+      prompt.addEventListener('change', () => setAction({ kind: 'sendPrompt', text: prompt.value }));
+      item.append(prompt);
+    }
+    list.append(item);
+  }
+  const foot = element('div', 'settings-inline mapping-foot');
+  foot.append(note('Edits apply immediately and save automatically.'),
+    button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'secondary danger'));
+  return [
+    section('Buttons', head, profile.inUse ? null : pairing(profile.id, PROFILE_TABS[profile.id] ?? profile.displayName, settings.platform, false)),
+    section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, list, foot),
+  ];
+}
+
 function feedback(values) {
   return [
     section('Controller Feedback',
@@ -252,6 +327,7 @@ function render() {
     general: () => general(current.values),
     devices: () => devices(current),
     voice: () => voice(current),
+    buttons: () => buttons(current),
     feedback: () => feedback(current.values),
     remote: () => remote(current.values),
   };

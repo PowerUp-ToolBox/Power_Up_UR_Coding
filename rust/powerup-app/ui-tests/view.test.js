@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
-  controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel, MAX_ENTRIES, BUBBLE_KINDS,
+  controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -194,4 +195,31 @@ test('a model row says whether it is there, coming or can be fetched', () => {
   assert.equal(modelState({ ...model, id: 'base' }, { id: 'small', done: 0, total: 0 }).canDownload, false, 'one download at a time');
   assert.equal(modelState({ ...model, installed: true }, null).label, 'Installed — 488 MB');
   assert.equal(rateLabel(0.5), 'Normal');
+});
+
+test('the Buttons editor shows the slot profile and keeps a prompt text', () => {
+  const profiles = [
+    { id: 'dualsense', displayName: 'DualSense', inUse: false, controls: [{ id: 'cross', displayName: 'Cross' }, { id: 'square', displayName: 'Square' }], mapping: { cross: { kind: 'approve' }, square: { kind: 'sendPrompt', text: 'Continue' } } },
+    { id: 'xbox', displayName: 'Xbox', inUse: true, controls: [{ id: 'a', displayName: 'A' }], mapping: {} },
+  ];
+  assert.equal(shownProfile(profiles, null).id, 'xbox', 'the slot controller’s profile');
+  assert.equal(shownProfile(profiles, 'dualsense').id, 'dualsense', 'a picked tab wins');
+  assert.equal(shownProfile([], null), null);
+  assert.deepEqual(mappingRows(profiles[0]), [
+    { id: 'cross', name: 'Cross', kind: 'approve', text: '' },
+    { id: 'square', name: 'Square', kind: 'sendPrompt', text: 'Continue' },
+  ]);
+  assert.equal(mappingRows(profiles[1])[0].kind, 'none', 'unbound reads as None');
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'sendPrompt', text: 'Continue' }), { kind: 'sendPrompt', text: 'Continue' });
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: '' });
+  assert.deepEqual(actionFor('approve', { kind: 'sendPrompt', text: 'x' }), { kind: 'approve' });
+  const kinds = ACTION_GROUPS.flatMap(([, rows]) => rows.map(([kind]) => kind));
+  assert.equal(new Set(kinds).size, 19, 'every action the config stores, once');
+});
+
+test('pairing steps fit the pad and the system', () => {
+  assert.match(pairingHint('dualsense', 'windows').steps[1], /Bluetooth & devices/);
+  assert.match(pairingHint('xbox', 'linux').steps[1], /bluetoothctl/);
+  assert.match(pairingHint('xbox', 'windows').note, /Windows overlay/);
+  assert.match(pairingHint('something-new', 'windows').note, /any controller Windows recognizes/);
 });

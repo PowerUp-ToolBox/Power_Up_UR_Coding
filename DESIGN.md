@@ -5664,3 +5664,59 @@ and the mapping editor (#175). The parity table (#176) records each one.
 5. Hold R2, speak, release: the words are sent.
 6. Check that replies are spoken.
 
+# v2.41 addendum — the Tauri app: Buttons editor, pairing hints, cancel notice (#175)
+
+Spec #103 step 3.2.5.
+
+**A. Mapping over IPC.**
+
+- `setAction{profile, control, action: {kind, text?}}` binds one control.
+  The action is read as the config reads one (`Action::from_wire`), so an
+  unknown kind changes nothing. The first edit of a profile with nothing
+  stored saves its whole effective mapping first (macOS `setAction`).
+- `resetMapping{profile}` gives the DualSense its shipped layout back and
+  makes any other profile drop what was stored (macOS
+  `resetMapping(forProfile:)`).
+- `settings` gains:
+  - `profiles`: the three gamepad profiles, each with its controls, its
+    effective mapping (what is stored, else its built-in layout), and
+    `inUse`
+  - `platform` (`std::env::consts::OS`)
+
+**B. The window.**
+
+- **Buttons tab.** DualSense, Xbox and Other gamepad. It opens on the slot
+  controller's profile, else the DualSense (macOS `MappingView.profile`).
+- **Each row.** The control's name and the action menu, grouped as macOS
+  groups it, with every one of the 19 actions. Send Prompt shows its text
+  field, and choosing Send Prompt keeps the text it had.
+- **Reset and saving.** Reset to Defaults, with "Edits apply immediately
+  and save automatically."
+- **Pairing.** `pairingHint(profile, platform)` is the macOS steps with
+  this system's Bluetooth settings. Buttons shows it folded for a profile
+  not in use; Devices shows all three while no controller is connected.
+- **Cancel notice.** When two holds cancel a recording, the runtime sends
+  `notice` ("Recording cancelled — nothing was sent.") with the two-buzz
+  cue. The window shows it over the prompt box for 2.5 s. macOS gives the
+  buzz only; the notice is this app's addition, which the ticket asks for.
+
+**C. Not here.** The keyboard and media-key profiles' tabs come with
+their input sources (#176 registers the keyboard profile's global
+shortcuts), and so do registered devices and the plugin list.
+
+**D. Tests.**
+
+- `tests/devices.rs`:
+  - The editor lists the three profiles and every DualSense control.
+  - The first edit stores the whole layout.
+  - A new binding is what a press does.
+  - An unknown action changes nothing.
+  - Both resets behave as macOS's do.
+  - The cancel sends the notice.
+- view.js: `shownProfile`, `mappingRows`, `actionFor`, the action menu's
+  19 kinds, and `pairingHint` per pad and system.
+
+**E. Left for the maintainer.** On Windows, hold R2, press L2 and check
+the notice and the two buzzes. Then rebind a DualSense button in Buttons
+and press it.
+
