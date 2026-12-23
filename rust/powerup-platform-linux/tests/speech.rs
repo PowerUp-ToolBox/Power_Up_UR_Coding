@@ -6,11 +6,21 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use powerup_core::platform::{AudioInput, InputMeter, SpeechSynthesizer};
 use powerup_platform_linux::capture::Recorder;
 use powerup_platform_linux::{LinuxAudioInput, LinuxInputMeter, SpeechDispatcher};
+
+/// One test at a time. Each test writes a script and then runs it. On Linux,
+/// another test's fork can briefly hold that script open for writing, so the
+/// exec fails with ETXTBSY ("Text file busy"). Taking turns avoids the race.
+static TURN: Mutex<()> = Mutex::new(());
+
+fn turn() -> MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("powerup-speech-{name}-{}", std::process::id()));
@@ -28,6 +38,7 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
 
 #[test]
 fn a_capture_is_the_recorders_samples_until_stop() {
+    let _turn = turn();
     let dir = folder("capture");
     let args = dir.join("args");
     // Two samples (0x4000 = 0.5, 0xC000 = -0.5), then a recorder that runs
@@ -66,6 +77,7 @@ fn a_capture_is_the_recorders_samples_until_stop() {
 
 #[test]
 fn a_meter_reports_the_recorders_level_and_keeps_nothing() {
+    let _turn = turn();
     let dir = folder("meter");
     let args = dir.join("args");
     // Four samples of 0x4000 (0.5), then a recorder that runs until it is
@@ -127,6 +139,7 @@ fn a_meter_reports_the_recorders_level_and_keeps_nothing() {
 
 #[test]
 fn speaking_runs_spd_say_until_it_is_said_and_stop_cancels_the_queue() {
+    let _turn = turn();
     let dir = folder("tts");
     let log = dir.join("log");
     let spd = script(
