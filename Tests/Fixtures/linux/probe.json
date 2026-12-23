@@ -1,0 +1,262 @@
+{
+  "description": "The Linux capability probe (ADR 0009): the session's environment and the portals it offers in; the typing path, the F13–F24 keys path, whether to prefer cmux or offer uinput, and what PowerUp says. The Linux guide's matrix (docs/windows-linux.md) is checked against this table.",
+  "function": "probe::probe(&Session) in rust/powerup-platform-linux — input {xdgSessionType, xdgCurrentDesktop, waylandDisplay, display (the environment), remoteDesktopPortal, globalShortcutsPortal, uinputConsented, uinputWritable, cmux}, expected {sessionType, desktop, typing, keys, preferCmux, offerUinput, message}",
+  "verifiedBy": "rust/powerup-platform-linux/tests/probe.rs (cargo test). Linux only: the macOS app has no probe.",
+  "cases": [
+    {
+      "name": "Ubuntu on Xorg (X11)",
+      "input": {
+        "xdgSessionType": "x11",
+        "xdgCurrentDesktop": "ubuntu:GNOME",
+        "display": ":0"
+      },
+      "expected": {
+        "sessionType": "x11",
+        "desktop": "gnome",
+        "typing": "xtest",
+        "keys": "x11Grabs",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "PowerUp can type into other apps on this X11 desktop."
+      },
+      "reason": "X11 gives typing (XTEST) and key grabs outright; no prompt."
+    },
+    {
+      "name": "X11 started with startx from a console",
+      "input": {
+        "xdgSessionType": "tty",
+        "display": ":0"
+      },
+      "expected": {
+        "sessionType": "x11",
+        "desktop": "other",
+        "typing": "xtest",
+        "keys": "x11Grabs",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "PowerUp can type into other apps on this X11 desktop."
+      },
+      "reason": "startx leaves XDG_SESSION_TYPE=tty with DISPLAY set; the display decides."
+    },
+    {
+      "name": "GNOME on Wayland (GNOME 48 or later)",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "ubuntu:GNOME",
+        "waylandDisplay": "wayland-0",
+        "remoteDesktopPortal": true,
+        "globalShortcutsPortal": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "gnome",
+        "typing": "portal",
+        "keys": "portal",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings."
+      },
+      "reason": "GNOME's portal offers Remote Desktop (a consent prompt) and, since GNOME 48, Global Shortcuts (ADR 0009: portal first)."
+    },
+    {
+      "name": "GNOME on Wayland, before GNOME 48",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "GNOME",
+        "waylandDisplay": "wayland-0",
+        "remoteDesktopPortal": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "gnome",
+        "typing": "portal",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "Without the Global Shortcuts portal the keys are reported unavailable, never grabbed some other way (spec #104)."
+    },
+    {
+      "name": "KDE Plasma on Wayland",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "KDE",
+        "waylandDisplay": "wayland-0",
+        "remoteDesktopPortal": true,
+        "globalShortcutsPortal": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "kde",
+        "typing": "portal",
+        "keys": "portal",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings."
+      },
+      "reason": "KDE's portal offers both."
+    },
+    {
+      "name": "Sway (wlroots)",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "sway",
+        "waylandDisplay": "wayland-0"
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "wlroots",
+        "typing": "unsupported",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": true,
+        "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "xdg-desktop-portal-wlr has no Remote Desktop portal: typing is unsupported, said plainly, and cmux is the way; the uinput fallback may be offered behind its own consent."
+    },
+    {
+      "name": "Sway with cmux installed",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "sway",
+        "waylandDisplay": "wayland-0",
+        "cmux": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "wlroots",
+        "typing": "unsupported",
+        "keys": "unavailable",
+        "preferCmux": true,
+        "offerUinput": true,
+        "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux is installed, so PowerUp drives it directly: no typing needed. The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "cmux needs no typing, so it is preferred whenever it is there (spec #104 story 8)."
+    },
+    {
+      "name": "Sway with the virtual keyboard allowed",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "sway",
+        "waylandDisplay": "wayland-0",
+        "uinputConsented": true,
+        "uinputWritable": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "wlroots",
+        "typing": "uinput",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": true,
+        "message": "PowerUp types into other apps through its virtual keyboard (uinput), as you allowed. The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "uinput is used only after the person's own consent and with /dev/uinput writable; it is never the default."
+    },
+    {
+      "name": "Sway with the virtual keyboard allowed but no udev rule",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "sway",
+        "waylandDisplay": "wayland-0",
+        "uinputConsented": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "wlroots",
+        "typing": "unsupported",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": true,
+        "message": "PowerUp can't open /dev/uinput for its virtual keyboard. Add the udev rule from the Linux guide, then log out and back in. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "A consent without access points at the udev rule template, doctor-style (spec #104 story 5)."
+    },
+    {
+      "name": "Hyprland with its shortcuts portal",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "Hyprland",
+        "waylandDisplay": "wayland-0",
+        "globalShortcutsPortal": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "wlroots",
+        "typing": "unsupported",
+        "keys": "portal",
+        "preferCmux": false,
+        "offerUinput": true,
+        "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys go through your desktop's shortcut settings."
+      },
+      "reason": "What the session offers comes from its portals, not its name: the keys work, typing doesn't."
+    },
+    {
+      "name": "A Wayland display with no session type",
+      "input": {
+        "waylandDisplay": "wayland-1"
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "other",
+        "typing": "unsupported",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": true,
+        "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "Without XDG_SESSION_TYPE, a Wayland display wins over an X display (XWayland sets DISPLAY too)."
+    },
+    {
+      "name": "XWayland: a Wayland session with DISPLAY set",
+      "input": {
+        "xdgSessionType": "wayland",
+        "xdgCurrentDesktop": "GNOME",
+        "waylandDisplay": "wayland-0",
+        "display": ":0",
+        "remoteDesktopPortal": true
+      },
+      "expected": {
+        "sessionType": "wayland",
+        "desktop": "gnome",
+        "typing": "portal",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop."
+      },
+      "reason": "XTEST through XWayland reaches only X apps, so a Wayland session never types through it."
+    },
+    {
+      "name": "A text console or SSH (unknown)",
+      "input": {
+        "xdgSessionType": "tty"
+      },
+      "expected": {
+        "sessionType": "unknown",
+        "desktop": "other",
+        "typing": "unsupported",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed."
+      },
+      "reason": "With no display there is nothing to type into or grab; cmux still works."
+    },
+    {
+      "name": "No session variables at all",
+      "input": {},
+      "expected": {
+        "sessionType": "unknown",
+        "desktop": "other",
+        "typing": "unsupported",
+        "keys": "unavailable",
+        "preferCmux": false,
+        "offerUinput": false,
+        "message": "No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed."
+      },
+      "reason": "An environment that says nothing is unknown, not X11."
+    }
+  ]
+}

@@ -2391,6 +2391,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "powerup-platform-linux"
+version = "0.1.0"
+dependencies = [
+ "powerup-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "powerup-platform-windows"
 version = "0.1.0"
 dependencies = [

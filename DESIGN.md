@@ -5807,3 +5807,79 @@ pair an Xbox controller").
   another app in front.
 - **The IME steps in `docs/parity.md`**, on Windows and on Linux.
 
+# v2.43 addendum — the Linux crate: capability probe, udev templates (#177)
+
+Spec #104 step 3.3.1. ADR 0009 is the stance this implements.
+
+**A. The crate.**
+
+- `rust/powerup-platform-linux` is a workspace default member. Like the
+  Windows crate it builds on every OS: the Linux calls go behind
+  `cfg(target_os = "linux")` as they arrive (#178–#181).
+- Its developer harness is `powerup-linux-dev probe`. The Linux CI runner
+  runs it, and it must say "unknown" there, without failing, since the
+  runner has no display.
+
+**B. The probe.**
+
+- `probe(&Session) -> Capabilities` is pure.
+- **Input.** `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`,
+  `WAYLAND_DISPLAY`, `DISPLAY`, and what the caller found:
+  - the Remote Desktop and Global Shortcuts portals
+  - the uinput consent, and whether `/dev/uinput` is writable
+  - `cmux` on the PATH
+- **Output.** The typing path (`xtest`, `portal`, `uinput`,
+  `unsupported`), the keys path (`x11Grabs`, `portal`, `unavailable`),
+  `preferCmux`, `offerUinput` and the message.
+
+**C. The probe's rules.**
+
+- **Session type.** `XDG_SESSION_TYPE` decides when it names x11 or
+  wayland. Otherwise a Wayland display wins over an X display (XWayland
+  sets both), so `startx` from a console counts as X11. With neither, the
+  session is unknown.
+- **What decides the paths.** Only the portals the session offers decide
+  what works. The desktop's name is only for the message.
+- **X11.** XTEST and key grabs.
+- **Wayland.** The Remote Desktop portal; else uinput, but only when
+  consented to and writable; else unsupported. Without the Global
+  Shortcuts portal the keys are unavailable.
+- **The uinput fallback.** It is offered on any Wayland session without
+  the portal, and never used by default. A consent without access gives a
+  message pointing at the udev rule.
+- **cmux.** It is preferred whenever present, and every unsupported
+  message leads with it (spec #104 "Further Notes").
+
+**D. The fixture.**
+
+- `Tests/Fixtures/linux/probe.json` holds 14 cases: X11, startx,
+  GNOME Wayland (with and without Global Shortcuts), KDE Wayland, Sway
+  (plain, with cmux, with uinput, with uinput but no rule), Hyprland,
+  XWayland, a bare Wayland display, a console, and an empty environment.
+- The core's loader knows the `linux/` area. Only the Linux crate plays
+  it.
+- `docs/windows-linux.md`'s matrix sits between `probe-matrix` markers, is
+  generated from the table, and is checked by `cargo test`.
+  `POWERUP_WRITE_MATRIX=1` rewrites it.
+
+**E. udev.**
+
+- `packaging/linux/70-powerup-controllers.rules` tags a DualSense's
+  hidraw node `uaccess` (USB and Bluetooth ids). Xbox and generic pads
+  need nothing, since systemd gives the seat their event nodes.
+- `71-powerup-uinput.rules` is a separate, optional file, so the virtual
+  keyboard is never installed with the controllers. Its header says what
+  the file grants.
+
+**F. Not yet.**
+
+- The portal and uinput lookups, and the Settings states, come with #180.
+- The app still uses the portable hosts and stubs on Linux; its adapters
+  arrive with #178–#181.
+
+**G. Left for the maintainer.**
+
+1. Build and launch the app on Ubuntu X11
+   (`cargo build -p powerup-app`).
+2. Run `powerup-linux-dev probe` there: it says X11.
+

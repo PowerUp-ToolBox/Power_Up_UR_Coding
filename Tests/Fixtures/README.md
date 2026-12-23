@@ -28,7 +28,9 @@ case table's `verifiedBy` sentence.
 
 - One subdirectory per area: `session/` and `listener/` (scenarios),
   `text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`,
-  `transcript/`, `hooks/`, `speech/` and `protocol/` (case tables).
+  `transcript/`, `hooks/`, `speech/` and `protocol/` (case tables), and
+  `linux/` (the Linux capability probe's case table, played only by
+  `rust/powerup-platform-linux`: the macOS app has no probe).
 - Plain JSON only, with no comments and no implementation-specific shapes.
   The one exception is `harness/acp-mock-agent.py`, the scripted ACP agent
   both suites run as a process (see [the ACP adapter](#harness-the-acp-adapter)):
