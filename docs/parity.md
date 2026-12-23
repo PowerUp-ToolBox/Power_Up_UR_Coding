@@ -34,7 +34,7 @@ Status:
 | Sidebar: Pairing hint card | Settings → Devices (no controller) and Buttons | Differs: in Settings | Steps name this system's Bluetooth settings |
 | Sidebar: Pinned controller away card | Controller chip tooltip and Devices note | Differs: no card | Pin a pad, unplug it: the note says so |
 | Prompt box: Enter sends, Shift+Enter new line | Same | Done | |
-| Mic button and push-to-talk banner | Same | Done (dictation on Windows) | Ctrl+D, speak, Ctrl+D: the words land in the box |
+| Mic button and push-to-talk banner | Same | Done (dictation on Windows and Linux) | Ctrl+D, speak, Ctrl+D: the words land in the box |
 | Cancel by two holds (buzz) | Buzz plus a short notice | Differs: the notice is new here | Hold R2, press L2 |
 
 ## Menus and shortcuts
@@ -63,7 +63,7 @@ Status:
 | Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
 | Devices → Media Keys | — | Not yet | |
 | Plugins | — | Not yet | |
-| Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows; Linux with its adapter, step 3.3) | Test Voice speaks |
+| Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows: SAPI; Linux: speech-dispatcher) | Test Voice speaks |
 | Voice → Summarize long replies | — | Not yet | |
 | Voice → Voice Quality (system voice settings) | — | N/A | |
 | Voice → Speech Recognition (language, on-device) | Language and whisper.cpp models with Download | Differs: always on-device | Download shows progress |

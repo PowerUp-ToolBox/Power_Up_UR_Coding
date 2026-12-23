@@ -13,9 +13,7 @@ use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
 use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
 use powerup_platform_linux::KeysPath;
-use powerup_platform_windows::{
-    CurlModelStore, StdProcesses, WhisperRecognizer, WindowsAudioInput,
-};
+use powerup_platform_windows::{CurlModelStore, StdProcesses, WhisperRecognizer};
 
 /// The Controller slot's pads: the Linux adapter on Linux (hidraw and
 /// evdev), the Windows one elsewhere (a stub off Windows).
@@ -28,14 +26,23 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
-/// The Output slot's voice: SAPI on Windows; none yet elsewhere (Linux's
-/// is spec step 3.3).
+/// The Output slot's voice: SAPI on Windows, speech-dispatcher on Linux,
+/// none elsewhere.
 #[cfg(windows)]
 type Speech = powerup_platform_windows::ProcessSynthesizer;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+type Speech = powerup_platform_linux::SpeechDispatcher;
+#[cfg(not(any(windows, target_os = "linux")))]
 type Speech = powerup_app::devices::NoSpeech;
 
-type Shared = Mutex<Runtime<StdProcesses, WindowsAudioInput, Controllers, Speech>>;
+/// The Input slot's microphone: parecord, pw-record or arecord on Linux;
+/// waveIn on Windows (a stub elsewhere).
+#[cfg(target_os = "linux")]
+type Audio = powerup_platform_linux::LinuxAudioInput;
+#[cfg(not(target_os = "linux"))]
+type Audio = powerup_platform_windows::WindowsAudioInput;
+
+type Shared = Mutex<Runtime<StdProcesses, Audio, Controllers, Speech>>;
 
 /// The controller adapter's doctor message, where it has one.
 #[cfg(target_os = "linux")]
@@ -376,7 +383,7 @@ fn main() {
     let config = store.load_config();
     let platform = Platform {
         processes: StdProcesses::new(),
-        audio: WindowsAudioInput::default(),
+        audio: Audio::default(),
         controllers: Controllers::new(),
         speech: Speech::default(),
     };

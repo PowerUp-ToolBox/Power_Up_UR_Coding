@@ -14,13 +14,14 @@ here, and is the checklist to run before a release.
   come back.
 - The prompt box: Enter sends, Shift+Enter starts a new line, and Enter
   waits while an input method (Chinese, Japanese, …) is still composing.
-- Dictation, on Windows: the mic button, the shortcuts below and a
-  controller's talk triggers.
+- Dictation, on Windows and Linux: the mic button, the shortcuts below and
+  a controller's talk triggers.
 - Controllers on Windows: a DualSense, an Xbox pad or another gamepad, with
   the macOS app's default buttons. The newest one you connect is used
   (Automatic) unless you choose one in Settings → Devices. Only that one
   lights up and rumbles.
-- Spoken replies on Windows, in a voice that fits each reply's language.
+- Spoken replies, in a voice that fits each reply's language: Windows'
+  own voices, and speech-dispatcher on Linux.
 - Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Buttons,
   Feedback and Remote. Buttons changes what each control of a DualSense,
   an Xbox pad or another gamepad does; each kind keeps its own layout, and
@@ -60,9 +61,6 @@ Not here yet:
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to
   open a controller, Settings → Devices says so and points at the rule.
-
-Linux has no dictation or spoken replies yet; they come with its own
-adapters.
 
 ## Linux: what works on which desktop
 
@@ -168,16 +166,25 @@ These are the macOS app's shortcuts, with Ctrl in place of ⌘:
 Clicking the mic is the same as Ctrl+D. Pressing either shortcut, or the
 mic, while a recording runs stops it.
 
-## Setting up dictation (Windows)
+## Setting up dictation
 
 Dictation runs on your computer with [whisper.cpp](https://github.com/ggerganov/whisper.cpp);
 nothing you say leaves the machine. It needs two things:
 
-1. **`whisper-cli.exe`** from a whisper.cpp release. Put it next to
-   `powerup.exe` or in a folder on your PATH.
+1. **whisper.cpp's `whisper-cli`.** On Windows, `whisper-cli.exe` comes
+   in a whisper.cpp release. On Linux, build it from whisper.cpp (or use
+   your distribution's package). Put it next to PowerUp or in a folder on
+   your PATH.
 2. **A speech model**, downloaded once from **Settings → Voice**. `small`
    (about 490 MB) hears better and `base` (about 150 MB) is quicker.
    Nothing is downloaded until you press **Download**.
 
 If either is missing, the app says which one when you press the mic. If
 nothing was heard, nothing happens: no empty prompt is sent.
+
+On Linux the microphone is recorded with `parecord` (PulseAudio and
+PipeWire both answer it), else `pw-record`, else `arecord`. Ubuntu's
+desktop has `parecord` already; elsewhere it is in `pulseaudio-utils`. The
+Input picker lists what `pactl` reports. Spoken replies use
+speech-dispatcher's `spd-say`, installed on Ubuntu's desktop; elsewhere,
+install `speech-dispatcher`.

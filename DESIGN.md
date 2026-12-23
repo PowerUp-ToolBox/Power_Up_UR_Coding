@@ -6152,3 +6152,80 @@ Spec #104 step 3.3.4. This implements ADR 0009.
 - **The consent copy.** Review the uinput consent text; it is off by
   default.
 
+# v2.47 addendum — Linux speech, speech-dispatcher, the process host (#181)
+
+Spec #104 step 3.3.5. It completes the Linux row of ADR 0011.
+
+**A. Capture (`LinuxAudioInput`).**
+
+- **The recorder.** One process per capture, writing raw 16-bit
+  little-endian mono at the asked rate to stdout. PowerUp uses the first
+  of these it finds:
+  - `parecord --raw --format=s16le` (PipeWire answers it too)
+  - `pw-record --format s16 … -`
+  - `arecord -t raw -f S16_LE`
+- **Stopping and samples.** Stopping kills the recorder, joins its reader
+  thread and turns the bytes into samples; an odd last byte is dropped.
+- **The device.** The Input slot's uid is a Pulse source name
+  (`--device` / `--target`). arecord takes the default device, since a
+  Pulse name means nothing to ALSA.
+- **The Input picker.** Its list is `pactl list sources` without the
+  `.monitor` sources, using each source's description, with
+  `pactl get-default-source` marked as the default. Without pactl the
+  list is empty, which is not an error.
+- **No recorder.** `Unsupported`, naming the three programs and the
+  Ubuntu package.
+
+**B. Recognition and models.** These are the Windows crate's portable
+`WhisperRecognizer` (whisper.cpp's `whisper-cli`, one process per
+utterance) and `CurlModelStore`. The store already keeps models under
+`XDG_DATA_HOME` or `~/.local/share` off Windows. Nothing is Linux-specific
+beyond the engine's name, `whisper-cli`.
+
+**C. Speaking (`SpeechDispatcher`).**
+
+- **One process per utterance.** `spd-say -w -r <rate> [-y <voice>] --
+  <text>` waits until the text is said, so "speaking" means that process
+  is running. The text is one argument after `--`, so nothing in it reads
+  as an option.
+- **Stopping.** It kills the process, then cancels what speech-dispatcher
+  still has queued (`spd-say -C`).
+- **The rate.** The config's 0…1 (0.5 normal) on speech-dispatcher's
+  -100…100, as `sapi_rate` maps it for Windows; a rate that isn't finite
+  is 0.
+- **Voices.** `spd-say -L`: the last two columns are the language and the
+  variant, so a name keeps its spaces (espeak-ng's "English (America)").
+  `pick_voice` chooses by each reply's language, as on Windows.
+
+**D. The process host.**
+
+- Linux runs the CLI and the ACP agents through the portable
+  `StdProcesses`. The core's resolution already has the Unix candidates
+  (`~/.local/bin` for the native installer, `~/.claude/local`,
+  `/usr/local/bin`, `~/.npm-global/bin`).
+- **In the app.** On Linux the Input slot is `LinuxAudioInput` and the
+  Output slot is `SpeechDispatcher`; Windows keeps its own, and other
+  systems have none.
+
+**E. Tests.**
+
+- Unit:
+  - each recorder's arguments
+  - the sample conversion
+  - the `pactl` source list
+  - no recorder
+  - the rate, the `--` argument and the voice list
+- `tests/speech.rs` (any Unix, so the Linux CI runner covers the software
+  paths with no sound card):
+  - A scripted `parecord` gives two samples and runs until it is stopped.
+    Its arguments name the device.
+  - A scripted `spd-say` lists a voice and speaks until stopped. Stop
+    leaves `-C` last, and blank text says nothing.
+
+**F. Left for the maintainer.** On Ubuntu, run the full loop:
+
+1. Pair a pad.
+2. Hold R2 and speak; the words reach Claude.
+3. The reply is spoken.
+4. Press Stop Speaking (Triangle) while it speaks: it stops at once.
+
