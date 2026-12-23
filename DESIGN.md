@@ -6280,3 +6280,45 @@ Spec #105 step 3.4.1.
    installs no rule.
 3. Delete the test release and its tag afterwards.
 
+# v2.49 addendum — One profile rule for Windows and Linux (#187)
+
+Spec #106 step 4.1.3.
+
+**A. The rule.**
+
+- `platform::gamepad::profile_for_ids(vendor, product)` turns USB ids into
+  a built-in profile id:
+  - a DualSense (0x054C:0x0CE6), a DualSense Edge (0x0DF2) or a DualShock
+    4 (0x05C4, 0x09CC) → `dualsense`
+  - any Microsoft pad (0x045E) → `xbox`
+  - any other pad → `generic-gamepad`
+- This is the macOS rule from v2.20 in ids: GameController's
+  DualSense/DualShock 4 categories → `dualsense`, Xbox One → `xbox`.
+- **The change:** a DualShock 4 was `generic-gamepad` on Windows and Linux
+  and is now `dualsense`, as on macOS.
+
+**B. Where it is used.**
+
+- Linux's `sysfs::profile_for` and Windows' `devices::likely_profile` are
+  the rule itself, no longer copies of it.
+- **Linux:** a DualShock 4 on the `hid-playstation` driver (kernel 6.2 and
+  later) gives the DualSense's evdev codes, so it uses the DualSense
+  layout. Its light bar and rumble aren't driven: the hidraw path is the
+  DualSense's alone.
+- **Windows:** the adapter still drives only DualSense HID reports and
+  XInput (v2.31), so a DualShock 4 is listed but not driven.
+
+**C. Tests.**
+
+- The core pins the rule against the macOS categories:
+  - a DualSense, its Edge, both DualShock 4 models, an older Sony pad
+    (generic)
+  - two Xbox pads
+  - an 8BitDo and a Switch Pro pad (generic)
+- Both adapters' tests now expect a DualShock 4 to be `dualsense`.
+
+**D. Left for the community.**
+
+- The Windows and Linux checklist (`docs/community-testing.md`), reported
+  on #187.
+
