@@ -4252,3 +4252,48 @@ DualSense / Xbox / Other picker (`ViewLogic.pairingHint(forProfileID:)`).
 `docs/getting-started.md` a pairing section per kind of pad, and
 `docs/community-testing.md` a checklist per profile, linked from the device
 request template.
+
+# v2.21 addendum — keyboard and media-keys profiles beside the slot (#188)
+
+Spec #107 step 4.2.1. **Decision (maintainer, 2026-12-22): a keyboard-profile
+device coexists with the Controller slot; it never occupies it.** This is
+reading (b) of spec #107: the keyboard profile is a second input source
+next to the controller in the slot, like today's keyboard, mouse and mic
+button (ADR 0013 already keeps the host keyboard out of the slots). A pedal
+and a pad can both be in use. Their holds go through the **same** hold
+tracker, so a pedal hold and a pad hold at once cancel each other exactly
+as two holds on one pad do (v2.7 C). To keep the two sources' controls
+apart, the keyboard source hands the tracker its control id prefixed with
+its profile id (`keyboard/f13`, `media-keys/play-pause`), which no gamepad
+control id can be (#189 wires it).
+
+**A. Profiles (core data).** `keyboard` ("Keyboard (F13–F24)"): `f13` …
+`f24`; `media-keys` ("Media Keys"): `play-pause next-track previous-track
+volume-up volume-down mute`. Every control's kind is `key`. Both are
+returned by `profile::built_in_profile`; `BUILT_IN_PROFILE_IDS` now lists
+all five, and `GAMEPAD_PROFILE_IDS` the three a slot controller can have
+(Swift: `DeviceProfile.gamepadIDs`, `builtInIDs`, `keyboardID`,
+`mediaKeysID`). `control_for_element` knows only gamepads.
+
+**B. Default layouts.** keyboard: `f13` push-to-talk, `f14` dictate to the
+prompt box, `f15` send the prompt box, `f16` approve, `f17` interrupt,
+`f18` stop speaking, `f19`–`f24` none. media-keys: every key none, since
+turning the profile on takes the keys from other apps. Like the Xbox and
+generic layouts, they apply while nothing is stored
+(`resolve_action_or_default`).
+
+**C. Keys to phases.** `keys::KeyState::step(profile, event)` with
+`KeyEvent {key, down, is_repeat, has_command_modifier}`: the first down of a
+key of the profile is `began`; autorepeats, a second down of a held key, a
+down with ⌘/⌃/⌥ (Ctrl/Alt elsewhere; Shift does not count) and an up of a
+key that is not held do nothing; an up of a held key is `ended` whatever
+modifiers are down. `release_all` gives every held key in press order, for
+when the source stops (the profile turned off, the tap disabled). Bridge:
+`keyStep`, `keyReleaseAll`; Swift `CoreBridge.keyStep(profileID:state:event:)`
+and `CoreBridge.keyReleaseAll(_:)` with value `KeyState`.
+
+**D. Fixtures.** `device/key-sequence.json` (event sequences to phases,
+repeat and modifier rules, release-all); the keyboard and media-keys cases
+in `device/built-in-profiles.json` and `mapping/built-in-default-mapping.json`.
+No source delivers keys yet: macOS taps are #189 and #190, Windows and Linux
+#191.

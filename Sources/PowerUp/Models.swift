@@ -183,9 +183,16 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
 
     static let xboxID = "xbox"
     static let genericGamepadID = "generic-gamepad"
+    static let keyboardID = "keyboard"
+    static let mediaKeysID = "media-keys"
 
-    /// Every built-in profile id, DualSense first.
-    static let builtInIDs = [dualSenseID, xboxID, genericGamepadID]
+    /// The built-in gamepad profiles, DualSense first: what a controller in
+    /// the Controller slot can be.
+    static let gamepadIDs = [dualSenseID, xboxID, genericGamepadID]
+
+    /// Every built-in profile id: the gamepads, then the keyboard (F13–F24)
+    /// and the media keys, which sit beside the slot (DESIGN v2.21).
+    static let builtInIDs = gamepadIDs + [keyboardID, mediaKeysID]
 
     /// The built-in profile with this id, from the Rust core
     /// (`profile::built_in_profile`); nil for any other id. Ids are compared

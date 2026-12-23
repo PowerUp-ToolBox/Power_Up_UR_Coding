@@ -1,5 +1,5 @@
 {
-  "description": "The three built-in device profiles by id (ADR 0006, spec #106, DESIGN v2.19): dualsense, xbox and generic-gamepad, each with its own control ids, display names and SF Symbol names in profile order. Input is {\"profileID\": <id>}; expected is the profile object as it serializes, or null for an id that is not built in. Ids are compared exactly. No Xbox control id is a DualSense id. A built-in profile round-trips: reading the expected object back as a profile and writing it again gives the same object.",
+  "description": "The built-in device profiles by id (ADR 0006, specs #106 and #107, DESIGN v2.19 and v2.21): the gamepads dualsense, xbox and generic-gamepad, and the keyboard (F13–F24) and media-keys profiles, whose controls are keys, each with its own control ids, display names and SF Symbol names in profile order. Input is {\"profileID\": <id>}; expected is the profile object as it serializes, or null for an id that is not built in. Ids are compared exactly. No Xbox control id is a DualSense id. A built-in profile round-trips: reading the expected object back as a profile and writing it again gives the same object.",
   "function": "DeviceProfile.builtIn(id:) — input {profileID}, expected the profile object or null",
   "verifiedBy": "DESIGN v2.19; Tests/PowerUpTests/DeviceFixtureTests.swift testBuiltInProfileTable encodes DeviceProfile.builtIn(id:) (built by the core and read through the bridge) and decodes the expected object back. Rust: rust/powerup-core/tests/device.rs built_in_profile_cases serializes profile::built_in_profile and round-trips the expected object.",
   "capturedAgainst": "PowerUp core at the #185 branch (stage-4.1.1-xbox-generic-profiles); written by hand from DESIGN v2.19 and checked against the core",
@@ -354,6 +354,140 @@
         ]
       },
       "reason": "A pad that is neither a DualSense nor an Xbox pad gets neutral, numbered names and glyphs, because a wrong glyph is worse than a plain one (spec #106 story 4)."
+    },
+    {
+      "name": "the keyboard (F13–F24)",
+      "input": {
+        "profileID": "keyboard"
+      },
+      "expected": {
+        "id": "keyboard",
+        "displayName": "Keyboard (F13–F24)",
+        "controls": [
+          {
+            "id": "f13",
+            "kind": "key",
+            "displayName": "F13",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f14",
+            "kind": "key",
+            "displayName": "F14",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f15",
+            "kind": "key",
+            "displayName": "F15",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f16",
+            "kind": "key",
+            "displayName": "F16",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f17",
+            "kind": "key",
+            "displayName": "F17",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f18",
+            "kind": "key",
+            "displayName": "F18",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f19",
+            "kind": "key",
+            "displayName": "F19",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f20",
+            "kind": "key",
+            "displayName": "F20",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f21",
+            "kind": "key",
+            "displayName": "F21",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f22",
+            "kind": "key",
+            "displayName": "F22",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f23",
+            "kind": "key",
+            "displayName": "F23",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f24",
+            "kind": "key",
+            "displayName": "F24",
+            "symbolName": "keyboard"
+          }
+        ]
+      },
+      "reason": "A macropad or foot pedal sends F13 to F24; each is a key with a press and a release, so any of them can hold (spec #107 story 1)."
+    },
+    {
+      "name": "the media keys",
+      "input": {
+        "profileID": "media-keys"
+      },
+      "expected": {
+        "id": "media-keys",
+        "displayName": "Media Keys",
+        "controls": [
+          {
+            "id": "play-pause",
+            "kind": "key",
+            "displayName": "Play/Pause",
+            "symbolName": "playpause"
+          },
+          {
+            "id": "next-track",
+            "kind": "key",
+            "displayName": "Next Track",
+            "symbolName": "forward"
+          },
+          {
+            "id": "previous-track",
+            "kind": "key",
+            "displayName": "Previous Track",
+            "symbolName": "backward"
+          },
+          {
+            "id": "volume-up",
+            "kind": "key",
+            "displayName": "Volume Up",
+            "symbolName": "speaker.plus"
+          },
+          {
+            "id": "volume-down",
+            "kind": "key",
+            "displayName": "Volume Down",
+            "symbolName": "speaker.minus"
+          },
+          {
+            "id": "mute",
+            "kind": "key",
+            "displayName": "Mute",
+            "symbolName": "speaker.slash"
+          }
+        ]
+      },
+      "reason": "A headset button sends a media key; the profile lets it be mapped (spec #107 story 2)."
     },
     {
       "name": "an id that is not built in",

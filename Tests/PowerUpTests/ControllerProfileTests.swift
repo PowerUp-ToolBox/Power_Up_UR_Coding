@@ -40,7 +40,7 @@ final class ControllerProfileTests: XCTestCase {
             ControllerService.profileID(forProductCategory: GCProductCategoryXboxOne, isXboxGamepad: true),
             ControllerService.profileID(forProductCategory: "MFi", isXboxGamepad: false),
         ]
-        XCTAssertEqual(given, Set(DeviceProfile.builtInIDs))
+        XCTAssertEqual(given, Set(DeviceProfile.gamepadIDs))
     }
 
     // MARK: Simulated pads

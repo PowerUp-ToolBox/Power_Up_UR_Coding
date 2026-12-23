@@ -122,6 +122,49 @@ final class DeviceFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: key-sequence.json
+
+    private struct KeySequenceInput: Decodable {
+        struct Event: Decodable {
+            let key: String
+            let down: Bool
+            let isRepeat: Bool
+            let hasCommandModifier: Bool
+        }
+        let profileID: String
+        let events: [Event]
+        let releaseAll: Bool
+    }
+
+    func testKeySequenceTable() throws {
+        let fileName = "key-sequence.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: KeySequenceInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        func descriptor(_ control: String, _ phase: ControlPhase) -> JSONValue {
+            .object(["control": .string(control), "phase": .string(phase == .began ? "began" : "ended")])
+        }
+        for fixtureCase in file.cases {
+            var state = CoreBridge.KeyState()
+            var phases: [JSONValue] = []
+            for event in fixtureCase.input.events {
+                let step = CoreBridge.keyStep(
+                    profileID: fixtureCase.input.profileID, state: state,
+                    event: CoreBridge.KeyEvent(key: event.key, down: event.down,
+                                               isRepeat: event.isRepeat,
+                                               hasCommandModifier: event.hasCommandModifier))
+                state = step.state
+                if let phase = step.phase { phases.append(descriptor(phase.control, phase.phase)) }
+            }
+            if fixtureCase.input.releaseAll {
+                for control in CoreBridge.keyReleaseAll(state) { phases.append(descriptor(control, .ended)) }
+            }
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: .array(phases)) {
+                XCTFail(failure)
+            }
+        }
+    }
+
     func testNoXboxControlIDIsADualSenseID() throws {
         let xbox = try XCTUnwrap(DeviceProfile.builtIn(id: DeviceProfile.xboxID))
         let dualSense = Set(DeviceProfile.dualSense.controls.map(\.id))

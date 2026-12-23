@@ -289,3 +289,66 @@ mod tests {
         );
     }
 }
+
+// MARK: keys (DESIGN v2.21)
+
+/// One key event, the uniffi face of `powerup_core::keys::KeyEvent`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct CoreKeyEvent {
+    pub key: String,
+    pub down: bool,
+    pub is_repeat: bool,
+    pub has_command_modifier: bool,
+}
+
+/// The keys held right now, in press order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct CoreKeyState {
+    pub held: Vec<String>,
+}
+
+/// One key event's outcome: the state to keep, and the control and phase to
+/// hand the hold rule, or none.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct CoreKeyStep {
+    pub state: CoreKeyState,
+    pub control: Option<String>,
+    pub phase: Option<CoreControlPhase>,
+}
+
+/// What one key event from the profile does (`keys::KeyState::step`).
+#[uniffi::export]
+pub fn key_step(
+    profile_id: String,
+    state: CoreKeyState,
+    event: CoreKeyEvent,
+) -> Result<CoreKeyStep, CoreBridgeError> {
+    contain(|| {
+        let state = powerup_core::keys::KeyState { held: state.held };
+        let event = powerup_core::keys::KeyEvent {
+            key: event.key,
+            down: event.down,
+            is_repeat: event.is_repeat,
+            has_command_modifier: event.has_command_modifier,
+        };
+        let step = state.step(&profile_id, &event);
+        let (control, phase) = match step.phase {
+            Some((control, phase)) => (Some(control), Some(phase.into())),
+            None => (None, None),
+        };
+        Ok(CoreKeyStep {
+            state: CoreKeyState {
+                held: step.state.held,
+            },
+            control,
+            phase,
+        })
+    })
+}
+
+/// The releases to deliver when the key source stops: every held key, in
+/// press order (`keys::KeyState::release_all`).
+#[uniffi::export]
+pub fn key_release_all(state: CoreKeyState) -> Result<Vec<String>, CoreBridgeError> {
+    contain(|| Ok(powerup_core::keys::KeyState { held: state.held }.release_all()))
+}
