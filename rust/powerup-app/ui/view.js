@@ -606,3 +606,29 @@ export function profileStatus(profile, linux) {
   if (profile.off) return 'Off — turn on in Settings → Devices';
   return '';
 }
+
+// MARK: Settings → Plugins (#198)
+
+/** The inventory in groups, "Profiles" then "Harnesses", leaving out an
+ * empty group (DESIGN v2.29). */
+export function pluginGroups(plugins) {
+  const groups = [['Profiles', 'profile'], ['Harnesses', 'harness']]
+    .map(([title, kind]) => [title, (plugins ?? []).filter((plugin) => plugin.kind === kind)]);
+  return groups.filter(([, rows]) => rows.length > 0);
+}
+
+/** Why a plugin's switch is disabled, or '' when it can be switched. */
+export function pluginProblem(plugin) {
+  if (plugin.state === 'unavailable') return `Unavailable here: ${plugin.problem ?? ''}`.trim();
+  if (plugin.state === 'failed') return `Didn’t load: ${plugin.problem ?? ''}`.trim();
+  return '';
+}
+
+/** The Buttons tabs: a profile that is off is hidden, except the one in
+ * use or picked (DESIGN v2.28 D). */
+export function shownProfiles(profiles, plugins, pickedId) {
+  const off = new Set((plugins ?? [])
+    .filter((plugin) => plugin.kind === 'profile' && plugin.state === 'off')
+    .map((plugin) => plugin.id));
+  return (profiles ?? []).filter((profile) => !off.has(profile.id) || profile.inUse || profile.id === pickedId);
+}

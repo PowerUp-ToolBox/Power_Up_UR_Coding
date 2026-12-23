@@ -619,3 +619,67 @@ fn linux_settings_show_the_probe_and_keep_the_uinput_consent() {
     assert!(!powerup_platform_linux::LinuxPrefs::load(&path).uinput_consented);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn plugins_come_from_the_core_inventory_and_write_through() {
+    let mut runtime = runtime("plugins", |_| {});
+    let plugins = runtime.plugins();
+    let keys: Vec<&str> = plugins.iter().map(|plugin| plugin.key.as_str()).collect();
+    assert_eq!(
+        &keys[..5],
+        [
+            "profile:dualsense",
+            "profile:xbox",
+            "profile:generic-gamepad",
+            "profile:keyboard",
+            "profile:media-keys"
+        ]
+    );
+    assert!(keys.contains(&"harness:claude"));
+    let media = plugins
+        .iter()
+        .find(|plugin| plugin.id == "media-keys")
+        .unwrap_or_else(|| panic!("media keys"));
+    assert_eq!(media.state, "unavailable");
+    assert!(media
+        .problem
+        .as_deref()
+        .unwrap_or_default()
+        .contains("media keys"));
+    assert_eq!(plugins[0].source, "Built in");
+
+    let changed = command(
+        &mut runtime,
+        json!({"type": "setPlugin", "key": "profile:xbox", "enabled": false}),
+    );
+    assert!(changed
+        .iter()
+        .any(|event| event["type"] == "settingsChanged"));
+    let xbox = runtime
+        .plugins()
+        .into_iter()
+        .find(|plugin| plugin.id == "xbox")
+        .unwrap_or_else(|| panic!("xbox"));
+    assert_eq!(xbox.state, "off");
+    command(
+        &mut runtime,
+        json!({"type": "setPlugin", "key": "profile:xbox", "enabled": true}),
+    );
+    assert_eq!(runtime.plugins()[1].state, "on");
+
+    let sway = powerup_platform_linux::Session {
+        xdg_session_type: Some(String::from("wayland")),
+        xdg_current_desktop: Some(String::from("sway")),
+        ..Default::default()
+    };
+    runtime.set_linux(
+        std::env::temp_dir().join(format!("powerup-plugins-{}.json", std::process::id())),
+        sway,
+    );
+    let keyboard = runtime
+        .plugins()
+        .into_iter()
+        .find(|plugin| plugin.id == "keyboard")
+        .unwrap_or_else(|| panic!("keyboard"));
+    assert_eq!(keyboard.state, "unavailable", "Wayland without the portal");
+}
