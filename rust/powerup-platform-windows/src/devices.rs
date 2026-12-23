@@ -15,19 +15,10 @@ pub struct GameController {
     pub path: String,
 }
 
-/// Which built-in profile a controller would get, by its USB ids: Sony's
-/// DualSense and DualSense Edge are `dualsense`, Microsoft's pads `xbox`,
-/// and the rest `generic-gamepad`. A guess for the harness's listing only;
-/// the app's profile choice is the core's.
+/// Which built-in profile a controller gets, by its USB ids: the core's
+/// rule, shared with Linux (`gamepad::profile_for_ids`, DESIGN v2.49).
 pub fn likely_profile(vendor_id: u16, product_id: u16) -> &'static str {
-    const SONY: u16 = 0x054C;
-    const MICROSOFT: u16 = 0x045E;
-    const DUALSENSE: [u16; 2] = [0x0CE6, 0x0DF2];
-    match vendor_id {
-        SONY if DUALSENSE.contains(&product_id) => "dualsense",
-        MICROSOFT => "xbox",
-        _ => "generic-gamepad",
-    }
+    powerup_core::platform::gamepad::profile_for_ids(vendor_id, product_id)
 }
 
 /// UTF-16 up to its first NUL.
@@ -311,8 +302,8 @@ mod tests {
         assert_eq!(likely_profile(0x045E, 0x0B13), "xbox");
         assert_eq!(
             likely_profile(0x054C, 0x09CC),
-            "generic-gamepad",
-            "a DualShock 4 is no DualSense"
+            "dualsense",
+            "a DualShock 4 has the DualSense's buttons, as on macOS"
         );
         assert_eq!(likely_profile(0x2DC8, 0x6012), "generic-gamepad");
     }

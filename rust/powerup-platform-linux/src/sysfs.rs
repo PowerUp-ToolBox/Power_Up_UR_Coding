@@ -5,8 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use powerup_core::platform::gamepad::is_dualsense;
-use powerup_core::profile::{DUALSENSE_PROFILE_ID, GENERIC_GAMEPAD_PROFILE_ID, XBOX_PROFILE_ID};
+use powerup_core::platform::gamepad::profile_for_ids;
 
 use crate::evdev::{BTN_GAMEPAD, BTN_JOYSTICK};
 
@@ -70,15 +69,10 @@ pub fn is_pad(key_mask: &str, word_bits: u32) -> bool {
     mask_has(key_mask, BTN_GAMEPAD, word_bits) || mask_has(key_mask, BTN_JOYSTICK, word_bits)
 }
 
-/// The built-in profile of a pad with these ids.
+/// The built-in profile of a pad with these ids: the core's rule, shared
+/// with Windows (`gamepad::profile_for_ids`, DESIGN v2.49).
 pub fn profile_for(vendor: u16, product: u16) -> &'static str {
-    if is_dualsense(vendor, product) {
-        DUALSENSE_PROFILE_ID
-    } else if vendor == MICROSOFT_VENDOR_ID {
-        XBOX_PROFILE_ID
-    } else {
-        GENERIC_GAMEPAD_PROFILE_ID
-    }
+    profile_for_ids(vendor, product)
 }
 
 /// What couldn't be opened on the last scan.
@@ -110,6 +104,9 @@ pub fn permission_problem(denied: Denied) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use powerup_core::profile::{
+        DUALSENSE_PROFILE_ID, GENERIC_GAMEPAD_PROFILE_ID, XBOX_PROFILE_ID,
+    };
 
     #[test]
     fn a_hidraw_uevent_gives_the_ids() {
@@ -149,8 +146,8 @@ mod tests {
         assert_eq!(profile_for(0x054C, 0x0DF2), DUALSENSE_PROFILE_ID);
         assert_eq!(
             profile_for(0x054C, 0x09CC),
-            GENERIC_GAMEPAD_PROFILE_ID,
-            "a DualShock 4 is generic"
+            DUALSENSE_PROFILE_ID,
+            "a DualShock 4 has the DualSense's buttons, as on macOS"
         );
         assert_eq!(profile_for(0x045E, 0x0B12), XBOX_PROFILE_ID);
         assert_eq!(profile_for(0x2DC8, 0x6001), GENERIC_GAMEPAD_PROFILE_ID);

@@ -82,3 +82,42 @@ versions are welcome: run the Xbox list above with PlayStation names
 - [ ] The touchpad click cycles the permission mode.
 - [ ] On macOS 27.2 and later the light bar does not follow PowerUp's
       status (expected: macOS no longer lets apps color it, #203).
+
+## Windows and Linux
+
+The Windows and Linux app picks a pad's profile with one rule, by its USB
+ids: a DualSense, a DualSense Edge or a DualShock 4 is **DualSense**; any
+Microsoft pad is **Xbox Controller**; anything else is **Gamepad**. The
+macOS app gives the same pads the same profiles.
+
+Include in your report:
+
+- Windows version (Settings → System → About), or your Linux distribution,
+  its version and desktop (GNOME, KDE, Sway…) on X11 or Wayland
+- the PowerUp version, or the commit you built
+- the pad's USB ids. On Windows, run `powerup-dev devices`. On Linux, run
+  `powerup-linux-dev controller` (or `lsusb`).
+- Bluetooth or USB
+
+Then:
+
+- [ ] **Settings → Buttons** opens on the tab the rule above names, marked
+      "In use", and the window's status names the pad.
+- [ ] Run the checklist for your kind of pad above (Xbox, Other gamepads
+      or DualSense) with the Windows/Linux window: hold the talk trigger,
+      approve, interrupt, the D-pad prompts, remapping and Reset to
+      Defaults.
+- [ ] Unplug the pad while holding the talk trigger: the recording ends
+      and is sent, and the status says no controller is connected.
+- [ ] **Windows only:** a DualSense lights up and rumbles. Xbox pads go
+      through XInput, so any XInput pad shows as an Xbox Controller. A
+      DualShock 4 and other non-XInput pads are listed by
+      `powerup-dev devices` but not driven yet; report one only if it
+      shows up in the app.
+- [ ] **Linux only:** with the udev rule installed, a DualSense's light bar
+      follows PowerUp's status and it rumbles. Without the rule,
+      **Settings → Devices** says what to install. A DualShock 4 needs a
+      kernel with the `hid-playstation` driver (6.2 or later) for the
+      DualSense button names to be right; write down your kernel
+      (`uname -r`) and any button that comes out wrong.
+

@@ -21,6 +21,29 @@ pub fn is_dualsense(vendor_id: u16, product_id: u16) -> bool {
     vendor_id == SONY_VENDOR_ID && DUALSENSE_PRODUCT_IDS.contains(&product_id)
 }
 
+/// The DualShock 4 (the first model and the second).
+pub const DUALSHOCK4_PRODUCT_IDS: [u16; 2] = [0x05C4, 0x09CC];
+/// Microsoft: every Xbox pad.
+pub const MICROSOFT_VENDOR_ID: u16 = 0x045E;
+
+/// The built-in profile a pad gets from its USB ids, on Windows and Linux
+/// alike (#187, DESIGN v2.49): the macOS rule (DESIGN v2.20) in ids. A
+/// DualSense, its Edge and a DualShock 4 (the same buttons and touchpad)
+/// are `dualsense`; Microsoft's pads `xbox`; any other pad
+/// `generic-gamepad`, so a cheap pad is never named as a PS5 one.
+pub fn profile_for_ids(vendor_id: u16, product_id: u16) -> &'static str {
+    use crate::profile::{DUALSENSE_PROFILE_ID, GENERIC_GAMEPAD_PROFILE_ID, XBOX_PROFILE_ID};
+    if is_dualsense(vendor_id, product_id)
+        || (vendor_id == SONY_VENDOR_ID && DUALSHOCK4_PRODUCT_IDS.contains(&product_id))
+    {
+        DUALSENSE_PROFILE_ID
+    } else if vendor_id == MICROSOFT_VENDOR_ID {
+        XBOX_PROFILE_ID
+    } else {
+        GENERIC_GAMEPAD_PROFILE_ID
+    }
+}
+
 /// How a DualSense is connected; the report layouts differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Transport {
@@ -387,6 +410,29 @@ mod tests {
         assert!(is_dualsense(0x054C, 0x0DF2));
         assert!(!is_dualsense(0x054C, 0x09CC));
         assert!(!is_dualsense(0x045E, 0x0CE6));
+    }
+
+    #[test]
+    fn the_profile_rule_matches_the_macos_categories() {
+        // DESIGN v2.20: DualSense and DualShock 4 → dualsense, Xbox One →
+        // xbox, anything else → generic-gamepad.
+        for (vendor, product, profile) in [
+            (0x054C, 0x0CE6, "dualsense"),
+            (0x054C, 0x0DF2, "dualsense"),
+            (0x054C, 0x05C4, "dualsense"),
+            (0x054C, 0x09CC, "dualsense"),
+            (0x054C, 0x0268, "generic-gamepad"),
+            (0x045E, 0x0B13, "xbox"),
+            (0x045E, 0x02EA, "xbox"),
+            (0x2DC8, 0x6012, "generic-gamepad"),
+            (0x057E, 0x2009, "generic-gamepad"),
+        ] {
+            assert_eq!(
+                profile_for_ids(vendor, product),
+                profile,
+                "{vendor:04x}:{product:04x}"
+            );
+        }
     }
 
     #[test]
