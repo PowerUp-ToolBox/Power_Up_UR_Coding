@@ -6322,3 +6322,38 @@ Spec #106 step 4.1.3.
 - The Windows and Linux checklist (`docs/community-testing.md`), reported
   on #187.
 
+# v2.50 addendum — The keyboard profile through global shortcuts; the unavailable state (#191)
+
+Spec #107 step 4.2.4.
+
+**A. How the keys arrive.**
+
+- The keyboard profile's F13–F24 keys reach `Runtime::key_event` through:
+  - the global-shortcut plugin on Windows and X11 (v2.42)
+  - the Global Shortcuts portal on Wayland (v2.46)
+- Either source registers only while Settings → Devices → "Use F13–F24
+  keys" is on.
+
+**B. Where neither can deliver the keys.** This is Wayland without the
+portal: `Capabilities.keys` is `unavailable`.
+
+- **Settings → Devices.** The switch is disabled, with the reason
+  (`linuxKeys`).
+- **Settings → Buttons → Keys.** The tab says "Unavailable — this desktop
+  doesn't let apps hear the F13–F24 keys from the background" in place of
+  "Off" (`profileStatus`).
+- **The saved setting.** It stays as it was, so the keys come back on a
+  desktop that has the portal.
+
+**C. Tests.** The node test covers:
+
+- the unavailable word on Sway
+- "Off" on Windows, X11 and with the portal
+- that only the keyboard profile is affected
+
+**D. Left for the maintainer.**
+
+- On Windows and on X11, a pedal sending F13 fires its action with the
+  terminal in front.
+- On Sway, both Settings screens show the unavailable state.
+

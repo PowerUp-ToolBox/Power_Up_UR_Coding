@@ -7,7 +7,7 @@ import {
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
-  linuxRemote, linuxKeys,
+  linuxRemote, linuxKeys, profileStatus,
 } from './view.js';
 
 const TABS = [
@@ -251,8 +251,8 @@ function buttons(settings) {
   }
   const head = element('div', 'settings-inline');
   head.append(tabs);
-  if (profile.inUse) head.append(element('span', 'settings-value', 'In use'));
-  else if (profile.off) head.append(element('span', 'settings-value', 'Off — turn on in Settings → Devices'));
+  const status = profileStatus(profile, settings.linux);
+  if (status) head.append(element('span', status.startsWith('Unavailable') ? 'settings-value settings-problem' : 'settings-value', status));
   const list = element('ul', 'mapping');
   for (const control of mappingRows(profile)) {
     const item = element('li');
