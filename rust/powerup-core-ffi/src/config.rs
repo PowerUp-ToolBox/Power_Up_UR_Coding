@@ -53,6 +53,7 @@ pub struct CoreAppConfig {
     pub listener_token: String,
     pub recent_project_dirs: Vec<String>,
     pub trusted_device_profiles: Vec<String>,
+    pub disabled_plugins: Vec<String>,
     pub session_ids_by_project: HashMap<String, String>,
     pub device_mappings: CoreDeviceMappings,
 }
@@ -123,6 +124,7 @@ impl From<AppConfig> for CoreAppConfig {
             listener_token: config.listener_token,
             recent_project_dirs: config.recent_project_dirs,
             trusted_device_profiles: config.trusted_device_profiles,
+            disabled_plugins: config.disabled_plugins,
             session_ids_by_project: config.session_ids_by_project.into_iter().collect(),
             device_mappings: to_bridge_mappings(config.device_mappings),
         }
@@ -168,6 +170,7 @@ impl From<CoreAppConfig> for AppConfig {
             listener_token: config.listener_token,
             recent_project_dirs: config.recent_project_dirs,
             trusted_device_profiles: config.trusted_device_profiles,
+            disabled_plugins: config.disabled_plugins,
             session_ids_by_project: config.session_ids_by_project.into_iter().collect(),
             device_mappings: to_core_mappings(config.device_mappings),
         }

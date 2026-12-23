@@ -309,6 +309,9 @@ struct AppConfig: Equatable {
     /// Registered-device profile ids the person let start the microphone
     /// (DESIGN v2.26); sorted, written only when not empty.
     var trustedDeviceProfiles: [String] = []
+    /// Plugins the person turned off, as `<kind>:<id>` keys (DESIGN v2.28);
+    /// pickers hide them. Sorted, written only when not empty.
+    var disabledPlugins: [String] = []
     var sessionIDsByProject: [String: String]  // project path -> resumable session id
 
     /// The mapping truth: profile id → (control id → action). The DualSense

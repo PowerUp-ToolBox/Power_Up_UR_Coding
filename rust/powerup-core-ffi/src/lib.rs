@@ -16,6 +16,7 @@ mod config;
 mod device;
 mod harness;
 mod hooks;
+mod inventory;
 mod listener;
 mod mapping;
 mod profile_file;

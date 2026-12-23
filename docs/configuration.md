@@ -58,6 +58,14 @@ microphone (Settings → Devices → Registered Devices). It is sorted, holds no
 repeats, and is written only when it isn't empty. A list holding anything but
 strings is read as empty, which trusts no device.
 
+`disabledPlugins` lists the profiles and harness adapters you turned off, as
+`profile:<id>` and `harness:<id>` keys (`harness:claude`,
+`harness:acp:opencode`, …). A turned-off entry is hidden from the pickers:
+the Controller menu, the mapping window's tabs and the harness choice. It
+stays in the plugin list, so it can be turned back on, and whatever is in use
+right now is never hidden. The list is sorted, holds no repeats, and is
+written only when it isn't empty.
+
 ## How sessions & resume work
 
 PowerUp keeps a single long-lived `claude` subprocess running per project,

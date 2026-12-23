@@ -157,15 +157,16 @@ private struct GeneralSettingsTab: View {
                 SettingsSection(title: "Harness") {
                     VStack(alignment: .leading, spacing: 10) {
                         Picker("Harness", selection: $configStore.config.harnessKind) {
-                            Text("Claude Code (built-in)").tag("claude")
-                            Text("ACP agent").tag("acp")
+                            ForEach(ViewLogic.shownHarnessKinds(config: configStore.config), id: \.self) { kind in
+                                Text(kind == "acp" ? "ACP agent" : "Claude Code (built-in)").tag(kind)
+                            }
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
 
                         if configStore.config.harnessKind == "acp" {
                             Picker("Agent", selection: $configStore.config.acpAgent) {
-                                ForEach(AppConfig.acpAgentOptions, id: \.self) { agent in
+                                ForEach(ViewLogic.shownACPAgents(config: configStore.config), id: \.self) { agent in
                                     Text(AppConfig.acpAgentDisplayName(agent)).tag(agent)
                                 }
                             }
@@ -382,7 +383,9 @@ private struct DevicesSettingsTab: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         Picker("Controller", selection: $configStore.config.controllerDeviceID) {
-                            ForEach(ControllerPicker.rows(connected: controller.connected,
+                            ForEach(ControllerPicker.rows(connected: ViewLogic.pickableControllers(
+                                                              controller.connected, pinnedID: pinnedID,
+                                                              config: configStore.config),
                                                           active: controller.active,
                                                           pinnedID: pinnedID)) { row in
                                 Text(row.title)
@@ -478,9 +481,7 @@ private struct RegisteredDevicesSection: View {
         Binding {
             configStore.config.trustedDeviceProfiles.contains(profileID)
         } set: { allowed in
-            var ids = Set(configStore.config.trustedDeviceProfiles)
-            if allowed { ids.insert(profileID) } else { ids.remove(profileID) }
-            configStore.config.trustedDeviceProfiles = ids.sorted()
+            configStore.config.setDeviceTrust(profileID, trusted: allowed)
         }
     }
 

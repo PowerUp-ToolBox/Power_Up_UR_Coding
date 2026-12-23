@@ -1,0 +1,1018 @@
+{
+  "description": "The plugin inventory (spec #109, DESIGN v2.28): every profile and harness adapter, in the order built-in profiles, profile files by name (kept and failed), registered devices by connection, harness adapters; each with its key (<kind>:<id>), source, state (on, off, unavailable with the reason, failed with the error) and, for a registered device, whether it is trusted. Input: disabledPlugins and trustedDeviceProfiles of the configuration, the profiles folder's files (run through the loader), the registered devices, and the platform's unavailable plugins by key.",
+  "function": "inventory::inventory over profile_file::load_profiles of the files (Swift: CoreBridge.pluginInventory over CoreBridge.loadProfiles) — expected the entries in order: key, kind, id, displayName, source (builtIn, {userFile} or {connection}), state (on, off, {unavailable} or {failed}), trusted only for a registered device",
+  "verifiedBy": "rust/powerup-core/tests/inventory.rs and Tests/PowerUpTests/PluginInventoryTests.swift",
+  "capturedAgainst": "DESIGN v2.28",
+  "cases": [
+    {
+      "name": "a fresh install lists every built-in profile and harness, all on",
+      "input": {
+        "disabled": [],
+        "trusted": [],
+        "files": [],
+        "registered": [],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "Story 1: every profile and adapter PowerUp knows, each saying it is built in; nothing is off until the person turns it off."
+    },
+    {
+      "name": "a turned-off profile and harness are off",
+      "input": {
+        "disabled": [
+          "profile:xbox",
+          "harness:acp:custom"
+        ],
+        "trusted": [],
+        "files": [],
+        "registered": [],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "off"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "off"
+        }
+      ],
+      "reason": "Story 3: disabledPlugins keys are <kind>:<id>; an off entry stays in the list so it can be turned back on."
+    },
+    {
+      "name": "a key for something unknown changes nothing",
+      "input": {
+        "disabled": [
+          "profile:gone",
+          "harness:claude-old"
+        ],
+        "trusted": [],
+        "files": [],
+        "registered": [],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "A key left over from a removed profile is harmless: nothing is listed for it."
+    },
+    {
+      "name": "the platform says why it can't run a plugin",
+      "input": {
+        "disabled": [
+          "profile:keyboard"
+        ],
+        "trusted": [],
+        "files": [],
+        "registered": [],
+        "unavailable": {
+          "profile:keyboard": "Wayland doesn't let apps read global keys.",
+          "harness:acp:codexBridge": "npx isn't installed."
+        }
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": {
+            "unavailable": "Wayland doesn't let apps read global keys."
+          }
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": {
+            "unavailable": "npx isn't installed."
+          }
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "Story 4: unavailable with the reason wins over off, so the list stays honest about why."
+    },
+    {
+      "name": "profile files are listed in name order, with failed ones and their errors",
+      "input": {
+        "disabled": [
+          "profile:pedal-b"
+        ],
+        "trusted": [],
+        "files": [
+          {
+            "name": "b.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal-b\", \"displayName\": \"Pedal B\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}]}"
+          },
+          {
+            "name": "bad.json",
+            "text": "{"
+          },
+          {
+            "name": "a.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"pedal-a\", \"displayName\": \"Pedal A\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}]}"
+          },
+          {
+            "name": "notes.txt",
+            "text": "not a profile"
+          }
+        ],
+        "registered": [],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:pedal-a",
+          "kind": "profile",
+          "id": "pedal-a",
+          "displayName": "Pedal A",
+          "source": {
+            "userFile": "a.json"
+          },
+          "state": "on"
+        },
+        {
+          "key": "profile:pedal-b",
+          "kind": "profile",
+          "id": "pedal-b",
+          "displayName": "Pedal B",
+          "source": {
+            "userFile": "b.json"
+          },
+          "state": "off"
+        },
+        {
+          "key": "profile:bad.json",
+          "kind": "profile",
+          "id": "bad.json",
+          "displayName": "bad.json",
+          "source": {
+            "userFile": "bad.json"
+          },
+          "state": {
+            "failed": "It isn't valid JSON (line 1, column 1)."
+          }
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "Stories 2 and 5: a file from the profiles folder says so by name, and one that failed to load is listed by file name with the loader's error; files that aren't .json are not profiles at all."
+    },
+    {
+      "name": "a file with a built-in id is listed as failed",
+      "input": {
+        "disabled": [],
+        "trusted": [],
+        "files": [
+          {
+            "name": "mine.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"dualsense\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}]}"
+          }
+        ],
+        "registered": [],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:mine.json",
+          "kind": "profile",
+          "id": "mine.json",
+          "displayName": "mine.json",
+          "source": {
+            "userFile": "mine.json"
+          },
+          "state": {
+            "failed": "Its id \"dualsense\" belongs to a built-in profile, which wins."
+          }
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "The bundled profile wins on an id collision, and the losing file is shown with why."
+    },
+    {
+      "name": "registered devices are listed by connection with their trust",
+      "input": {
+        "disabled": [],
+        "trusted": [
+          "fake-pedal"
+        ],
+        "files": [],
+        "registered": [
+          {
+            "connection": 9,
+            "profileID": "stream-deck",
+            "displayName": "Stream Deck"
+          },
+          {
+            "connection": 4,
+            "profileID": "fake-pedal",
+            "displayName": "Fake Pedal"
+          }
+        ],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:fake-pedal",
+          "kind": "profile",
+          "id": "fake-pedal",
+          "displayName": "Fake Pedal",
+          "source": {
+            "connection": 4
+          },
+          "state": "on",
+          "trusted": true
+        },
+        {
+          "key": "profile:stream-deck",
+          "kind": "profile",
+          "id": "stream-deck",
+          "displayName": "Stream Deck",
+          "source": {
+            "connection": 9
+          },
+          "state": "on",
+          "trusted": false
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "Story 6: a connected script's device says it came from a connection and whether it may start the microphone; only registered devices carry trust."
+    },
+    {
+      "name": "a turned-off registered profile is off but keeps its trust",
+      "input": {
+        "disabled": [
+          "profile:fake-pedal"
+        ],
+        "trusted": [
+          "fake-pedal"
+        ],
+        "files": [],
+        "registered": [
+          {
+            "connection": 1,
+            "profileID": "fake-pedal",
+            "displayName": "Fake Pedal"
+          }
+        ],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:fake-pedal",
+          "kind": "profile",
+          "id": "fake-pedal",
+          "displayName": "Fake Pedal",
+          "source": {
+            "connection": 1
+          },
+          "state": "off",
+          "trusted": true
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "Turning a device off and trusting it are separate choices; one never resets the other."
+    },
+    {
+      "name": "a file and a connection with one profile id are both listed",
+      "input": {
+        "disabled": [
+          "profile:fake-pedal"
+        ],
+        "trusted": [],
+        "files": [
+          {
+            "name": "pedal.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"fake-pedal\", \"displayName\": \"Fake Pedal (file)\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}]}"
+          }
+        ],
+        "registered": [
+          {
+            "connection": 2,
+            "profileID": "fake-pedal",
+            "displayName": "Fake Pedal"
+          }
+        ],
+        "unavailable": {}
+      },
+      "expected": [
+        {
+          "key": "profile:dualsense",
+          "kind": "profile",
+          "id": "dualsense",
+          "displayName": "DualSense",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:xbox",
+          "kind": "profile",
+          "id": "xbox",
+          "displayName": "Xbox Controller",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:generic-gamepad",
+          "kind": "profile",
+          "id": "generic-gamepad",
+          "displayName": "Gamepad",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:keyboard",
+          "kind": "profile",
+          "id": "keyboard",
+          "displayName": "Keyboard (F13–F24)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:media-keys",
+          "kind": "profile",
+          "id": "media-keys",
+          "displayName": "Media Keys",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "profile:fake-pedal",
+          "kind": "profile",
+          "id": "fake-pedal",
+          "displayName": "Fake Pedal (file)",
+          "source": {
+            "userFile": "pedal.json"
+          },
+          "state": "off"
+        },
+        {
+          "key": "profile:fake-pedal",
+          "kind": "profile",
+          "id": "fake-pedal",
+          "displayName": "Fake Pedal",
+          "source": {
+            "connection": 2
+          },
+          "state": "off",
+          "trusted": false
+        },
+        {
+          "key": "harness:claude",
+          "kind": "harness",
+          "id": "claude",
+          "displayName": "Claude Code",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:opencode",
+          "kind": "harness",
+          "id": "acp:opencode",
+          "displayName": "opencode",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:claudeBridge",
+          "kind": "harness",
+          "id": "acp:claudeBridge",
+          "displayName": "Claude Code (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:codexBridge",
+          "kind": "harness",
+          "id": "acp:codexBridge",
+          "displayName": "Codex (ACP bridge)",
+          "source": "builtIn",
+          "state": "on"
+        },
+        {
+          "key": "harness:acp:custom",
+          "kind": "harness",
+          "id": "acp:custom",
+          "displayName": "Custom command",
+          "source": "builtIn",
+          "state": "on"
+        }
+      ],
+      "reason": "Each source is its own row, so the person sees both; one key turns the profile off wherever it came from."
+    }
+  ]
+}

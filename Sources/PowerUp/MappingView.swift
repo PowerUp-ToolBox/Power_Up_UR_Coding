@@ -11,6 +11,13 @@ struct MappingView: View {
     /// editing one never touches another (DESIGN v2.20).
     @State private var pickedProfileID: String?
 
+    /// The built-in profiles' tabs, in order.
+    private static let tabs: [(id: String, title: String)] = [
+        (DeviceProfile.dualSenseID, "DualSense"), (DeviceProfile.xboxID, "Xbox"),
+        (DeviceProfile.genericGamepadID, "Other gamepad"), (DeviceProfile.keyboardID, "Keys"),
+        (DeviceProfile.mediaKeysID, "Media Keys"),
+    ]
+
     private var profile: DeviceProfile {
         DeviceProfile.shown(forProfileID: pickedProfileID ?? controller.active?.profileID)
     }
@@ -19,11 +26,17 @@ struct MappingView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Picker("Controller", selection: profileSelection) {
-                    Text("DualSense").tag(DeviceProfile.dualSenseID)
-                    Text("Xbox").tag(DeviceProfile.xboxID)
-                    Text("Other gamepad").tag(DeviceProfile.genericGamepadID)
-                    Text("Keys").tag(DeviceProfile.keyboardID)
-                    Text("Media Keys").tag(DeviceProfile.mediaKeysID)
+                    // The tabs read the plugin list: a profile turned off in
+                    // Settings → Plugins is hidden unless it's in use (DESIGN v2.28).
+                    ForEach(ViewLogic.shownMappingProfiles(
+                        Self.tabs.map(\.id), keep: [controller.active?.profileID, pickedProfileID],
+                        config: configStore.config), id: \.self) { id in
+                        Text(Self.tabs.first { $0.id == id }?.title ?? id).tag(id)
+                    }
+                    if let registered = controller.active?.profileID,
+                       !Self.tabs.contains(where: { $0.id == registered }) {
+                        Text(DeviceProfile.shown(forProfileID: registered).displayName).tag(registered)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 520)

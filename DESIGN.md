@@ -4682,3 +4682,78 @@ the environment when it is given no arguments.
   - the token is in neither argv nor the saved config;
   - the launcher's refusals.
 
+# v2.28 addendum — the plugin inventory and its write-through (#196)
+
+Spec #109 step 4.4.1.
+
+**A. The model.** `powerup_core::inventory::inventory(&InventoryInput)` is
+a pure projection. It returns `PluginEntry {kind, id, display_name, source,
+state, trusted}`.
+
+- **Kind.** `profile` or `harness`.
+- **Source.**
+  - `BuiltIn`.
+  - `UserFile {file_name}`: from the profiles folder's scan, which is a
+    `ProfileLoad`. Kept files are passed as `UserProfile`, without the file
+    body.
+  - `Connection {connection}`: a registered device (v2.26).
+- **State.**
+  - `Failed {error}` for a file the loader skipped. Its id and name are the
+    file name.
+  - Otherwise `Unavailable {reason}` when the platform passed a reason for
+    its key, which wins over off.
+  - Otherwise `Off` when `disabledPlugins` holds its key.
+  - Otherwise `On`.
+- **`trusted`** is `Some` only for a registered device, read from
+  `trustedDeviceProfiles`.
+- **Order.** The built-in profiles in `BUILT_IN_PROFILE_IDS` order, then the
+  profile files by name (kept and failed together), then the registered
+  devices by connection, then the harness adapters: `claude` ("Claude Code"),
+  then `acp:<agent>` for each `ACP_AGENTS` entry, named by
+  `acp_agent_display_name`.
+- **Keys.** An entry's key is `<kind>:<id>` (`plugin_key`). One key covers a
+  profile id wherever it came from, a file and a connection both.
+
+**B. Write-through.**
+
+- `set_plugin_enabled(config, key, enabled)` and `set_device_trusted(config,
+  profile_id, trusted)` return the configuration with `disabledPlugins` or
+  `trustedDeviceProfiles` changed. Each list stays sorted, without repeats,
+  and an empty key or id changes nothing.
+- The new config key `disabledPlugins` is written only when it isn't empty,
+  between `deviceMappings` and `effort`. It reads like
+  `trustedDeviceProfiles`.
+- Swift reaches both through `AppConfig.setPlugin(_:enabled:)` and
+  `setDeviceTrust(_:trusted:)`. The v2.26 trust switch now writes through
+  `setDeviceTrust`.
+
+**C. The macOS projection.** `AppState.pluginInventory` passes:
+
+- the config's two lists;
+- `ProfileLibrary.profiles` and `problems`;
+- `registeredDevices`, which is now `@Published`;
+- no unavailable plugins, since macOS runs all of them.
+
+**D. Pickers read the same state.** Off means "hidden from pickers". It
+never stops a device that is in use. `ViewLogic` holds the filters:
+
+- **`pickableControllers`.** The Controller menu drops connected pads whose
+  profile is off, except the pinned one.
+- **`shownMappingProfiles`.** The mapping window's tabs drop off profiles,
+  except the one in use or picked. A registered device's profile gets a tab
+  while it is the Controller.
+- **`shownHarnessKinds`.** `acp` is shown while any ACP agent is on, and
+  the selected kind always.
+- **`shownACPAgents`.** The agents that are on, and the selected one
+  always.
+
+**E. Pinned by.**
+
+- `Tests/Fixtures/device/plugin-inventory.json` (9 cases) and
+  `plugin-write-through.json` (7 cases), played by
+  `rust/powerup-core/tests/inventory.rs` and `PluginInventoryTests`.
+- Two `config/round-trip.json` cases.
+- `PluginInventoryTests` for AppState and the pickers.
+
+The Settings → Plugins section that shows the list is #197.
+
