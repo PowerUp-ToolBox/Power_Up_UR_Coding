@@ -20,9 +20,15 @@
 //!                                  a Claude session through the core: each
 //!                                  line typed is a prompt, `/model NAME`
 //!                                  changes the model live, `/quit` ends it
+//!     powerup-dev models [download ID]
+//!                                  the speech models; a download shows the
+//!                                  size and asks first
+//!     powerup-dev dictate [--device UID] [--model ID] [--whisper PATH] [--language L]
+//!                                  Enter starts recording, Enter stops it,
+//!                                  then the transcript (or "nothing heard")
 //!     powerup-dev help             this list
 //!
-//! A capture and speaking come with their adapters (#169, #170).
+//! Speaking comes with its adapter (#170).
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -39,6 +45,8 @@ use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{
     carry_out_listener_effects, listener_step, rumble_active, show_status, type_text,
 };
+use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE, ERROR_HAPTIC};
+use powerup_core::platform::{AudioInput, ModelStore, ProcessHost, SpeechRecognizer};
 use powerup_core::platform::{
     ControllerEvent, ControllerHost, HookInstallerHost, InjectionTarget, SocketHost,
 };
@@ -48,7 +56,8 @@ use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
 use powerup_platform_windows::hook_relay::{default_config_path, post_from_stdin, relay};
 use powerup_platform_windows::{
-    LoopbackSockets, StdProcesses, WindowsControllers, WindowsHookHost, WindowsInjector,
+    CurlModelStore, LoopbackSockets, StdProcesses, WhisperRecognizer, WindowsAudioInput,
+    WindowsControllers, WindowsHookHost, WindowsInjector,
 };
 
 use powerup_platform_windows::devices::{
@@ -505,6 +514,143 @@ fn claude(arguments: &[String]) -> ExitCode {
     }
 }
 
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+}
+
+/// The speech models, and a download only on request, size first.
+fn models(arguments: &[String]) -> ExitCode {
+    let mut store = CurlModelStore::default();
+    match arguments.first().map(String::as_str) {
+        None => {
+            println!("Speech models in {}:", store.folder.display());
+            for model in store.models() {
+                let state = if model.installed {
+                    "installed"
+                } else {
+                    "not downloaded"
+                };
+                let size = if model.installed {
+                    megabytes(model.bytes)
+                } else {
+                    format!("about {}", megabytes(model.bytes))
+                };
+                println!("  {:<6} {size:<16} {state}", model.id);
+            }
+            ExitCode::SUCCESS
+        }
+        Some("download") => {
+            let Some(id) = arguments.get(1) else {
+                eprintln!("powerup-dev models download base|small");
+                return ExitCode::FAILURE;
+            };
+            let size = match store.remote_size(id) {
+                Ok(size) => size,
+                Err(error) => {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            println!(
+                "The {id} model is {}. Download it now? [y/N]",
+                megabytes(size)
+            );
+            let mut answer = String::new();
+            let _ = std::io::stdin().read_line(&mut answer);
+            if !answer.trim().eq_ignore_ascii_case("y") {
+                println!("Not downloaded.");
+                return ExitCode::SUCCESS;
+            }
+            let mut last = 0u64;
+            let result = store.download(id, &mut |done, total| {
+                if done == total || done >= last + total / 50 {
+                    last = done;
+                    println!(
+                        "  {} of {} ({:.0}%)",
+                        megabytes(done),
+                        megabytes(total),
+                        done as f64 * 100.0 / total.max(1) as f64
+                    );
+                }
+            });
+            match result {
+                Ok(path) => {
+                    println!("Saved {}", path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some(other) => {
+            eprintln!("Unknown models command {other:?}.");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Push-to-talk at the keyboard: Enter starts, Enter stops, then the
+/// transcript the core would send, or the error haptic it would play.
+fn dictate(arguments: &[String]) -> ExitCode {
+    let store = CurlModelStore::default();
+    let model_id = option(arguments, "--model").unwrap_or_else(|| String::from("small"));
+    let Some(model) = store.path(&model_id) else {
+        eprintln!("The {model_id} model isn't downloaded. Run `powerup-dev models download {model_id}` first.");
+        return ExitCode::FAILURE;
+    };
+    let cli = option(arguments, "--whisper")
+        .map(PathBuf::from)
+        .or_else(|| StdProcesses::new().resolve("whisper-cli"));
+    let Some(cli) = cli else {
+        eprintln!(
+            "whisper-cli wasn't found on PATH; pass --whisper C:\\tools\\whisper\\whisper-cli.exe"
+        );
+        return ExitCode::FAILURE;
+    };
+    let language = option(arguments, "--language").unwrap_or_else(|| String::from("auto"));
+    let device = option(arguments, "--device");
+    let mut recognizer = WhisperRecognizer::new(cli, model);
+    let mut input = WindowsAudioInput::default();
+    let mut line = String::new();
+    loop {
+        println!("Press Enter to start recording (Ctrl-C ends).");
+        line.clear();
+        if std::io::stdin()
+            .read_line(&mut line)
+            .map_or(true, |read| read == 0)
+        {
+            return ExitCode::SUCCESS;
+        }
+        if let Err(error) = input.start(device.as_deref(), CAPTURE_RATE) {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+        println!("Recording… press Enter to stop.");
+        line.clear();
+        let _ = std::io::stdin().read_line(&mut line);
+        let samples = input.stop();
+        let started = Instant::now();
+        let transcript = recognizer.transcribe(&samples, CAPTURE_RATE, &language);
+        let took = started.elapsed();
+        match transcript {
+            Err(error) => println!("[error] {error}"),
+            Ok(text) => match capture_outcome(Some(&text)) {
+                CaptureOutcome::Send(prompt) => println!(
+                    "{prompt}\n  ({:.1} s of audio, transcribed in {:.2} s)",
+                    samples.len() as f64 / f64::from(CAPTURE_RATE),
+                    took.as_secs_f64()
+                ),
+                CaptureOutcome::NothingHeard => println!(
+                    "[nothing heard: the app buzzes {} times and sends nothing]",
+                    ERROR_HAPTIC.len()
+                ),
+            },
+        }
+    }
+}
+
 /// What a hook runs. `--post` is the detached copy's half.
 fn hook_relay(arguments: &[String]) -> ExitCode {
     let config = option(arguments, "--config").map_or_else(default_config_path, PathBuf::from);
@@ -522,6 +668,8 @@ fn main() -> ExitCode {
         Some("type") => type_into(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hooks") => hooks(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hook-relay") => hook_relay(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("models") => models(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("dictate") => dictate(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("claude") => claude(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("listen") => listen(
             std::env::args()
@@ -547,6 +695,10 @@ fn main() -> ExitCode {
             println!("powerup-dev hooks install|uninstall|status [--settings PATH] [--port N]");
             println!("powerup-dev listen [s]       print every hook event for s seconds (300)");
             println!("powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]   a session through the core");
+            println!("powerup-dev models [download ID]   the speech models");
+            println!(
+                "powerup-dev dictate [--device UID] [--model ID] [--whisper PATH] [--language L]"
+            );
             ExitCode::SUCCESS
         }
         Some(other) => {
