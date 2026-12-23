@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{fixtures_dir, json_files, load_case_table, load_session};
+use support::{fixtures_dir, json_files, load_case_table, load_listener_scenario, load_session};
 
 #[test]
 fn the_shared_fixtures_directory_is_not_empty() {
@@ -25,6 +25,15 @@ fn every_session_scenario_loads() {
 }
 
 #[test]
+fn every_listener_scenario_loads() {
+    let files = json_files("listener");
+    assert!(!files.is_empty(), "no listener scenarios");
+    for path in files {
+        load_listener_scenario(&path);
+    }
+}
+
+#[test]
 fn every_case_table_loads() {
     for area in [
         "status",
@@ -36,6 +45,7 @@ fn every_case_table_loads() {
         "transcript",
         "hooks",
         "speech",
+        "protocol",
     ] {
         let files = json_files(area);
         assert!(!files.is_empty(), "no case tables in {area}/");
@@ -81,6 +91,8 @@ fn every_fixture_is_a_known_format() {
                         | "transcript"
                         | "hooks"
                         | "speech"
+                        | "protocol"
+                        | "listener"
                 )
             ),
             "{}: unknown fixture area; teach tests/support how to load it",

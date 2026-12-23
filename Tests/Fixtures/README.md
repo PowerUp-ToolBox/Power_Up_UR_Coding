@@ -5,9 +5,9 @@ checked against (PLAN-any-device-any-os.md, ADR 0012): the Swift app's XCTest
 suites play every file, and the Rust core's `cargo test` plays the areas whose
 rules it owns so far (`mapping/` and `device/`, since slice 2.2,
 `harness/`, `status/` and `session/`, since slice 2.3, the ACP tables
-of `harness/`, since slice 2.4, and `config/`, `transcript/`,
-`hooks/`, `text-safety/` and `speech/`, since slice 2.5) and checks the
-format of the rest, picking up
+of `harness/`, since slice 2.4, `config/`, `transcript/`,
+`hooks/`, `text-safety/` and `speech/`, since slice 2.5, and
+`protocol/` and `listener/`, since slice 2.6) and checks the format of the rest, picking up
 more as later slices port them. Each implementation loads these files from
 its own source location. Swift resolves
 them relative to `#filePath`, because SwiftPM accepts no resources outside a
@@ -26,20 +26,24 @@ case table's `verifiedBy` sentence.
 
 ## Conventions
 
-- One subdirectory per area: `session/` (scenarios), `text-safety/`,
-  `status/`, `mapping/`, `device/`, `harness/`, `config/`, `transcript/`,
-  `hooks/` and `speech/` (case tables).
+- One subdirectory per area: `session/` and `listener/` (scenarios),
+  `text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`,
+  `transcript/`, `hooks/`, `speech/` and `protocol/` (case tables).
 - Plain JSON only, with no comments and no implementation-specific shapes.
   The one exception is `harness/acp-mock-agent.py`, the scripted ACP agent
   both suites run as a process (see [the ACP adapter](#harness-the-acp-adapter)):
   the JSON loaders list only `.json` files, so it is invisible to them.
 - Every file starts with a header and gives a `reason` for each thing it
-  pins. There are two formats:
+  pins. There are three formats:
   - Session scenarios (`session/`) use `formatVersion`, `name`,
     `description`, `reason` (why the rule exists), `source` (where the rule
     is written down) and `verifiedBy` (the implementations that run it, for
     example `["swift"]`). See [`session/`](#session-session-scenarios-format-1).
-  - Case tables (`text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`, `transcript/`, `hooks/`, `speech/`) use `description`,
+  - Listener scenarios (`listener/`) use `formatVersion`, `name`,
+    `description`, `reason`, `source`, `verifiedBy` (a sentence naming the
+    tests that play them) and a `steps` list in which every step has a
+    `reason`. See [`listener/`](#listener-the-listeners-connection-policy-format-1).
+  - Case tables (`text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`, `transcript/`, `hooks/`, `speech/`, `protocol/`) use `description`,
     `function`, `verifiedBy`, `capturedAgainst` and a `cases` list in which
     every case has a `reason`. See [case tables](#text-safety-and-status-case-tables).
 - Add `capturedAgainst` when the data was recorded from a real tool (for
@@ -506,6 +510,143 @@ is `rust/powerup-core/tests/speech.rs`, one test per table; it compares
 `expected.core` where an agreement case records one and `expected.swift`
 everywhere else, and checks that a recorded difference still differs and is of an
 accepted kind.
+
+## `protocol/`: the PowerUp protocol's messages and WebSocket framing
+
+The local plugin API of `docs/protocol.md` (spec v0; spec #101, slice 2.6,
+ticket #161, DESIGN v2.15): how a client message reads (`client-message.json`), the
+intents a client may name (`intent-names.json`), every server message as
+the bytes of its text frame (`server-message.json`), what the listener
+decides about a request head on its port (`handshake.json`, bare-LF heads
+included), the `Sec-WebSocket-Accept` value (`accept-key.json`), and
+decoding client frames (`frame-decode.json`) and encoding server frames
+(`frame-encode.json`). The platform keeps the sockets; what the listener
+does with a connection is the connection policy's. Every expected value was
+captured from the Swift app. These are ordinary case tables with one more
+descriptor (and the intent descriptor of
+[`mapping/`](#mapping-and-device-case-tables-with-value-descriptors)):
+
+| Descriptor | Shape |
+| --- | --- |
+| bytes | `{"hex": "<bytes>"}`, `{"text": "<string>"}` (its UTF-8), `{"hex": "<bytes>", "times": <n>}` (those bytes n times over, so a 70,000-byte frame stays short), or a list of these, joined in order; compared by the bytes it stands for |
+
+`client-message.json` takes the bytes of a text frame's payload and
+expects `{"type": "hello", "token"}`, `{"type": "intent", "intent", ...}`
+(an intent descriptor with `type` added) or `{"type": "ping"}`, or the
+error it is answered with, `{"error": <code>, "message": <text>}`.
+`intent-names.json` takes `{name, text}` (`text` a string or `null`) and
+expects an intent descriptor or `null` (refused). `server-message.json`
+takes `{type, ...}`, the message type and its builder's arguments
+(`costUSD` a number, or `"nan"`, `"infinity"` or `"-0"`), and expects the
+payload's exact text or `null` (not encoded). The members are in the order
+the core writes them (Swift's own writer used a hash order that changed
+from launch to launch, so the table fixed one, HK-431). `handshake.json` takes the bytes received and expects
+`{"outcome"}`: `incomplete`, `unparseable`, `notWebSocket` (with `method`
+and `path`), `refuse` (with `method`, `path`, `status` and `reason`) or
+`accept` (with `method`, `path` and `acceptKey`). `accept-key.json` takes
+a key and expects the accept value. `frame-decode.json` takes `{buffer,
+maxPayload}` (`buffer` bytes) and expects `{frames, remaining}`, each frame
+`{opcode, payload}` (`opcode` one of `continuation`, `text`, `binary`,
+`close`, `ping` and `pong`, `payload` bytes) and `remaining` the bytes left
+in the buffer, or `{"error": "protocolViolation"}`. `frame-encode.json`
+takes `{opcode, payload}` or `{close: <code>}` and expects the frame's
+bytes.
+
+The Swift runner is `Tests/PowerUpTests/ProtocolFixtureTests.swift`, which
+plays every table through the bridge (`CoreBridgeProtocol.swift`, since the
+swap of #163; the tables were captured from the Swift `PowerUpProtocol`,
+`IntentMapper`, `RequestHead` and `WebSocketFraming` before they were
+deleted), compares `server-message.json` byte for byte, and checks that the
+tables cover every message type, error code, status, entry kind, handshake
+outcome, refusal status, opcode and close code in use.
+The Rust runner is `rust/powerup-core/tests/protocol.rs`, one test per
+table, against `protocol::message`, `protocol::handshake` and
+`protocol::framing`; the core writes a server message's members in the
+order the table shows, so it compares `server-message.json` byte for
+byte.
+
+## `listener/`: the listener's connection policy (format 1)
+
+The loopback listener's connection policy (spec #101, slice 2.6, ticket
+#162, DESIGN v2.15): what the listener does with its bind, the sockets it accepts, the
+bytes each one sends, its closes and its timers. Each file is one policy,
+played step by step on one `protocol::listener::Listener`; every step is one
+input and the exact effects it returns, in order. The expected effects were
+written from the Swift listener (`Sources/PowerUp/RemoteListener.swift` at
+4c7abe6, before the swap of #163), whose policy had no seam to capture
+from; each file's `source` names the core module and those Swift lines,
+each step's `reason` cites them, and a step that differs from Swift on
+purpose says so (the differences are recorded in DESIGN v2.15 E and the
+ledger). The policies covered: reply before deliver for hook posts, bare-LF
+heads, the hook path's routing and token, `Expect: 100-continue`, how a
+body is found, the HTTP size limits, malformed requests, hook payloads, the
+upgrade and hello, the Origin refusal and the other upgrade refusals, a
+wrong token (4001), an intent before hello (4003), message failures, the
+frame rules, the idle deadline, the hook-burst rule, the authenticated
+client cap, broadcasts, the generation on restart, the bind retry with its
+backoff, and unusable ports and tokens.
+
+```json
+{
+  "formatVersion": 1,
+  "name": "a-hook-post-is-answered-before-it-is-delivered",
+  "description": "What the policy does, in a few sentences.",
+  "reason": "Why the rule exists (the failure it prevents).",
+  "source": "rust/powerup-core/src/protocol/listener.rs, ported from Sources/PowerUp/RemoteListener.swift at 4c7abe6:553-597; DESIGN.md v1.4",
+  "verifiedBy": "The tests that play it.",
+  "steps": [
+    { "start": { "port": 48738, "token": "secret" }, "reason": "...",
+      "effects": [ { "effect": "listen", "generation": 2, "port": 48738 } ] },
+    { "accept": 2, "reason": "...",
+      "effects": [ { "effect": "admit", "connection": 1 },
+                   { "effect": "armIdleDeadline", "connection": 1, "seconds": 15 } ],
+      "state": { "connections": 1 } }
+  ]
+}
+```
+
+A step holds exactly one input, its `reason`, its `effects` (`[]` for
+none) and, optionally, `state`: facts checked after it, any of
+`connections` (held, closing ones included), `authenticated`, `generation`
+and `running`. Connections are numbered from 1 in accept order; a
+generation is the one a `listen` effect carried.
+
+| Input | Value |
+| --- | --- |
+| `start` | `{port, token}` |
+| `stop` | `{}` |
+| `bindReady`, `bindCancelled`, `retryFired`, `accept` | a generation |
+| `bindWaiting`, `bindFailed` | `{generation, error}`, `error` `"addressInUse"` or `{"other": <detail>}` |
+| `listenRefused` | `{generation, detail}`: the platform could not create the listener |
+| `receive` | `{connection, bytes}`, `bytes` a bytes descriptor of [`protocol/`](#protocol-the-powerup-protocols-messages-and-websocket-framing) |
+| `endOfStream`, `closed`, `deadlineFired` | a connection |
+| `broadcast` | a server message as `protocol/server-message.json` writes its input (`{type, ...}`) |
+| `welcome` | `{connection, appVersion, snapshot}`, `snapshot` a list of server messages |
+
+| Effect | Fields |
+| --- | --- |
+| `publish` | `running`, `problem` (the text Settings shows, or `null`) |
+| `listen` | `generation`, `port` |
+| `stopListening`, `refuse` | none |
+| `scheduleBindRetry` | `generation`, `seconds` |
+| `admit`, `close`, `cancel`, `welcome` | `connection` |
+| `armIdleDeadline` | `connection`, `seconds` |
+| `send` | `connection` and what is sent: `http` (the response text), `message` (one text frame holding a JSON object, compared as JSON), `text` (any other text frame), `close` (a close frame's code), `pong` (a pong frame's payload, bytes) or `hex` (anything else) |
+| `broadcast` | `connections` and what is sent, as for `send` |
+| `deliverHook` | `generation` and `hook`: `{kind, text, sessionID, cwd}`, `kind` the Swift case name (`stop`, `userPromptSubmit`, `notification`, `sessionEnd`, `postToolUse`) |
+| `deliverIntent` | `generation` and `intent`, an intent descriptor |
+
+Client frames are written as a bytes descriptor, usually a header with a
+zero mask key followed by the payload's text, so the message stays
+readable. The Rust runner is `rust/powerup-core/tests/listener.rs`
+(`listener_scenarios`), which also checks the spec constants and, on random
+input, that no accept ever cancels an authenticated client and nothing
+panics. The Swift runner is `Tests/PowerUpTests/ListenerScenarioTests.swift`
+(`testEveryListenerScenario`), which plays every step through the bridge
+(`CoreBridge.ListenerPolicy`, the object `RemoteListener` runs on), compares
+the effects in the app's types the same way, and checks that every input
+and every effect appears; `ProtocolServerTests` drives the same policy over
+a real loopback socket.
 
 ## `session/`: session scenarios (format 1)
 
