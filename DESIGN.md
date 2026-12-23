@@ -4546,3 +4546,77 @@ registration does (the Controller candidate, trust, release on close) is
 
 **E. Docs.** `docs/protocol.md` is now "spec v1", with a Devices section, the
 new codes and the versioning rules.
+
+# v2.26 addendum — registered devices: the Controller, trust and release (#194)
+
+Spec #108 step 4.3.3. It builds on v2.25 D.
+
+**A. A Controller candidate per connection.** A registration adds a pad to
+ControllerService (`addRegisteredDevice(connection:profile:)`) with the id
+`Registered/<profile id>`, or `Registered/<profile id>#N` for a second
+instance (the same ordinal rule as GameController pads). The id is stable
+across reconnects of the same script, so a pin finds it again.
+
+- **Registering again** on the same connection replaces the device.
+- **Automatic never picks a registered device.** It is live only when it is
+  the pinned `controllerDeviceID` (ADR 0013, spec story 6). A script must
+  not take the slot from a pad by connecting last. This is a deliberate
+  choice: being live needs a person's pick.
+- **Controls.** The presses of a registered device in the slot go through
+  the same slot check and de-dup as a pad's (`registeredControl`). Only the
+  control ids of its profile, from its own connection, are delivered.
+
+**B. Its mapping.** The action of a control is the stored
+`deviceMappings[<profile id>][<control>]`. Failing that, it is the
+`defaultMapping` the registration brought, and then `none`. A registered
+profile is kept by id in `DeviceProfile.registered` (a locked table), so the
+window and the mapping editor can name its controls after the device leaves.
+
+**C. Trust.** The config key `trustedDeviceProfiles` holds profile ids:
+sorted, no repeats, and written only when it isn't empty. A list holding
+anything but strings reads as empty.
+
+- A hold action (`Action.isHoldAction`) from a registered device in the
+  slot whose profile is not trusted is refused before the hold tracker.
+  AppState calls `RemoteListener.refuseUntrustedHold(connection:)`, the core
+  sends `untrusted_device` (v2.25 C), and the connection stays open.
+- Every other action needs no trust: it is no more than what the device's
+  presses map to.
+- Settings → Devices → Registered Devices lists the connected registered
+  devices and the trusted ones, each with a "May start the microphone"
+  switch.
+
+**D. The listener.**
+
+- **Per connection.** It remembers the profile id each connection
+  registered.
+- **`unknown_device`** ("Send registerDevice with this profile before its
+  controls.") answers a `control` naming a profile the connection didn't
+  register. The connection stays open.
+- **`Listener::untrusted_hold(connection)`** sends `untrusted_device` to a
+  connection that registered a device and is not closing; otherwise it sends
+  nothing.
+- **`ListenerEffect::DeviceGone {connection}`** comes before the `Cancel`
+  when a connection that registered a device is forgotten, and for each such
+  connection when the listener stops. It is carried out whatever the
+  generation. `RemoteListener.onDeviceGone` hands it to AppState, which
+  removes the pad. If it was in the slot, its held controls are released
+  through `onControlUp` and `onDisconnect`, so a push-to-talk ends (story 8).
+
+**E. Pinned by.**
+
+- `Tests/Fixtures/listener/a-registered-device-is-delivered-and-gone-on-close.json`.
+- Three `config/round-trip.json` cases.
+- `RegisteredDeviceTests` (ControllerService and AppState).
+- `FakePedalScriptTests`, which runs `docs/examples/fake-pedal.py` against a
+  listener on a random loopback port.
+
+**F. Left for the maintainer.** Run the fake pedal against the real app:
+
+1. Pick **Fake Pedal** in the Controller menu.
+2. Check that a press is refused until it is allowed.
+3. Check that a held press records, and that quitting the script mid-hold
+   ends the capture.
+
+The `deviceState` broadcast is #195.
+

@@ -138,6 +138,9 @@ pub enum CoreListenerEffect {
         control_id: String,
         phase: CoreControlPhase,
     },
+    DeviceGone {
+        connection: u64,
+    },
     Welcome {
         connection: u64,
     },
@@ -181,6 +184,9 @@ impl From<ListenerEffect> for CoreListenerEffect {
                 generation,
                 hook: hook.into(),
             },
+            ListenerEffect::DeviceGone { connection } => {
+                CoreListenerEffect::DeviceGone { connection }
+            }
             ListenerEffect::DeliverRegistration {
                 generation,
                 connection,
@@ -346,6 +352,14 @@ impl CoreListener {
 
     pub fn closed(&self, connection: u64) -> Result<Vec<CoreListenerEffect>, CoreBridgeError> {
         self.run(|listener| listener.closed(connection))
+    }
+
+    /// The app refused a registered device's hold action (DESIGN v2.26).
+    pub fn untrusted_hold(
+        &self,
+        connection: u64,
+    ) -> Result<Vec<CoreListenerEffect>, CoreBridgeError> {
+        self.run(|listener| listener.untrusted_hold(connection))
     }
 
     pub fn deadline_fired(

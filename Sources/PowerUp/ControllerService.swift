@@ -60,6 +60,11 @@ final class ControllerService: ObservableObject {
         let isDualSense: Bool
         let device: GCController?
         var simulatedBattery: (level: Float, state: GCDeviceBattery.State)?
+        /// The protocol connection of a registered device (DESIGN v2.26);
+        /// nil for a GameController pad.
+        var registeredConnection: UInt64? = nil
+        /// A registered device's control ids; only these are delivered.
+        var registeredControls: Set<String> = []
     }
 
     /// Connected controllers, most recently connected first.
@@ -200,7 +205,13 @@ final class ControllerService: ObservableObject {
     private func selectActive() {
         let list = pads.map(\.info)
         if list != connected { connected = list }
-        let next = ControllerSlotSelector(mostRecentlyConnectedFirst: list,
+        // A registered device is live only when the person picked it
+        // (ADR 0013, DESIGN v2.26): Automatic never chooses one, so a
+        // script cannot take the slot by connecting last.
+        let candidates = pads
+            .filter { $0.registeredConnection == nil || $0.info.id == pinnedControllerID }
+            .map(\.info)
+        let next = ControllerSlotSelector(mostRecentlyConnectedFirst: candidates,
                                           pinnedID: pinnedControllerID).active
         guard next?.id != active?.id else { return }
 
@@ -365,6 +376,53 @@ final class ControllerService: ObservableObject {
             onControlUp?(control)
         }
     }
+
+    // MARK: - Registered devices (DESIGN v2.26)
+
+    /// The kind a registered device's id starts with, so its id is stable
+    /// across reconnects of the same script (a pin finds it again) and can
+    /// never equal a GameController pad's.
+    nonisolated static let registeredKind = "Registered"
+
+    /// A protocol client registered a device: it joins the connected list
+    /// under `Registered/<profile id>` (an ordinal for a second instance)
+    /// and is live only when the person picks it. A new registration on the
+    /// same connection replaces the last one.
+    @discardableResult
+    func addRegisteredDevice(connection: UInt64, profile: DeviceProfile) -> ConnectedController {
+        if pads.contains(where: { $0.registeredConnection == connection }) {
+            removeRegisteredDevice(connection: connection)
+        }
+        let identity = Self.connectionIdentity(kind: Self.registeredKind, name: profile.id,
+                                               taken: Set(pads.map(\.info.id)))
+        let pad = Pad(info: ConnectedController(id: identity.id, profileID: profile.id,
+                                                displayName: profile.displayName),
+                      isDualSense: false, device: nil, simulatedBattery: nil,
+                      registeredConnection: connection,
+                      registeredControls: Set(profile.controls.map(\.id)))
+        addPad(pad)
+        return pad.info
+    }
+
+    /// A registered device's connection is gone: it leaves the list, and if
+    /// it was in the slot, its held controls are released.
+    func removeRegisteredDevice(connection: UInt64) {
+        guard let pad = pads.first(where: { $0.registeredConnection == connection }) else { return }
+        removePad(id: pad.info.id)
+    }
+
+    /// A press or release from a registered device, through the same slot
+    /// check and de-dup as a pad's: ignored unless that device is in the
+    /// slot and the control is one of its profile's.
+    func registeredControl(connection: UInt64, control: String, pressed: Bool) {
+        guard let pad = pads.first(where: { $0.registeredConnection == connection }),
+              pad.registeredControls.contains(control) else { return }
+        receive(control, pressed: pressed, from: pad.info.id)
+    }
+
+    /// The protocol connection of the device in the slot, when it is a
+    /// registered one.
+    var activeRegisteredConnection: UInt64? { activePad?.registeredConnection }
 
     // MARK: - Light bar
 

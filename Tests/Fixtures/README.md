@@ -638,6 +638,7 @@ generation is the one a `listen` effect carried.
 | `listenRefused` | `{generation, detail}`: the platform could not create the listener |
 | `receive` | `{connection, bytes}`, `bytes` a bytes descriptor of [`protocol/`](#protocol-the-powerup-protocols-messages-and-websocket-framing) |
 | `endOfStream`, `closed`, `deadlineFired` | a connection |
+| `untrustedHold` | a connection: the app refused its registered device's hold (sends `untrusted_device`) |
 | `broadcast` | a server message as `protocol/server-message.json` writes its input (`{type, ...}`) |
 | `welcome` | `{connection, appVersion, snapshot}`, `snapshot` a list of server messages |
 
@@ -653,6 +654,9 @@ generation is the one a `listen` effect carried.
 | `broadcast` | `connections` and what is sent, as for `send` |
 | `deliverHook` | `generation` and `hook`: `{kind, text, sessionID, cwd}`, `kind` the Swift case name (`stop`, `userPromptSubmit`, `notification`, `sessionEnd`, `postToolUse`) |
 | `deliverIntent` | `generation` and `intent`, an intent descriptor |
+| `deliverRegistration` | `generation`, `connection`, `profileID` (the registered profile's id) |
+| `deliverControl` | `generation`, `connection`, `profile`, `control`, `phase` (`began` or `ended`) |
+| `deviceGone` | `connection`: the device it registered is gone, reported before its `cancel` |
 
 Client frames are written as a bytes descriptor, usually a header with a
 zero mask key followed by the payload's text, so the message stays

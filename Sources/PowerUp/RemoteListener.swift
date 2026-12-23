@@ -71,6 +71,16 @@ final class RemoteListener: ObservableObject {
     /// profile id, control id, phase).
     var onDeviceControl: ((UInt64, String, String, ControlPhase) -> Void)?
 
+    /// The device a connection registered is gone (its connection closed,
+    /// or the listener stopped): release anything it held.
+    var onDeviceGone: ((UInt64) -> Void)?
+
+    /// Tells a registered device its hold action was refused because the
+    /// person has not let it start the microphone (`untrusted_device`).
+    func refuseUntrustedHold(connection: UInt64) {
+        apply(sockets.perform { $0.run($0.policy.untrustedHold(connection: connection)) })
+    }
+
     /// Messages sent to a client right after its `welcome` — the current
     /// status/session snapshot. Called on the main actor.
     var welcomeSnapshot: (() -> [CoreBridge.ServerMessage])?
@@ -136,6 +146,8 @@ final class RemoteListener: ObservableObject {
             case .deliverIntent(let generation, let intent):
                 guard generation == currentGeneration else { continue }
                 onIntent?(intent)
+            case .deviceGone(let connection):
+                onDeviceGone?(connection)
             case .deliverRegistration(let generation, let connection, let profile):
                 guard generation == currentGeneration else { continue }
                 onDeviceRegistration?(connection, profile)
@@ -189,6 +201,7 @@ private final class ListenerSockets: @unchecked Sendable {
         case deliverRegistration(generation: UInt64, connection: UInt64, ProfileFile)
         case deliverControl(generation: UInt64, connection: UInt64, profileID: String, controlID: String,
                             phase: ControlPhase)
+        case deviceGone(connection: UInt64)
         case welcome(connection: UInt64)
     }
 
@@ -281,6 +294,8 @@ private final class ListenerSockets: @unchecked Sendable {
                 app.append(.deliverHook(generation: generation, event))
             case .deliverIntent(let generation, let intent):
                 app.append(.deliverIntent(generation: generation, intent))
+            case .deviceGone(let id):
+                app.append(.deviceGone(connection: id))
             case .deliverRegistration(let generation, let id, let profile):
                 app.append(.deliverRegistration(generation: generation, connection: id, profile))
             case .deliverControl(let generation, let id, let profileID, let controlID, let phase):

@@ -75,6 +75,36 @@ macOS doesn't give PowerUp a gamepad's vendor id.
 Keys PowerUp doesn't know are skipped, so a file written for a newer
 version still loads.
 
+## Registered devices
+
+A script or plugin can bring its own profile over the
+[PowerUp protocol](protocol.md#devices) instead of a file: it sends the
+same document in a `registerDevice` message, then the presses and
+releases of its controls. [`examples/fake-pedal.py`](examples/fake-pedal.py)
+is a complete one in about 40 lines of standard-library Python:
+
+```sh
+python3 docs/examples/fake-pedal.py <listener token> [port]
+```
+
+Press Enter to hold the pedal down and Enter again to let it go.
+
+- **It is listed, not picked.** The device joins the Controller menu as
+  **Fake Pedal**. Automatic never chooses a registered device, so a script
+  can't take over by connecting last. Pick it in the menu to make it the
+  Controller. The pick is remembered, so the same script finds it again
+  next time.
+- **The microphone needs your permission.** Until you allow the device in
+  Settings → Devices → Registered Devices, a press of a control mapped to
+  push-to-talk is refused, and the script is told `untrusted_device`.
+  Every other action works without it.
+- **Its layout.** The `defaultMapping` the script sent is used for each
+  control you haven't mapped yourself. Map its controls in the mapping
+  window like any other Controller's.
+- **When it leaves.** When the script's connection closes, or the listener
+  stops, the device leaves the menu and anything it held is let go: a
+  push-to-talk it was holding ends.
+
 ## The schema
 
 [`profile-schema.json`](profile-schema.json) is the JSON Schema (draft

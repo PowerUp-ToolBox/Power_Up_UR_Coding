@@ -45,6 +45,7 @@ final class CoreConfigBridgeTests: XCTestCase {
             remoteCmuxWorkspace: nil, remoteCmuxSurface: nil, remoteAppBundleId: nil,
             remoteCmuxPassword: nil, remoteAutoSubmit: fresh.remoteAutoSubmit,
             listenerPort: fresh.listenerPort, listenerToken: "t", recentProjectDirs: [],
+            trustedDeviceProfiles: [],
             sessionIdsByProject: [:], deviceMappings: [:])
         let seeded = try seedProjectBookkeeping(config: config)
         XCTAssertEqual(seeded.recentProjectDirs, ["/p"])

@@ -62,6 +62,8 @@ pub enum ErrorCode {
     MalformedProfile,
     /// A registered device's hold action the person has not allowed.
     UntrustedDevice,
+    /// A control event for a profile this connection has not registered.
+    UnknownDevice,
 }
 
 impl ErrorCode {
@@ -78,6 +80,7 @@ impl ErrorCode {
             ErrorCode::ServerBusy => "server_busy",
             ErrorCode::MalformedProfile => "malformed_profile",
             ErrorCode::UntrustedDevice => "untrusted_device",
+            ErrorCode::UnknownDevice => "unknown_device",
         }
     }
 }
@@ -91,6 +94,11 @@ pub const NOT_AUTHENTICATED_MESSAGE: &str = "Send hello with the token before an
 
 /// The `server_busy` message: the authenticated client cap is reached.
 pub const SERVER_BUSY_MESSAGE: &str = "Too many protocol clients are connected.";
+
+/// The `unknown_device` message: a control event for a profile the
+/// connection has not registered.
+pub const UNKNOWN_DEVICE_MESSAGE: &str =
+    "Send registerDevice with this profile before its controls.";
 
 /// The `untrusted_device` message: a registered device sent a hold action
 /// (push-to-talk) the person has not allowed it in Settings.

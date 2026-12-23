@@ -67,6 +67,9 @@ extension CoreBridge {
         /// Hand an authenticated client's intent to the app, with the same
         /// generation rule.
         case deliverIntent(generation: UInt64, Intent)
+        /// The device a connection registered is gone; carried out whatever
+        /// the generation.
+        case deviceGone(connection: UInt64)
         /// Hand an authenticated client's device registration to the app,
         /// with the same generation rule (DESIGN v2.25).
         case deliverRegistration(generation: UInt64, connection: UInt64, ProfileFile)
@@ -196,6 +199,11 @@ extension CoreBridge {
             run("closed", fallback: [.cancel(connection: connection)]) { try $0.closed(connection: connection) }
         }
 
+        /// The app refused a registered device's hold action (DESIGN v2.26).
+        func untrustedHold(connection: UInt64) -> [ListenerEffect] {
+            run("untrustedHold", fallback: []) { try $0.untrustedHold(connection: connection) }
+        }
+
         func deadlineFired(connection: UInt64) -> [ListenerEffect] {
             run("deadlineFired", fallback: [.cancel(connection: connection)]) {
                 try $0.deadlineFired(connection: connection)
@@ -301,6 +309,7 @@ extension CoreBridge.ListenerEffect {
                                 RemoteHookEvent(kind: RemoteHookEvent.Kind(hook.kind), text: hook.text,
                                                 sessionID: hook.sessionId, cwd: hook.cwd))
         case .deliverIntent(let generation, let intent): self = .deliverIntent(generation: generation, Intent(intent))
+        case .deviceGone(let connection): self = .deviceGone(connection: connection)
         case .deliverRegistration(let generation, let connection, let profile):
             self = .deliverRegistration(generation: generation, connection: connection, ProfileFile(profile))
         case .deliverControl(let generation, let connection, let profileID, let controlID, let phase):

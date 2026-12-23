@@ -100,7 +100,7 @@ pub struct ListenerStep {
 }
 
 /// The inputs a listener step may make, one per step.
-pub const LISTENER_INPUTS: [&str; 15] = [
+pub const LISTENER_INPUTS: [&str; 16] = [
     "start",
     "stop",
     "bindReady",
@@ -114,6 +114,7 @@ pub const LISTENER_INPUTS: [&str; 15] = [
     "endOfStream",
     "closed",
     "deadlineFired",
+    "untrustedHold",
     "broadcast",
     "welcome",
 ];
