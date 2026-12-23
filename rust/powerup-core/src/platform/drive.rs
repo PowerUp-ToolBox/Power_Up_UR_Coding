@@ -3,9 +3,10 @@
 //! Windows and Linux apps call, and the mocks test them on every OS.
 
 use super::{
-    ControllerHost, InjectedKey, InjectionTarget, Injector, KeyStep, PlatformResult, SocketHost,
+    ControllerHost, InjectedKey, InjectionTarget, Injector, KeyStep, PlatformResult, SocketEvent,
+    SocketHost,
 };
-use crate::protocol::listener::ListenerEffect;
+use crate::protocol::listener::{Listener, ListenerEffect};
 use crate::status::AppStatus;
 use crate::text_safety::flatten_line_breaks;
 
@@ -107,6 +108,21 @@ pub fn type_text(
         return Ok(());
     }
     injector.perform(&steps, target)
+}
+
+/// Feeds one socket event to the listener's policy, for the effects that
+/// follow ([`carry_out_listener_effects`] runs them).
+pub fn listener_step(listener: &mut Listener, event: SocketEvent) -> Vec<ListenerEffect> {
+    match event {
+        SocketEvent::Ready { generation } => listener.bind_ready(generation),
+        SocketEvent::Failed { generation, error } => listener.bind_failed(generation, &error),
+        SocketEvent::RetryFired { generation } => listener.retry_fired(generation),
+        SocketEvent::Accepted { generation } => listener.accepted(generation),
+        SocketEvent::Received { connection, bytes } => listener.received(connection, &bytes),
+        SocketEvent::EndOfStream { connection } => listener.end_of_stream(connection),
+        SocketEvent::Closed { connection } => listener.closed(connection),
+        SocketEvent::DeadlineFired { connection } => listener.deadline_fired(connection),
+    }
 }
 
 /// Carries out the listener's socket effects on a socket host and hands

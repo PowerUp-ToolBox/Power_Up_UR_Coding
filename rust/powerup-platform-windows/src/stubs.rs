@@ -4,11 +4,9 @@
 use std::path::PathBuf;
 
 use powerup_core::platform::{
-    AudioDevice, AudioInput, HookInstallerHost, ModelInfo, ModelStore, PlatformError,
-    PlatformResult, ProcessEvent, ProcessHost, ProcessId, ProcessSpec, SocketEvent, SocketHost,
-    SpeechRecognizer, SpeechSynthesizer, Voice,
+    AudioDevice, AudioInput, ModelInfo, ModelStore, PlatformError, PlatformResult, ProcessEvent,
+    ProcessHost, ProcessId, ProcessSpec, SpeechRecognizer, SpeechSynthesizer, Voice,
 };
-use powerup_core::protocol::listener::ConnectionId;
 
 fn unsupported<T>(what: &str) -> PlatformResult<T> {
     Err(PlatformError::Unsupported(what.to_owned()))
@@ -79,48 +77,6 @@ impl ProcessHost for WindowsProcesses {
     fn terminate(&mut self, _process: ProcessId) {}
     fn poll(&mut self) -> Vec<ProcessEvent> {
         Vec::new()
-    }
-}
-
-/// The loopback listener's sockets and timers.
-#[derive(Debug, Default)]
-pub struct WindowsSockets;
-
-impl SocketHost for WindowsSockets {
-    fn listen(&mut self, _generation: u64, _port: u16) {}
-    fn stop_listening(&mut self) {}
-    fn admit(&mut self, _connection: ConnectionId) {}
-    fn refuse(&mut self) {}
-    fn send(&mut self, _connection: ConnectionId, _bytes: &[u8]) {}
-    fn close(&mut self, _connection: ConnectionId) {}
-    fn cancel(&mut self, _connection: ConnectionId) {}
-    fn arm_deadline(&mut self, _connection: ConnectionId, _seconds: f64) {}
-    fn schedule_retry(&mut self, _generation: u64, _seconds: f64) {}
-    fn poll(&mut self) -> Vec<SocketEvent> {
-        Vec::new()
-    }
-}
-
-/// `%USERPROFILE%\.claude\settings.json` and the `powerup hook-relay`
-/// subcommand.
-#[derive(Debug, Default)]
-pub struct WindowsHookHost;
-
-impl HookInstallerHost for WindowsHookHost {
-    fn settings_path(&self) -> PathBuf {
-        let home = std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        home.join(".claude").join("settings.json")
-    }
-    fn read_settings(&self) -> PlatformResult<Option<Vec<u8>>> {
-        unsupported("reading Claude Code's settings")
-    }
-    fn write_settings(&mut self, _bytes: &[u8]) -> PlatformResult<()> {
-        unsupported("installing hooks")
-    }
-    fn relay_command(&self) -> String {
-        String::from("powerup.exe hook-relay")
     }
 }
 

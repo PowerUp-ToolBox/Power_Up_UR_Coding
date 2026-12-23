@@ -9,9 +9,16 @@
 //!                                  types TEXT (a mixed-language default)
 //!                                  into the window in front after 3 s, or
 //!                                  into NAME's window, then Enter
+//!     powerup-dev hooks install|uninstall|status [--settings PATH] [--port N]
+//!                                  PowerUp's Claude Code hooks, pointing at
+//!                                  this program (the real settings file
+//!                                  unless --settings names another)
+//!     powerup-dev listen [seconds] the listener on the relay's port, printing
+//!                                  every hook event (default 300 s)
+//!     powerup-dev hook-relay       what a hook runs (reads the event on stdin)
 //!     powerup-dev help             this list
 //!
-//! A capture and speaking come with their adapters (#167 to #170).
+//! A capture and speaking come with their adapters (#168 to #170).
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -19,12 +26,24 @@ use std::time::{Duration, Instant};
 use powerup_core::hold::{HoldEffect, HoldState};
 use powerup_core::intent::ControlPhase;
 use powerup_core::mapping::{default_mapping, resolve_action_or_default, DeviceMappings};
-use powerup_core::platform::drive::{rumble_active, show_status, type_text};
-use powerup_core::platform::{ControllerEvent, ControllerHost, InjectionTarget};
+use std::path::PathBuf;
+
+use powerup_core::config::DEFAULT_LISTENER_PORT;
+use powerup_core::hooks::{parse_relay_config, InstallState};
+use powerup_core::platform::drive::{
+    carry_out_listener_effects, listener_step, rumble_active, show_status, type_text,
+};
+use powerup_core::platform::{
+    ControllerEvent, ControllerHost, HookInstallerHost, InjectionTarget, SocketHost,
+};
 use powerup_core::profile::DUALSENSE_PROFILE_ID;
+use powerup_core::protocol::listener::{Listener, ListenerEffect};
 use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
-use powerup_platform_windows::{WindowsControllers, WindowsInjector};
+use powerup_platform_windows::hook_relay::{default_config_path, post_from_stdin, relay};
+use powerup_platform_windows::{
+    LoopbackSockets, WindowsControllers, WindowsHookHost, WindowsInjector,
+};
 
 use powerup_platform_windows::devices::{
     audio_inputs, audio_outputs, game_controllers, likely_profile,
@@ -241,10 +260,167 @@ fn type_into(arguments: &[String]) -> ExitCode {
     }
 }
 
+/// A fresh token for the harness: 128 bits from the standard library's
+/// randomly keyed hasher (OS randomness per key). The app proper uses the
+/// system's generator.
+fn harness_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    (0..2)
+        .map(|_| {
+            let mut hasher = RandomState::new().build_hasher();
+            hasher.write_u128(
+                std::time::SystemTime::now()
+                    .elapsed()
+                    .map_or(0, |d| d.as_nanos()),
+            );
+            format!("{:016x}", hasher.finish())
+        })
+        .collect()
+}
+
+fn option(arguments: &[String], name: &str) -> Option<String> {
+    arguments
+        .iter()
+        .position(|argument| argument == name)
+        .and_then(|index| arguments.get(index + 1).cloned())
+}
+
+/// `hooks install|uninstall|status`.
+fn hooks(arguments: &[String]) -> ExitCode {
+    let mut host = WindowsHookHost::default();
+    if let Some(settings) = option(arguments, "--settings") {
+        host.settings = PathBuf::from(settings);
+    }
+    let port = option(arguments, "--port")
+        .and_then(|port| port.parse::<u16>().ok())
+        .unwrap_or(DEFAULT_LISTENER_PORT as u16);
+    let result = match arguments.first().map(String::as_str) {
+        Some("install") => {
+            // Keep the token of an earlier install, so a running listener
+            // still matches.
+            let token = std::fs::read(&host.relay_config)
+                .ok()
+                .and_then(|bytes| parse_relay_config(&bytes))
+                .map_or_else(harness_token, |(_, token)| token);
+            host.install(port, &token).map(|()| {
+                format!(
+                    "installed for port {port} in {}",
+                    host.settings_path().display()
+                )
+            })
+        }
+        Some("uninstall") => host
+            .uninstall()
+            .map(|()| format!("removed from {}", host.settings_path().display())),
+        Some("status") => {
+            let configured = std::fs::read(&host.relay_config)
+                .ok()
+                .and_then(|bytes| parse_relay_config(&bytes));
+            let (port, token) = configured.unwrap_or((port, String::new()));
+            host.state(port, &token).map(|state| {
+                let state = match state {
+                    InstallState::Installed => "installed",
+                    InstallState::OutOfDate => "out of date (run hooks install)",
+                    InstallState::NotInstalled => "not installed",
+                };
+                format!(
+                    "{state}: {} (relay config {})",
+                    host.settings_path().display(),
+                    host.relay_config.display()
+                )
+            })
+        }
+        _ => {
+            eprintln!("powerup-dev hooks install|uninstall|status [--settings PATH] [--port N]");
+            return ExitCode::FAILURE;
+        }
+    };
+    match result {
+        Ok(message) => {
+            println!("{message}");
+            println!("hook command: {}", host.relay_command());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The listener on the relay's port and token, printing every hook event.
+fn listen(seconds: u64) -> ExitCode {
+    let config = default_config_path();
+    let Some((port, token)) = std::fs::read(&config)
+        .ok()
+        .and_then(|bytes| parse_relay_config(&bytes))
+    else {
+        eprintln!(
+            "No relay configuration at {}; run `powerup-dev hooks install` first.",
+            config.display()
+        );
+        return ExitCode::FAILURE;
+    };
+    let mut listener = Listener::new();
+    let mut sockets = LoopbackSockets::new();
+    let mut app = carry_out_listener_effects(&mut sockets, listener.start(port, &token));
+    println!("Listening on 127.0.0.1:{port} for {seconds}s; run a Claude turn now.");
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < deadline {
+        for event in sockets.poll() {
+            let effects = listener_step(&mut listener, event);
+            app.extend(carry_out_listener_effects(&mut sockets, effects));
+        }
+        for effect in app.drain(..) {
+            match effect {
+                ListenerEffect::DeliverHook { hook, .. } => println!(
+                    "{:<17} session {}  {}",
+                    format!("{:?}", hook.kind),
+                    hook.session_id.as_deref().unwrap_or("-"),
+                    hook.text
+                        .as_deref()
+                        .unwrap_or("")
+                        .chars()
+                        .take(80)
+                        .collect::<String>()
+                ),
+                ListenerEffect::Publish(status) => {
+                    if let Some(problem) = status.problem {
+                        println!("listener: {}", problem.message());
+                    }
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    ExitCode::SUCCESS
+}
+
+/// What a hook runs. `--post` is the detached copy's half.
+fn hook_relay(arguments: &[String]) -> ExitCode {
+    let config = option(arguments, "--config").map_or_else(default_config_path, PathBuf::from);
+    if arguments.iter().any(|argument| argument == "--post") {
+        post_from_stdin(&config);
+    } else if let Ok(program) = std::env::current_exe() {
+        relay(&program, &config);
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("devices") => devices(),
         Some("type") => type_into(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("hooks") => hooks(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("hook-relay") => hook_relay(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("listen") => listen(
+            std::env::args()
+                .nth(2)
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(300),
+        ),
         Some("controller") => {
             let seconds = std::env::args()
                 .nth(2)
@@ -260,6 +436,8 @@ fn main() -> ExitCode {
                 "powerup-dev controller [s]   show every control of every pad for s seconds (60)"
             );
             println!("powerup-dev type [--app NAME] [--no-enter] [TEXT]   type into the front window or NAME's");
+            println!("powerup-dev hooks install|uninstall|status [--settings PATH] [--port N]");
+            println!("powerup-dev listen [s]       print every hook event for s seconds (300)");
             ExitCode::SUCCESS
         }
         Some(other) => {
