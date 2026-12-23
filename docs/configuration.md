@@ -8,7 +8,9 @@ Most day-to-day settings live in the app itself: **Settings** has tabs for
 General (project folder, model, permission mode, claude binary path), Devices
 (the Controller, Input and Output slots), Voice (text-to-speech and
 speech-to-text options), Buttons (the mapping editor), Feedback (haptics and
-light bar toggles), and Remote (Remote Control mode).
+light bar toggles; the light bar toggle is greyed out on macOS 27.2 and later,
+which no longer lets apps color it, see
+[The light bar](controls.md#the-light-bar)), and Remote (Remote Control mode).
 
 Under the hood, configuration is stored as JSON at:
 

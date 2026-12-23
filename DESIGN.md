@@ -4152,6 +4152,31 @@ having spawned.
   It failed with signal 13 before the fix, and with the exception when
   only SIGPIPE was ignored.
 
+# v2.18 addendum — no light bar on macOS 27.2 and later (#203)
+
+Numbered after the stage-2 addenda v2.10–v2.17 (#205–#214), which reach
+main through their own PRs. Spike S1 (#136,
+`docs/research/spikes/s1-macos-light-bar.md`) found the DualSense light bar
+ignores an app's writes on macOS 27.2 (build 26B118), from an ad-hoc signed
+bundle, over Bluetooth and USB: the bar keeps the dim red the system reports
+before any write, while `light.color` echoes every color set. There is no
+other route on the Mac (ADR 0012), so the feature is dropped there.
+
+- `ControllerService.lightBarWorks(on: OperatingSystemVersion) -> Bool`
+  (nonisolated, pure) is false from 27.2 on, true before;
+  `ControllerService.lightBarWorksOnThisMac` applies it to the running OS.
+  Only 27.2 was tested; later versions are assumed to behave the same until
+  a spike says otherwise, and then the gate gains an upper bound.
+- `setLight` and the darkening of a pad outside the slot skip the
+  `light.color` write when the gate is false. They still record the request
+  when `recordsOutput` is on, so the `AppStatus` color rules and their tests
+  are the same on every OS. `AppState.applyLight` is unchanged.
+- Settings → Feedback shows the Light bar toggle off and disabled with a
+  one-line reason when the gate is false. `AppConfig.lightEnabled` is not
+  rewritten, so the user's choice returns if the gate ever opens again.
+- Pinned by `ControllerLightBarGateTests`. User docs: `docs/controls.md`
+  ("The light bar") and `docs/configuration.md`.
+
 # v2.19 addendum — Xbox and generic-gamepad profiles as core data (#185)
 
 Numbered after v2.18 (#203, PR #215, which branches from main). Spec #106

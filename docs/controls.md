@@ -213,6 +213,21 @@ press, so it never cancels a dictation. A controller press never cancels a
 recording you started from the mic button or the keyboard; it is ignored
 instead.
 
+## The light bar
+
+On macOS before 27.2, the DualSense light bar shows what PowerUp is doing:
+green when ready, red while it listens, amber while Claude works, purple
+while it speaks, and dark with no controller in use. Turn it off in
+**Settings → Feedback → Light bar**.
+
+**On macOS 27.2 and later the light bar does not change.** macOS no longer
+passes an app's light-bar colors to the controller, over Bluetooth or USB,
+so the bar keeps the dim red macOS gives it. PowerUp stops sending colors
+there, and the **Light bar** toggle is off and greyed out with a short note.
+Your saved choice is kept, so it comes back if a later macOS lets apps
+color the bar again. The status dot in the PowerUp window still shows the
+same colors.
+
 ## No controller? Keyboard and mouse cover everything
 
 The controller is an accessory, not a requirement — the whole record →

@@ -928,13 +928,31 @@ private struct FeedbackSettingsTab: View {
                 SettingsSection(title: "Controller Feedback") {
                     VStack(alignment: .leading, spacing: 12) {
                         Toggle("Haptic feedback", isOn: $configStore.config.hapticsEnabled)
-                        Toggle("Light bar", isOn: $configStore.config.lightEnabled)
+                        lightBarToggle
                     }
                 }
             }
             .padding(20)
         }
         .background(SettingsPalette.background)
+    }
+
+    /// The Light bar toggle, or — on a macOS that ignores apps' light-bar
+    /// writes (#203, DESIGN v2.18) — a disabled, off toggle with the reason.
+    /// The saved `lightEnabled` is left alone, so the choice comes back if a
+    /// later macOS honours the light again.
+    @ViewBuilder
+    private var lightBarToggle: some View {
+        if ControllerService.lightBarWorksOnThisMac {
+            Toggle("Light bar", isOn: $configStore.config.lightEnabled)
+        } else {
+            Toggle("Light bar", isOn: .constant(false))
+                .disabled(true)
+            Text("This version of macOS doesn't let apps change the controller's light bar, so it keeps the color macOS gives it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

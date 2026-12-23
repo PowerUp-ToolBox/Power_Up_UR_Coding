@@ -423,10 +423,29 @@ final class ControllerService: ObservableObject {
 
     // MARK: - Light bar
 
-    /// Colors the active controller's light bar; no-op with the slot empty.
+    /// Whether this macOS still lets PowerUp color the light bar (#203,
+    /// DESIGN v2.18). From macOS 27.2 an app's writes never reach the pad:
+    /// the bar keeps the dim red the system reports before any write, over
+    /// Bluetooth and USB, while `light.color` echoes every color set (spike
+    /// S1, docs/research/spikes/s1-macos-light-bar.md). Pure, so the gate is
+    /// pinned for any version (`ControllerLightBarGateTests`).
+    nonisolated static func lightBarWorks(on version: OperatingSystemVersion) -> Bool {
+        (version.majorVersion, version.minorVersion) < (27, 2)
+    }
+
+    /// `lightBarWorks(on:)` for the macOS this process runs on. Settings
+    /// reads it to explain why the Light bar toggle is off.
+    nonisolated static let lightBarWorksOnThisMac =
+        lightBarWorks(on: ProcessInfo.processInfo.operatingSystemVersion)
+
+    /// Colors the active controller's light bar; no-op with the slot empty,
+    /// and on a macOS where the bar ignores apps (`lightBarWorksOnThisMac`).
+    /// The recorder still sees the request, so the status-to-color rules are
+    /// tested the same on every OS.
     func setLight(r: Float, g: Float, b: Float) {
         record(.light(r: r, g: g, b: b), to: active?.id)
-        guard let light = activePad?.device?.light else { return }
+        guard Self.lightBarWorksOnThisMac,
+              let light = activePad?.device?.light else { return }
         light.color = GCColor(red: r, green: g, blue: b)
     }
 
@@ -434,7 +453,8 @@ final class ControllerService: ObservableObject {
     /// second pad on the desk is dark rather than showing a misleading color.
     private func darken(_ pad: Pad) {
         record(.light(r: 0, g: 0, b: 0), to: pad.info.id)
-        guard let light = pad.device?.light else { return }
+        guard Self.lightBarWorksOnThisMac,
+              let light = pad.device?.light else { return }
         light.color = GCColor(red: 0, green: 0, blue: 0)
     }
 
