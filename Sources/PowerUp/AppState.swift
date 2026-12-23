@@ -159,6 +159,7 @@ final class AppState: ObservableObject {
 
     /// Colour last pushed to the light bar, so we only talk to the controller on change.
     private var lastLightKey: String?
+    private var lastDeviceStateKey: String?
     /// Speech settings last pushed to `SpeechService`, same idea.
     private var lastSpeechConfigKey: String?
     /// Port/token the listener was last started with, so it only rebinds on change.
@@ -594,6 +595,7 @@ final class AppState: ObservableObject {
             self.registeredDevices[connection] = file
             DeviceProfile.registered[file.profile.id] = file.profile
             self.controller.addRegisteredDevice(connection: connection, profile: file.profile)
+            self.scheduleDerivedUpdate()
         }
         listener.onDeviceControl = { [weak self] connection, _, control, phase in
             self?.controller.registeredControl(connection: connection, control: control,
@@ -603,6 +605,7 @@ final class AppState: ObservableObject {
             guard let self else { return }
             self.controller.removeRegisteredDevice(connection: connection)
             self.registeredDevices[connection] = nil
+            self.scheduleDerivedUpdate()
         }
         listener.welcomeSnapshot = { [weak self] in
             self?.protocolSnapshot() ?? []
@@ -1705,6 +1708,29 @@ final class AppState: ObservableObject {
             listener.broadcast(.status(newStatus))
         }
         applyLight(for: newStatus)
+        sendDeviceStates()
+    }
+
+    /// Sends each registered device its state (DESIGN v2.27) when the
+    /// status, the slot, the light or the devices changed, and always with
+    /// a haptic cue. The device in the slot gets the light a pad there would
+    /// show and the cue; any other is dark and feels nothing, like a second
+    /// pad on the desk.
+    private func sendDeviceStates(haptic: (intensity: Double, seconds: Double)? = nil) {
+        guard !registeredDevices.isEmpty else { return }
+        let active = controller.activeRegisteredConnection
+        let color = lightColor(for: status)
+        let connections = registeredDevices.keys.sorted()
+        let key = "\(active.map(String.init) ?? "-")|\(status)|\(color)|\(connections)"
+        guard haptic != nil || key != lastDeviceStateKey else { return }
+        lastDeviceStateKey = key
+        for connection in connections where haptic == nil || connection == active {
+            let inSlot = connection == active
+            listener.sendDeviceState(connection: connection, CoreBridge.DeviceState(
+                status: status,
+                light: inSlot ? (Double(color.r), Double(color.g), Double(color.b)) : (0, 0, 0),
+                haptic: inSlot ? haptic : nil))
+        }
     }
 
     /// Pure status derivation, in the core (DESIGN v2.6, v2.12; the full
@@ -1732,19 +1758,20 @@ final class AppState: ObservableObject {
                                     remoteTurnActive: remoteTurnActive)
     }
 
-    private func applyLight(for status: AppStatus) {
-        let color: (r: Float, g: Float, b: Float)
-        if configStore.config.lightEnabled {
-            switch status {
-            case .noController: color = (0.0, 0.0, 0.0)
-            case .idle:         color = (0.0, 1.0, 0.2)
-            case .listening:    color = (1.0, 0.0, 0.0)
-            case .thinking:     color = (1.0, 0.45, 0.0)
-            case .speaking:     color = (0.55, 0.0, 1.0)
-            }
-        } else {
-            color = (0.0, 0.0, 0.0)
+    /// The light bar color of a status, dark when the light is off.
+    private func lightColor(for status: AppStatus) -> (r: Float, g: Float, b: Float) {
+        guard configStore.config.lightEnabled else { return (0.0, 0.0, 0.0) }
+        switch status {
+        case .noController: return (0.0, 0.0, 0.0)
+        case .idle:         return (0.0, 1.0, 0.2)
+        case .listening:    return (1.0, 0.0, 0.0)
+        case .thinking:     return (1.0, 0.45, 0.0)
+        case .speaking:     return (0.55, 0.0, 1.0)
         }
+    }
+
+    private func applyLight(for status: AppStatus) {
+        let color = lightColor(for: status)
 
         // The key includes which controller fills the slot: with activity now
         // outranking .noController, a pad that (re)connects mid-listening/
@@ -1795,6 +1822,9 @@ final class AppState: ObservableObject {
     private func haptic(intensity: Float, duration: TimeInterval) {
         guard configStore.config.hapticsEnabled else { return }
         controller.rumble(intensity: intensity, duration: duration)
+        if controller.activeRegisteredConnection != nil {
+            sendDeviceStates(haptic: (Double(intensity), duration))
+        }
     }
 
     /// Two short buzzes: "that didn't work".

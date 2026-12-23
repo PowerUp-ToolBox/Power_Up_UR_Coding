@@ -1,5 +1,5 @@
 {
-  "description": "Every server → client message of protocol v0 (docs/protocol.md, \"Server → client\") as the bytes sent in one text frame: one compact JSON object, no whitespace, never a raw newline (HK-233). welcome is {type, protocol: 0, app: \"PowerUp\", version} (HK-234); status {type, status} with the fixed wire names (HK-230); transcript {type, entry: {id, kind, text, date}} with the id uppercase (uuidString) and the date as Unix seconds (HK-231); session {type, model, effort, permissionMode, controlMode, costUSD} plus tokens only when above zero and liveModel and sessionID only when present and not empty (HK-232); pong {type}; error {type, code, message}. Swift writes the members in a hash order that changes from launch to launch, so the table fixes the order shown (type first, then the order above, entry as id, kind, text, date, session's optional members as tokens, liveModel, sessionID), and writes strings and numbers exactly as JSONSerialization wrote them. Strings escape \", \\, / (as \\/), \\b \\f \\n \\r \\t and the other C0 controls as lowercase \\u00xx; DEL and all non-ASCII are raw. Integers are decimal; a Double is written as printf's %.17g would (17 significant digits, trailing zeros dropped, the exponent form d.dddde±XX below 1e-4 and from 1e17 on), so 0.0421 is 0.042099999999999999: not the shortest round-trip digits JSONEncoder writes (json::encoder). A message holding a non-finite number is no valid JSON and is never sent (expected null).",
+  "description": "Every server → client message of protocol v0 (docs/protocol.md, \"Server → client\") as the bytes sent in one text frame: one compact JSON object, no whitespace, never a raw newline (HK-233). welcome is {type, protocol: 0, app: \"PowerUp\", version} (HK-234); status {type, status} with the fixed wire names (HK-230); transcript {type, entry: {id, kind, text, date}} with the id uppercase (uuidString) and the date as Unix seconds (HK-231); session {type, model, effort, permissionMode, controlMode, costUSD} plus tokens only when above zero and liveModel and sessionID only when present and not empty (HK-232); pong {type}; error {type, code, message}; deviceState {type, status, light: \"#rrggbb\"} plus haptic {intensity, seconds} only while a cue plays (DESIGN v2.27). Swift writes the members in a hash order that changes from launch to launch, so the table fixes the order shown (type first, then the order above, entry as id, kind, text, date, session's optional members as tokens, liveModel, sessionID), and writes strings and numbers exactly as JSONSerialization wrote them. Strings escape \", \\, / (as \\/), \\b \\f \\n \\r \\t and the other C0 controls as lowercase \\u00xx; DEL and all non-ASCII are raw. Integers are decimal; a Double is written as printf's %.17g would (17 significant digits, trailing zeros dropped, the exponent form d.dddde±XX below 1e-4 and from 1e17 on), so 0.0421 is 0.042099999999999999: not the shortest round-trip digits JSONEncoder writes (json::encoder). A message holding a non-finite number is no valid JSON and is never sent (expected null).",
   "function": "protocol::message::encode of a protocol::message::ServerMessage (Swift: CoreBridge.protocolEncode(_:) of a CoreBridge.ServerMessage; until slice 2.6 PowerUpProtocol.welcome(appVersion:), status(_:), transcript(_:), session(model:liveModel:effort:permissionMode:controlMode:sessionID:costUSD:tokens:), pong(), error(code:message:) then encode(_:)) — input {type, ...fields}: the message type and the builder's arguments (costUSD a number, or the string \"nan\", \"infinity\" or \"-0\" for a Double JSON cannot spell or a reader may not keep; liveModel and sessionID a string or null), expected the frame payload's exact text, or null when encode refuses it",
   "verifiedBy": "DESIGN.md v1.7, v2.15; docs/protocol.md spec v0; Tests/PowerUpTests/ProtocolFixtureTests.swift testServerMessageTable builds each CoreBridge.ServerMessage, encodes it through the bridge (CoreBridge.protocolEncode(_:)) and compares the text byte for byte. Rust: rust/powerup-core/tests/protocol.rs server_message_cases builds each protocol::message::ServerMessage, runs protocol::message::encode and compares the text byte for byte (the core writes the order the table shows).",
   "capturedAgainst": "Swift 5.9.2 Foundation and CryptoKit (Xcode 15.2) on macOS 27.2, PowerUp at 2d20afb",
@@ -878,6 +878,98 @@
       },
       "expected": "{\"type\":\"error\",\"code\":\"server_busy\",\"message\":\"Too many protocol clients are connected.\"}",
       "reason": "Error codes are contract; clients branch on them (HK-229). The text is the one the server sends."
+    },
+    {
+      "name": "deviceState while listening",
+      "input": {
+        "type": "deviceState",
+        "status": "listening",
+        "light": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "expected": "{\"type\":\"deviceState\",\"status\":\"listening\",\"light\":\"#ff0000\"}",
+      "reason": "A registered device in the slot mirrors the status and the light a pad would show; no haptic member while no cue plays (DESIGN v2.27)."
+    },
+    {
+      "name": "deviceState with a haptic cue",
+      "input": {
+        "type": "deviceState",
+        "status": "idle",
+        "light": [
+          0.0,
+          1.0,
+          0.2
+        ],
+        "haptic": {
+          "intensity": 0.5,
+          "seconds": 0.05
+        }
+      },
+      "expected": "{\"type\":\"deviceState\",\"status\":\"idle\",\"light\":\"#00ff33\",\"haptic\":{\"intensity\":0.5,\"seconds\":0.050000000000000003}}",
+      "reason": "A cue comes with the state at the moment it plays; its numbers are written as every Double is (%.17g)."
+    },
+    {
+      "name": "deviceState rounds each channel to the nearest step",
+      "input": {
+        "type": "deviceState",
+        "status": "thinking",
+        "light": [
+          1.0,
+          0.45,
+          0.0
+        ]
+      },
+      "expected": "{\"type\":\"deviceState\",\"status\":\"thinking\",\"light\":\"#ff7300\"}",
+      "reason": "0.45 of 255 is 114.75, written 73: a channel is rounded, not cut."
+    },
+    {
+      "name": "deviceState clamps the light and the cue",
+      "input": {
+        "type": "deviceState",
+        "status": "speaking",
+        "light": [
+          2.0,
+          -1.0,
+          0.55
+        ],
+        "haptic": {
+          "intensity": 3.0,
+          "seconds": -1.0
+        }
+      },
+      "expected": "{\"type\":\"deviceState\",\"status\":\"speaking\",\"light\":\"#ff008c\",\"haptic\":{\"intensity\":1,\"seconds\":0}}",
+      "reason": "A channel and an intensity outside 0 to 1, and a negative length, are clamped, so a device never sees a value it cannot show."
+    },
+    {
+      "name": "deviceState for a pad out of the slot is dark",
+      "input": {
+        "type": "deviceState",
+        "status": "noController",
+        "light": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "expected": "{\"type\":\"deviceState\",\"status\":\"noController\",\"light\":\"#000000\"}",
+      "reason": "A registered device that is not in the slot is dark, like a second pad on the desk."
+    },
+    {
+      "name": "deviceState with a NaN light channel is dark there",
+      "input": {
+        "type": "deviceState",
+        "status": "idle",
+        "light": [
+          "nan",
+          1.0,
+          0.0
+        ]
+      },
+      "expected": "{\"type\":\"deviceState\",\"status\":\"idle\",\"light\":\"#00ff00\"}",
+      "reason": "A NaN channel cannot be shown; it is off rather than refusing the whole state."
     }
   ]
 }

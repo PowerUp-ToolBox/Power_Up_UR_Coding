@@ -463,6 +463,46 @@ pub enum ServerMessage {
         code: String,
         message: String,
     },
+    /// What a registered device would show and feel (DESIGN v2.27): sent
+    /// only to connections that registered one.
+    DeviceState(DeviceState),
+}
+
+/// A registered device's state: the app's status, the light a pad in its
+/// place would show, and the haptic it would play, if one is playing now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceState {
+    pub status: AppStatus,
+    /// Red, green and blue, each 0 to 1; out-of-range values are clamped.
+    pub light: [f64; 3],
+    pub haptic: Option<Haptic>,
+}
+
+/// One haptic cue: its strength, 0 to 1, and how long it lasts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Haptic {
+    pub intensity: f64,
+    pub seconds: f64,
+}
+
+/// A light as `#rrggbb`, each channel clamped to 0...1 and rounded to the
+/// nearest of 256 steps; a NaN channel is off.
+pub fn light_hex(light: [f64; 3]) -> String {
+    let byte = |channel: f64| -> u8 {
+        if channel.is_nan() {
+            return 0;
+        }
+        // In 0...255 after the clamp, so the cast is exact.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let value = (channel.clamp(0.0, 1.0) * 255.0).round() as u8;
+        value
+    };
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        byte(light[0]),
+        byte(light[1]),
+        byte(light[2])
+    )
 }
 
 impl ServerMessage {
@@ -496,7 +536,9 @@ impl ServerMessage {
 /// seconds, not ISO 8601 (HK-231); session is type, model, effort,
 /// permissionMode, controlMode and costUSD, then tokens only above zero
 /// and liveModel and sessionID only when present and not empty (HK-232);
-/// pong is type; error is type, code, message. Strings are escaped as
+/// pong is type; error is type, code, message; deviceState is type, status,
+/// light (`#rrggbb`) and, only while a cue plays, haptic as intensity and
+/// seconds (DESIGN v2.27). Strings are escaped as
 /// Foundation escapes them (`/` as `\/`, the C0 controls; DEL and non-ASCII
 /// raw), integers are decimal and a Double is written as `%.17g` writes it.
 pub fn encode(message: &ServerMessage) -> Option<String> {
@@ -536,6 +578,18 @@ pub fn encode(message: &ServerMessage) -> Option<String> {
             object.string("code", code)?;
             object.string("message", message)?;
         }
+        ServerMessage::DeviceState(state) => {
+            object.string("status", state.status.name())?;
+            object.string("light", &light_hex(state.light))?;
+            if let Some(haptic) = &state.haptic {
+                let mut fields = ObjectText::new_raw(
+                    "intensity",
+                    &serialization_double(haptic.intensity.clamp(0.0, 1.0))?,
+                );
+                fields.raw("seconds", &serialization_double(haptic.seconds.max(0.0))?);
+                object.raw("haptic", &fields.finish());
+            }
+        }
     }
     Some(object.finish())
 }
@@ -548,6 +602,7 @@ fn type_name(message: &ServerMessage) -> &'static str {
         ServerMessage::Session(_) => "session",
         ServerMessage::Pong => "pong",
         ServerMessage::Error { .. } => "error",
+        ServerMessage::DeviceState(_) => "deviceState",
     }
 }
 
@@ -559,6 +614,12 @@ impl ObjectText {
         let mut object = ObjectText(String::from("{"));
         object.string(key, value)?;
         Some(object)
+    }
+
+    fn new_raw(key: &str, value: &str) -> ObjectText {
+        let mut object = ObjectText(String::from("{"));
+        object.raw(key, value);
+        object
     }
 
     fn raw(&mut self, key: &str, value: &str) {

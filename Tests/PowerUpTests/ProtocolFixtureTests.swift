@@ -219,6 +219,18 @@ final class ProtocolFixtureTests: XCTestCase {
             return .pong
         case "error":
             return .error(code: try string(input, "code"), message: try string(input, "message"))
+        case "deviceState":
+            guard case .array(let light)? = input["light"], light.count == 3 else {
+                throw FixtureValueError(description: "a deviceState needs a light of three numbers: \(input)")
+            }
+            var haptic: (intensity: Double, seconds: Double)?
+            if let cue = input["haptic"], cue != .null {
+                haptic = (try double(cue["intensity"]), try double(cue["seconds"]))
+            }
+            return .deviceState(CoreBridge.DeviceState(
+                status: try status(try string(input, "status")),
+                light: (try double(light[0]), try double(light[1]), try double(light[2])),
+                haptic: haptic))
         default:
             throw FixtureValueError(description: "unknown server message \(input)")
         }

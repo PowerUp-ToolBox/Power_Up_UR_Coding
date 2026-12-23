@@ -91,13 +91,37 @@ final class RemoteListener: ObservableObject {
     /// actor late (from the queue) never overwrites a newer one.
     private var appliedPublish: UInt64 = 0
 
+    /// The token plugins PowerUp launches say hello with (DESIGN v2.27):
+    /// made fresh for each launch of the app, held only in memory, and
+    /// handed to a plugin only through its environment (`PluginLauncher`).
+    let pluginToken: String
+
     init() {
+        pluginToken = Self.makePluginToken()
         sockets.toMain = { [weak self] effects in
             let owner = self
             DispatchQueue.main.async { [weak owner] in
                 owner?.apply(effects)
             }
         }
+        let token = pluginToken
+        apply(sockets.perform { $0.run($0.policy.setPluginToken(token)) })
+    }
+
+    /// 32 random bytes as hex, from the system's secure generator; two
+    /// UUIDs when that fails, which are random too.
+    private static func makePluginToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            return UUID().uuidString + UUID().uuidString
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Sends a registered device its state; nothing when that connection
+    /// registered no device or is gone (DESIGN v2.27).
+    func sendDeviceState(connection: UInt64, _ state: CoreBridge.DeviceState) {
+        apply(sockets.perform { $0.run($0.policy.deviceState(connection: connection, state)) })
     }
 
     /// Port of the current bind; nil when stopped.

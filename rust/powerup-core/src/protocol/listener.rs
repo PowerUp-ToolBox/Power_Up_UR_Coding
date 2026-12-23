@@ -42,9 +42,9 @@ use std::mem;
 use super::framing::{self, close_code, decode_frames, Frame, Opcode};
 use super::handshake::{header_boundary, upgrade_decision, RequestHead, UpgradeDecision};
 use super::message::{
-    encode, parse_client_message, ClientMessage, ClientMessageFailure, ErrorCode, ServerMessage,
-    AUTH_FAILED_MESSAGE, NOT_AUTHENTICATED_MESSAGE, SERVER_BUSY_MESSAGE, UNKNOWN_DEVICE_MESSAGE,
-    UNTRUSTED_DEVICE_MESSAGE,
+    encode, parse_client_message, ClientMessage, ClientMessageFailure, DeviceState, ErrorCode,
+    ServerMessage, AUTH_FAILED_MESSAGE, NOT_AUTHENTICATED_MESSAGE, SERVER_BUSY_MESSAGE,
+    UNKNOWN_DEVICE_MESSAGE, UNTRUSTED_DEVICE_MESSAGE,
 };
 use crate::intent::{ControlPhase, Intent};
 use crate::json::{self, JsonValue};
@@ -322,6 +322,7 @@ enum HttpStep {
 struct Context<'a> {
     connection: ConnectionId,
     token: &'a str,
+    plugin_token: &'a str,
     generation: u64,
     authenticated: usize,
     effects: &'a mut Vec<ListenerEffect>,
@@ -361,6 +362,8 @@ pub struct Listener {
     listening: bool,
     port: Option<u16>,
     token: Option<String>,
+    /// See [`Listener::set_plugin_token`].
+    plugin_token: String,
     status: ListenerStatus,
     published: ListenerStatus,
     /// Failed binds retried since the last ready one.
@@ -386,6 +389,7 @@ impl Listener {
             listening: false,
             port: None,
             token: None,
+            plugin_token: String::new(),
             status: ListenerStatus::default(),
             published: ListenerStatus::default(),
             retry_attempts: 0,
@@ -579,10 +583,12 @@ impl Listener {
         if !bytes.is_empty() {
             let authenticated = self.authenticated_count();
             let token = self.token.clone().unwrap_or_default();
+            let plugin_token = self.plugin_token.clone();
             if let Some(held) = self.connections.iter_mut().find(|c| c.id == connection) {
                 let mut cx = Context {
                     connection,
                     token: &token,
+                    plugin_token: &plugin_token,
                     generation: self.generation,
                     authenticated,
                     effects: &mut self.effects,
@@ -599,6 +605,7 @@ impl Listener {
     pub fn end_of_stream(&mut self, connection: ConnectionId) -> Vec<ListenerEffect> {
         let authenticated = self.authenticated_count();
         let token = self.token.clone().unwrap_or_default();
+        let plugin_token = self.plugin_token.clone();
         if let Some(held) = self.connections.iter_mut().find(|c| c.id == connection) {
             let step = match &held.phase {
                 Phase::Http(request) if request.head.is_some() => {
@@ -612,6 +619,7 @@ impl Listener {
                 let mut cx = Context {
                     connection,
                     token: &token,
+                    plugin_token: &plugin_token,
                     generation: self.generation,
                     authenticated,
                     effects: &mut self.effects,
@@ -686,6 +694,7 @@ impl Listener {
             let mut cx = Context {
                 connection,
                 token: "",
+                plugin_token: "",
                 generation: self.generation,
                 authenticated: 0,
                 effects: &mut self.effects,
@@ -696,6 +705,38 @@ impl Listener {
             for message in snapshot {
                 cx.send_message(message);
             }
+        }
+        self.finish()
+    }
+
+    /// The token plugins the app launches say hello with (DESIGN v2.27),
+    /// beside the listener's own; empty accepts none. It outlives a restart
+    /// and is never part of the configuration.
+    pub fn set_plugin_token(&mut self, token: &str) -> Vec<ListenerEffect> {
+        self.plugin_token = token.to_owned();
+        self.finish()
+    }
+
+    /// Sends a registered device its state (DESIGN v2.27). Nothing is sent
+    /// to a connection that registered no device, or is gone or closing.
+    pub fn device_state(
+        &mut self,
+        connection: ConnectionId,
+        state: &DeviceState,
+    ) -> Vec<ListenerEffect> {
+        let open = self.connections.iter().any(|c| {
+            c.id == connection && c.registered.is_some() && !matches!(c.phase, Phase::Closing)
+        });
+        if open {
+            let mut cx = Context {
+                connection,
+                token: "",
+                plugin_token: "",
+                generation: self.generation,
+                authenticated: 0,
+                effects: &mut self.effects,
+            };
+            cx.send_message(&ServerMessage::DeviceState(state.clone()));
         }
         self.finish()
     }
@@ -712,6 +753,7 @@ impl Listener {
             let mut cx = Context {
                 connection,
                 token: "",
+                plugin_token: "",
                 generation: self.generation,
                 authenticated: 0,
                 effects: &mut self.effects,
@@ -966,7 +1008,8 @@ impl Connection {
                 if self.authenticated {
                     return;
                 }
-                if token != cx.token {
+                let plugin = !cx.plugin_token.is_empty() && token == cx.plugin_token;
+                if token != cx.token && !plugin {
                     cx.send_message(&ServerMessage::error(
                         ErrorCode::AuthFailed,
                         AUTH_FAILED_MESSAGE,

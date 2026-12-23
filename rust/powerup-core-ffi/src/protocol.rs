@@ -148,6 +148,39 @@ pub enum CoreServerMessage {
     Session { session: CoreSessionMessage },
     Pong,
     Error { code: String, message: String },
+    DeviceState { state: CoreDeviceState },
+}
+
+/// A registered device's state (`message::DeviceState`, DESIGN v2.27).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CoreDeviceState {
+    pub status: CoreAppStatus,
+    pub red: f64,
+    pub green: f64,
+    pub blue: f64,
+    pub haptic: Option<CoreHaptic>,
+}
+
+/// One haptic cue (`message::Haptic`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CoreHaptic {
+    pub intensity: f64,
+    pub seconds: f64,
+}
+
+impl From<CoreDeviceState> for powerup_core::protocol::message::DeviceState {
+    fn from(state: CoreDeviceState) -> Self {
+        powerup_core::protocol::message::DeviceState {
+            status: state.status.into(),
+            light: [state.red, state.green, state.blue],
+            haptic: state
+                .haptic
+                .map(|haptic| powerup_core::protocol::message::Haptic {
+                    intensity: haptic.intensity,
+                    seconds: haptic.seconds,
+                }),
+        }
+    }
 }
 
 impl From<CoreSessionMessage> for SessionMessage {
@@ -174,6 +207,7 @@ impl From<CoreServerMessage> for ServerMessage {
             CoreServerMessage::Session { session } => ServerMessage::Session(session.into()),
             CoreServerMessage::Pong => ServerMessage::Pong,
             CoreServerMessage::Error { code, message } => ServerMessage::Error { code, message },
+            CoreServerMessage::DeviceState { state } => ServerMessage::DeviceState(state.into()),
         }
     }
 }

@@ -1,0 +1,239 @@
+{
+  "formatVersion": 1,
+  "name": "a-plugin-token-authenticates-and-devices-hear-their-state",
+  "description": "The plugin token (DESIGN v2.27) authenticates a hello beside the listener token, survives a start, and an empty one accepts none; a device state is sent only to a connection that registered a device and is still open.",
+  "reason": "Plugins the app launches never see the listener token, and device output never reaches a text client (spec #108, plugin token and device state).",
+  "source": "rust/powerup-core/src/protocol/listener.rs",
+  "verifiedBy": "DESIGN.md v1.4, v1.7, v2.15; docs/protocol.md spec v0. Rust: rust/powerup-core/tests/listener.rs listener_scenarios plays every step through protocol::listener::Listener. Swift: Tests/PowerUpTests/ListenerScenarioTests.swift testEveryListenerScenario plays every step through the bridge (CoreBridge.ListenerPolicy), and ProtocolServerTests drives the same policy over a real loopback socket.",
+  "steps": [
+    {
+      "pluginToken": "plugin-secret",
+      "reason": "At launch the app gives the listener a token for the plugins it starts; it holds no connection, so nothing is sent.",
+      "effects": []
+    },
+    {
+      "start": {
+        "port": 48738,
+        "token": "secret"
+      },
+      "reason": "Settings start the listener (generation 2).",
+      "effects": [
+        {
+          "effect": "listen",
+          "generation": 2,
+          "port": 48738
+        }
+      ]
+    },
+    {
+      "bindReady": 2,
+      "reason": "The bind is ready.",
+      "effects": [
+        {
+          "effect": "publish",
+          "running": true,
+          "problem": null
+        }
+      ]
+    },
+    {
+      "accept": 2,
+      "reason": "A plugin the app launched connects: connection 1.",
+      "effects": [
+        {
+          "effect": "admit",
+          "connection": 1
+        },
+        {
+          "effect": "armIdleDeadline",
+          "connection": 1,
+          "seconds": 15
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "text": "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:48738\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+          },
+          {
+            "hex": "81b500000000"
+          },
+          {
+            "text": "{\"type\":\"hello\",\"token\":\"plugin-secret\",\"protocol\":1}"
+          }
+        ]
+      },
+      "reason": "Its hello carries the plugin token, which authenticates like the listener token, and outlived the start (DESIGN v2.27).",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "http": "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+        },
+        {
+          "effect": "welcome",
+          "connection": 1
+        }
+      ]
+    },
+    {
+      "deviceState": {
+        "connection": 1,
+        "state": {
+          "type": "deviceState",
+          "status": "listening",
+          "light": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "reason": "No device is registered on this connection: a device state is not sent, so text clients never see it.",
+      "effects": []
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81fe00bc00000000"
+          },
+          {
+            "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"fake-pedal\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}]}}"
+          }
+        ]
+      },
+      "reason": "It registers the fake pedal.",
+      "effects": [
+        {
+          "effect": "deliverRegistration",
+          "generation": 2,
+          "connection": 1,
+          "profileID": "fake-pedal"
+        }
+      ]
+    },
+    {
+      "deviceState": {
+        "connection": 1,
+        "state": {
+          "type": "deviceState",
+          "status": "listening",
+          "light": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "reason": "Now the device state reaches it, written as the protocol table writes it.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "message": {
+            "type": "deviceState",
+            "status": "listening",
+            "light": "#ff0000"
+          }
+        }
+      ]
+    },
+    {
+      "pluginToken": "",
+      "reason": "An empty plugin token accepts none: the app stopped handing one out.",
+      "effects": []
+    },
+    {
+      "accept": 2,
+      "reason": "Another client: connection 2.",
+      "effects": [
+        {
+          "effect": "admit",
+          "connection": 2
+        },
+        {
+          "effect": "armIdleDeadline",
+          "connection": 2,
+          "seconds": 15
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 2,
+        "bytes": [
+          {
+            "text": "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:48738\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+          },
+          {
+            "hex": "81b500000000"
+          },
+          {
+            "text": "{\"type\":\"hello\",\"token\":\"plugin-secret\",\"protocol\":1}"
+          }
+        ]
+      },
+      "reason": "The old plugin token no longer authenticates: auth_failed and close 4001, like any wrong token.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 2,
+          "http": "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+        },
+        {
+          "effect": "send",
+          "connection": 2,
+          "message": {
+            "type": "error",
+            "code": "auth_failed",
+            "message": "The token doesn't match — copy it from Settings → Remote → Read-back."
+          }
+        },
+        {
+          "effect": "send",
+          "connection": 2,
+          "close": 4001
+        },
+        {
+          "effect": "close",
+          "connection": 2
+        }
+      ]
+    },
+    {
+      "closed": 1,
+      "reason": "The plugin's connection closes; its device is gone.",
+      "effects": [
+        {
+          "effect": "deviceGone",
+          "connection": 1
+        },
+        {
+          "effect": "cancel",
+          "connection": 1
+        }
+      ]
+    },
+    {
+      "deviceState": {
+        "connection": 1,
+        "state": {
+          "type": "deviceState",
+          "status": "listening",
+          "light": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "reason": "A device state for a connection that is gone sends nothing.",
+      "effects": []
+    }
+  ]
+}

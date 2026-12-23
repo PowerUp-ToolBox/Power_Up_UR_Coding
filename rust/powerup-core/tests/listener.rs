@@ -16,6 +16,7 @@ use powerup_core::protocol::listener::{
     hook_post, BindError, HookPost, Listener, ListenerEffect, ListenerStatus, MAX_AUTHENTICATED,
     MAX_CONNECTIONS,
 };
+use powerup_core::protocol::message::ServerMessage;
 use powerup_core::session::HookKind;
 use serde_json::{json, Value};
 use support::{
@@ -85,6 +86,17 @@ fn run(listener: &mut Listener, step: &ListenerStep) -> Vec<ListenerEffect> {
         "endOfStream" => listener.end_of_stream(connection(value)),
         "closed" => listener.closed(connection(value)),
         "untrustedHold" => listener.untrusted_hold(connection(value)),
+        "pluginToken" => listener.set_plugin_token(
+            value
+                .as_str()
+                .unwrap_or_else(|| panic!("a pluginToken is a string: {value}")),
+        ),
+        "deviceState" => match server_message_from(&value["state"]) {
+            ServerMessage::DeviceState(state) => {
+                listener.device_state(connection(&value["connection"]), &state)
+            }
+            other => panic!("a deviceState step needs a deviceState: {other:?}"),
+        },
         "deadlineFired" => listener.deadline_fired(connection(value)),
         "broadcast" => listener.broadcast(&server_message_from(value)),
         "welcome" => {

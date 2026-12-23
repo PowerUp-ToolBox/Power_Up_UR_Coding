@@ -199,6 +199,16 @@ extension CoreBridge {
             run("closed", fallback: [.cancel(connection: connection)]) { try $0.closed(connection: connection) }
         }
 
+        /// The token app-launched plugins say hello with (DESIGN v2.27).
+        func setPluginToken(_ token: String) -> [ListenerEffect] {
+            run("setPluginToken", fallback: []) { try $0.setPluginToken(token: token) }
+        }
+
+        /// Sends a registered device its state (DESIGN v2.27).
+        func deviceState(connection: UInt64, _ state: DeviceState) -> [ListenerEffect] {
+            run("deviceState", fallback: []) { try $0.deviceState(connection: connection, state: state.core) }
+        }
+
         /// The app refused a registered device's hold action (DESIGN v2.26).
         func untrustedHold(connection: UInt64) -> [ListenerEffect] {
             run("untrustedHold", fallback: []) { try $0.untrustedHold(connection: connection) }
