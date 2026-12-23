@@ -6229,3 +6229,54 @@ beyond the engine's name, `whisper-cli`.
 3. The reply is spoken.
 4. Press Stop Speaking (Triangle) while it speaks: it stops at once.
 
+# v2.48 addendum — Release: the Windows zip, the Linux AppImage and deb (#182)
+
+Spec #105 step 3.4.1.
+
+**A. The workflow (`.github/workflows/release.yml`).**
+
+- **A `v*` tag** runs four jobs:
+  - `macos`: unchanged, the ad-hoc-signed zip of PowerUp.app.
+  - `windows`: windows-2025.
+  - `linux`: ubuntu-22.04, so the AppImage needs glibc 2.35 at most.
+  - `publish`: once the other three succeed, it attaches every file and
+    its `.sha256` to one release.
+- **A dry run** builds the same files as workflow artifacts and publishes
+  nothing. Two things start one: a manual run (`workflow_dispatch`), or a
+  pull request that touches the workflow, `packaging/` or the app's Tauri
+  configs.
+- **Windows** is a plain zip: `powerup.exe` (from `cargo build --release
+  -p powerup-app`), `LICENSE`, `THIRD-PARTY-LICENSES.md` and the Windows
+  and Linux guide.
+- **Linux** is Tauri's bundler: `cargo tauri build --config
+  tauri.release.conf.json`, with the tag's version merged in.
+  - The checked-in `tauri.conf.json` keeps `bundle.active` false, so
+    development builds bundle nothing.
+  - A step checks that the deb carries the rules, that its postinst
+    prints the note, and that nothing lands in `/etc/udev`.
+
+**B. The Linux packages.**
+
+- Both packages carry the two udev templates in `/usr/share/powerup/udev/`.
+  The deb also carries the third-party licenses and recommends
+  `speech-dispatcher` and `pulseaudio-utils`.
+- **The deb's postinst** (`packaging/linux/postinst.sh`) only prints the
+  udev note:
+  - how to install the controller rule
+  - that the uinput rule lets any program type into every window
+  - It always exits 0.
+- **Nothing is installed silently.** Installing a rule is the person's
+  choice, as in v2.43.
+- **Pinned by test.** `tests/release.rs` checks that every packaged file
+  exists, that no file goes under `/etc/`, and that the script runs
+  nothing but `cat` and `exit` outside its note.
+
+**C. Left for the maintainer.**
+
+1. Push a test tag (e.g. `v0.1.0-rc.1`) and check that the release has the
+   macOS zip, the Windows zip, the AppImage and the deb, each with its
+   `.sha256`.
+2. On Ubuntu, `sudo apt install ./PowerUp_*.deb` prints the note and
+   installs no rule.
+3. Delete the test release and its tag afterwards.
+

@@ -135,6 +135,23 @@ while they are on. The virtual keyboard's
 rule is `packaging/linux/71-powerup-uinput.rules`; install it the same way,
 then log out and back in.
 
+## Installing a release
+
+Each release on GitHub has:
+
+- **Windows:** `PowerUp-<version>-windows-x64.zip`. Unzip it anywhere and
+  run `powerup.exe`; it needs Windows 10 or 11 with the WebView2 runtime,
+  which both ship with.
+- **Linux, deb (Ubuntu, Debian):** `sudo apt install ./PowerUp_<version>_amd64.deb`.
+  The install prints how to add the controller rule; it never installs a
+  udev rule by itself. The rules are in `/usr/share/powerup/udev/`.
+- **Linux, AppImage (other distributions):** make it executable and run
+  it. The rules are inside it, in `usr/share/powerup/udev/`; copy them
+  from `packaging/linux/` in the repository instead if that is easier.
+
+Each file has a `.sha256` beside it. Dictation's `whisper-cli` and speech
+model are not in the packages (see [Setting up dictation](#setting-up-dictation)).
+
 ## Building it
 
 You need Rust (rustup), and on Linux WebKitGTK 4.1
