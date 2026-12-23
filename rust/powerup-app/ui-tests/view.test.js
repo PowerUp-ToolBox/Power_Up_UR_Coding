@@ -6,7 +6,7 @@ import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
-  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -248,4 +248,14 @@ test('Linux: unsupported typing offers cmux once, and uinput behind its switch',
   assert.match(linuxKeys(sway).note, /can’t be used here/);
   assert.match(linuxKeys(gnome).note, /confirm the keys/);
   assert.deepEqual(linuxKeys(null), { disabled: false, note: '' });
+});
+
+test('the Buttons tab says why the keys are unavailable on Wayland without the portal', () => {
+  const keys = { id: 'keyboard', inUse: false, off: true };
+  const sway = { keys: 'unavailable' };
+  assert.match(profileStatus(keys, sway), /^Unavailable — /);
+  assert.equal(profileStatus(keys, { keys: 'portal' }), 'Off — turn on in Settings → Devices');
+  assert.equal(profileStatus(keys, null), 'Off — turn on in Settings → Devices', 'Windows and X11');
+  assert.equal(profileStatus({ id: 'xbox', inUse: true }, sway), 'In use', 'only the keyboard profile');
+  assert.equal(profileStatus({ id: 'dualsense', inUse: false }, null), '');
 });

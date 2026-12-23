@@ -593,3 +593,16 @@ export function linuxKeys(linux) {
   }
   return { disabled: false, note: '' };
 }
+
+/** The Buttons tab's word beside the profile tabs: in use, off, or (the
+ * keyboard profile on a desktop that can't deliver the keys, #191)
+ * unavailable, with the reason. */
+export function profileStatus(profile, linux) {
+  if (!profile) return '';
+  if (profile.id === 'keyboard' && linuxKeys(linux).disabled) {
+    return 'Unavailable — this desktop doesn’t let apps hear the F13–F24 keys from the background';
+  }
+  if (profile.inUse) return 'In use';
+  if (profile.off) return 'Off — turn on in Settings → Devices';
+  return '';
+}
