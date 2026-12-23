@@ -29,6 +29,9 @@ struct SettingsView: View {
             DevicesSettingsTab()
                 .tabItem { Label("Devices", systemImage: "headphones") }
 
+            PluginsSettingsTab()
+                .tabItem { Label("Plugins", systemImage: "puzzlepiece.extension") }
+
             VoiceSettingsTab()
                 .tabItem { Label("Voice", systemImage: "waveform") }
 
@@ -616,6 +619,119 @@ private struct MediaKeysSection: View {
 }
 
 // MARK: - Voice tab
+
+// MARK: - Plugins tab (DESIGN v2.29)
+
+/// Every profile and harness PowerUp knows, from the core's plugin list:
+/// where each came from, whether it is on, why it can't be used, and for a
+/// device a script registered, whether it may start the microphone.
+private struct PluginsSettingsTab: View {
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        PluginsList(appState: appState, library: appState.profileLibrary)
+    }
+}
+
+private struct PluginsList: View {
+    @ObservedObject var appState: AppState
+    @ObservedObject var library: ProfileLibrary
+    @EnvironmentObject var configStore: ConfigStore
+
+    private func enabled(_ entry: CoreBridge.PluginEntry) -> Binding<Bool> {
+        Binding {
+            ViewLogic.pluginIsOn(entry)
+        } set: { on in
+            configStore.config.setPlugin(entry.key, enabled: on)
+        }
+    }
+
+    private func trusted(_ entry: CoreBridge.PluginEntry) -> Binding<Bool> {
+        Binding {
+            entry.trusted ?? false
+        } set: { allowed in
+            configStore.config.setDeviceTrust(entry.id, trusted: allowed)
+        }
+    }
+
+    var body: some View {
+        // Reading the config here makes the list follow each toggle.
+        let _ = configStore.config.disabledPlugins
+        let entries = appState.pluginInventory
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("A plugin adds a profile or a harness to PowerUp. Turning one off hides it from the pickers; anything in use right now keeps working. This is a list, not a store: new profiles come from files you add or scripts you run.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ForEach(ViewLogic.pluginGroups(entries), id: \.title) { group in
+                    SettingsSection(title: group.title) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if group.title == "Profiles" {
+                                HStack {
+                                    Text(library.directory.path)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .help(library.directory.path)
+                                    Spacer()
+                                    Button("Show Folder") {
+                                        try? FileManager.default.createDirectory(at: library.directory,
+                                                                                 withIntermediateDirectories: true)
+                                        NSWorkspace.shared.open(library.directory)
+                                    }
+                                    Button("Rescan") { library.rescan() }
+                                }
+                            }
+                            ForEach(group.entries, id: \.rowID) { entry in
+                                PluginRow(entry: entry, enabled: enabled(entry), trusted: trusted(entry))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+}
+
+private struct PluginRow: View {
+    let entry: CoreBridge.PluginEntry
+    let enabled: Binding<Bool>
+    let trusted: Binding<Bool>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.displayName)
+                    Text(ViewLogic.pluginSource(entry))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("On", isOn: enabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(ViewLogic.pluginProblem(entry) != nil)
+                    .help(ViewLogic.pluginIsOn(entry) ? "Shown in the pickers" : "Hidden from the pickers")
+            }
+            if let problem = ViewLogic.pluginProblem(entry) {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            if entry.trusted != nil {
+                Toggle("May start the microphone", isOn: trusted)
+                    .font(.caption)
+            }
+        }
+    }
+}
 
 private struct VoiceSettingsTab: View {
     @EnvironmentObject var configStore: ConfigStore
