@@ -100,6 +100,28 @@ final class DeviceFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: element-controls.json
+
+    private struct ElementInput: Decodable {
+        let profileID: String
+        let element: String
+    }
+
+    func testElementControlTable() throws {
+        let fileName = "element-controls.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: ElementInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        for fixtureCase in file.cases {
+            let control = CoreBridge.control(forElement: fixtureCase.input.element,
+                                             profileID: fixtureCase.input.profileID)
+            let actual = control.map(JSONValue.string) ?? .null
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+        }
+    }
+
     func testNoXboxControlIDIsADualSenseID() throws {
         let xbox = try XCTUnwrap(DeviceProfile.builtIn(id: DeviceProfile.xboxID))
         let dualSense = Set(DeviceProfile.dualSense.controls.map(\.id))

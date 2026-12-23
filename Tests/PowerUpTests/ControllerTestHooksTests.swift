@@ -46,8 +46,8 @@ final class ControllerTestHooksTests: XCTestCase {
         let controller = ControllerService()
         controller.simulateConnect()
         var events: [String] = []
-        controller.onButtonDown = { events.append("down \($0.rawValue)") }
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlDown = { events.append("down \($0)") }
+        controller.onControlUp = { events.append("up \($0)") }
 
         controller.simulateButton(.r2, pressed: true)
         controller.simulateButton(.r2, pressed: true)   // trigger jitter
@@ -61,7 +61,7 @@ final class ControllerTestHooksTests: XCTestCase {
     func testPressesWithoutAPadAreIgnored() {
         let controller = ControllerService()
         var downs = 0
-        controller.onButtonDown = { _ in downs += 1 }
+        controller.onControlDown = { _ in downs += 1 }
 
         controller.simulateButton(.cross, pressed: true)
 
@@ -72,7 +72,7 @@ final class ControllerTestHooksTests: XCTestCase {
         let controller = ControllerService()
         controller.simulateConnect()
         var events: [String] = []
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlUp = { events.append("up \($0)") }
         controller.onDisconnect = { events.append("disconnect") }
 
         controller.simulateButton(.r2, pressed: true)

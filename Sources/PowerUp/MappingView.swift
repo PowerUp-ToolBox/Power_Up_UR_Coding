@@ -4,12 +4,40 @@ import SwiftUI
 
 struct MappingView: View {
     @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var controller: ControllerService
+
+    /// The profile being edited; nil follows the controller in the slot (the
+    /// DualSense when it is empty). Each profile keeps its own mapping, so
+    /// editing one never touches another (DESIGN v2.20).
+    @State private var pickedProfileID: String?
+
+    private var profile: DeviceProfile {
+        DeviceProfile.shown(forProfileID: pickedProfileID ?? controller.active?.profileID)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("Controller", selection: profileSelection) {
+                    Text("DualSense").tag(DeviceProfile.dualSenseID)
+                    Text("Xbox").tag(DeviceProfile.xboxID)
+                    Text("Other gamepad").tag(DeviceProfile.genericGamepadID)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 360)
+                Spacer()
+                if controller.active?.profileID == profile.id {
+                    Text("In use")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(12)
+            .background(SettingsPalette.background)
+
             List {
-                ForEach(ControllerButton.allCases) { button in
-                    MappingRow(button: button, configStore: configStore)
+                ForEach(profile.controls) { control in
+                    MappingRow(control: control, profileID: profile.id, configStore: configStore)
                         .listRowBackground(SettingsPalette.card)
                         .listRowSeparatorTint(SettingsPalette.border)
                 }
@@ -25,7 +53,7 @@ struct MappingView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(role: .destructive) {
-                    configStore.resetMappingToDefault()
+                    configStore.resetMapping(forProfile: profile.id)
                 } label: {
                     Label("Reset to Defaults", systemImage: "arrow.counterclockwise")
                 }
@@ -35,18 +63,23 @@ struct MappingView: View {
         }
         .background(SettingsPalette.background)
     }
+
+    private var profileSelection: Binding<String> {
+        Binding(get: { profile.id }, set: { pickedProfileID = $0 })
+    }
 }
 
 // MARK: - Row
 
 private struct MappingRow: View {
-    let button: ControllerButton
+    let control: ControlDescriptor
+    let profileID: String
     @ObservedObject var configStore: ConfigStore
 
     private var actionBinding: Binding<Action> {
         Binding(
-            get: { configStore.config.mapping[button] ?? .none },
-            set: { configStore.config.mapping[button] = $0 }
+            get: { configStore.config.effectiveMapping(forProfile: profileID)[control.id] ?? .none },
+            set: { configStore.config.setAction($0, onProfile: profileID, control: control.id) }
         )
     }
 
@@ -72,12 +105,12 @@ private struct MappingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Image(systemName: Theme.symbol(for: button))
+                Image(systemName: Theme.symbol(for: control, profileID: profileID))
                     .font(.title3)
                     .foregroundStyle(SettingsPalette.accent)
                     .frame(width: 28)
 
-                Text(button.displayName)
+                Text(control.displayName)
                     .fontWeight(.medium)
 
                 Spacer()

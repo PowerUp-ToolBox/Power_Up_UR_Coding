@@ -17,13 +17,57 @@ enum ViewLogic {
     /// `.pushToTalkDraft` still gets a hint instead of none at all. Ties are
     /// broken by `ControllerButton.allCases` order. Nil when neither is mapped.
     static func pushToTalkButtonName(in mapping: [ControllerButton: Action]) -> String? {
-        for button in ControllerButton.allCases where mapping[button] == .pushToTalk {
-            return button.displayName
+        pushToTalkControlName(in: Dictionary(uniqueKeysWithValues: mapping.map { ($0.key.rawValue, $0.value) }),
+                              controls: ControllerButton.allCases.map {
+                                  ControlDescriptor(id: $0.rawValue, kind: .button,
+                                                    displayName: $0.displayName, symbolName: $0.symbolName)
+                              })
+    }
+
+    /// `pushToTalkButtonName` for any profile (DESIGN v2.20): the name of the
+    /// first control, in the profile's order, mapped to push-to-talk, else to
+    /// dictate-to-draft; nil when neither is.
+    static func pushToTalkControlName(in mapping: DeviceMapping,
+                                      controls: [ControlDescriptor]) -> String? {
+        for control in controls where mapping[control.id] == .pushToTalk {
+            return control.displayName
         }
-        for button in ControllerButton.allCases where mapping[button] == .pushToTalkDraft {
-            return button.displayName
+        for control in controls where mapping[control.id] == .pushToTalkDraft {
+            return control.displayName
         }
         return nil
+    }
+
+    /// The push-to-talk hint for the controller in the slot (the DualSense
+    /// when the slot is empty), against the mapping its presses resolve to.
+    static func pushToTalkHint(config: AppConfig, activeProfileID: String?) -> String? {
+        let profile = DeviceProfile.shown(forProfileID: activeProfileID)
+        return pushToTalkControlName(in: config.effectiveMapping(forProfile: profile.id),
+                                     controls: profile.controls)
+    }
+
+    // MARK: - Pairing hint
+
+    /// The pairing steps and footnote the "Pair your controller" card shows for
+    /// one kind of pad (DESIGN v2.20); an unknown id reads as the generic one.
+    static func pairingHint(forProfileID profileID: String) -> (steps: [String], note: String) {
+        switch profileID {
+        case DeviceProfile.dualSenseID:
+            return (["On the controller, hold the PS button and the Create button (left of the touchpad) until the light bar flashes.",
+                     "Open System Settings → Bluetooth on your Mac.",
+                     "Click Connect next to “DualSense Wireless Controller”."],
+                    "A USB-C cable works too — plug it in and it connects instantly.")
+        case DeviceProfile.xboxID:
+            return (["Turn the controller on with the Xbox button, then hold the small pair button on its top edge until the Xbox button flashes quickly.",
+                     "Open System Settings → Bluetooth on your Mac.",
+                     "Click Connect next to “Xbox Wireless Controller”."],
+                    "Only Bluetooth Xbox controllers pair with a Mac: the Xbox Series X|S controller and the later Xbox One controller. The original Xbox One controller, whose Xbox button sits in the top plastic beside the bumpers, has no Bluetooth. The Xbox button itself may open a system overlay, so PowerUp leaves it unmapped.")
+        default:
+            return (["Put the controller in Bluetooth pairing mode — its manual says how (often a held pair or home button until a light flashes).",
+                     "Open System Settings → Bluetooth on your Mac.",
+                     "Click Connect next to the controller's name."],
+                    "PowerUp works with any controller macOS recognizes as a game controller. Its buttons show as numbered buttons, since PowerUp cannot know how they are labelled.")
+        }
     }
 
     // MARK: - Empty transcript

@@ -100,6 +100,27 @@ enum CoreBridge {
         }
     }
 
+    /// The control a standard gamepad element (`south`, `left-trigger`,
+    /// `guide`, …) is on the built-in profile `profileID` (DESIGN v2.20); nil
+    /// when the profile has no such control, or when the core fails.
+    static func control(forElement element: String, profileID: String) -> String? {
+        call("controlForElement", fallback: nil) {
+            try PowerUpCore.controlForElement(profileId: profileID, element: element)
+        }
+    }
+
+    /// The action mapped to (profile, control), an Xbox or generic pad with
+    /// nothing stored falling back to its built-in layout (DESIGN v2.20);
+    /// `.none` when unmapped or when the core fails.
+    static func actionOrDefault(in deviceMappings: [String: DeviceMapping],
+                                profileID: String, controlID: String) -> Action {
+        call("resolveActionOrDefault", fallback: Action.none) {
+            Action(try PowerUpCore.resolveActionOrDefault(deviceMappings: deviceMappings.core,
+                                                          profileId: profileID,
+                                                          controlId: controlID))
+        }
+    }
+
     /// The built-in profile with this id (DESIGN v2.19); nil for any other
     /// id, or when the core fails.
     static func builtInProfile(id: String) -> DeviceProfile? {

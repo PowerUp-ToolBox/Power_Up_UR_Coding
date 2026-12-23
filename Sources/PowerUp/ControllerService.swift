@@ -3,8 +3,10 @@ import GameController
 import CoreHaptics
 
 /// Manages the connected controllers (DualSense or other extended gamepads)
-/// and the one in the Controller slot (DESIGN.md v2.7 addendum §B): button →
-/// `ControllerButton` event dispatch, light bar color, haptics, and battery
+/// and the one in the Controller slot (DESIGN.md v2.7 addendum §B): each pad
+/// gets a built-in profile from its product category (DESIGN v2.20), its
+/// buttons are wired to that profile's control ids, and presses go out as
+/// control-id events; plus light bar color, haptics, and battery
 /// polling — all for the active controller only. Every other connected pad
 /// is listed in `connected` for the Settings picker and is otherwise inert:
 /// no events, no light (it is darkened), no haptics, no battery warning.
@@ -35,8 +37,11 @@ final class ControllerService: ObservableObject {
         }
     }
 
-    var onButtonDown: ((ControllerButton) -> Void)?
-    var onButtonUp: ((ControllerButton) -> Void)?
+    /// A press and a release on the controller in the slot, as the control
+    /// id of its profile (`active?.profileID`): `"r2"` on a DualSense, `"rt"`
+    /// on an Xbox pad, `"right-trigger"` on a generic one (DESIGN v2.20).
+    var onControlDown: ((String) -> Void)?
+    var onControlUp: ((String) -> Void)?
     /// Fired when the controller in the slot leaves it — it disconnected, or
     /// another controller took the slot (a newer pad in Automatic, or a pin
     /// change) — after the new slot state is in place and after its
@@ -66,7 +71,7 @@ final class ControllerService: ObservableObject {
     /// Buttons of the active controller currently held down. Used to de-dup
     /// analog-trigger threshold jitter / duplicate events, and to release
     /// stuck holds when that controller leaves the slot.
-    private var pressedButtons: Set<ControllerButton> = []
+    private var pressedButtons: Set<String> = []
 
     private var connectObserver: NSObjectProtocol?
     private var disconnectObserver: NSObjectProtocol?
@@ -128,11 +133,15 @@ final class ControllerService: ObservableObject {
         // in `wire(...)` is valid and events are processed in exact delivery
         // order (an unstructured Task hop has no ordering guarantee).
         controller.handlerQueue = .main
+        let profileID = Self.profileID(
+            forProductCategory: controller.productCategory,
+            isXboxGamepad: controller.extendedGamepad is GCXboxGamepad)
         let pad = makePad(name: controller.vendorName ?? "Controller",
                           kind: controller.productCategory,
+                          profileID: profileID,
                           isDualSense: controller.productCategory == GCProductCategoryDualSense,
                           device: controller)
-        wireButtons(on: controller)
+        wireButtons(on: controller, profileID: profileID)
         addPad(pad)
 
         // GameController often reports a nil/unpopulated `battery` in the same
@@ -152,12 +161,12 @@ final class ControllerService: ObservableObject {
     }
 
     /// The record of a new connection, with its id and picker name.
-    private func makePad(name: String, kind: String, isDualSense: Bool,
-                         device: GCController?) -> Pad {
+    private func makePad(name: String, kind: String, profileID: String,
+                         isDualSense: Bool, device: GCController?) -> Pad {
         let identity = Self.connectionIdentity(kind: kind, name: name,
                                                taken: Set(pads.map(\.info.id)))
         return Pad(info: ConnectedController(id: identity.id,
-                                             profileID: DeviceProfile.dualSenseID,
+                                             profileID: profileID,
                                              displayName: identity.displayName),
                    isDualSense: isDualSense,
                    device: device,
@@ -216,8 +225,8 @@ final class ControllerService: ObservableObject {
 
         // Release any buttons still pressed on the controller that left the
         // slot, so AppState can release a stranded hold (e.g. mid-PTT drop).
-        for button in stuckButtons {
-            onButtonUp?(button)
+        for control in stuckButtons {
+            onControlUp?(control)
         }
         if previous != nil {
             onDisconnect?()
@@ -255,16 +264,43 @@ final class ControllerService: ObservableObject {
         return String(name)
     }
 
+    // MARK: - Profile selection
+
+    /// The built-in profile a pad gets from what GameController reports
+    /// (DESIGN v2.20): a DualSense, and a DualShock 4 with the same buttons
+    /// and touchpad, are `dualsense`; an Xbox pad (its category, or an
+    /// `GCXboxGamepad` profile) is `xbox`; anything else is
+    /// `generic-gamepad`, so the app never names a cheap pad as a PS5 one.
+    nonisolated static func profileID(forProductCategory category: String,
+                                      isXboxGamepad: Bool) -> String {
+        switch category {
+        case GCProductCategoryDualSense, GCProductCategoryDualShock4:
+            return DeviceProfile.dualSenseID
+        case GCProductCategoryXboxOne:
+            return DeviceProfile.xboxID
+        default:
+            return isXboxGamepad ? DeviceProfile.xboxID : DeviceProfile.genericGamepadID
+        }
+    }
+
     // MARK: - Button wiring
 
-    private func wireButtons(on controller: GCController) {
+    /// Wires every standard element of the pad to its control on the pad's
+    /// profile, through the core's element table (`profile::control_for_element`),
+    /// so a button means the same control as on Windows and Linux. An element
+    /// the profile has no control for (a touchpad on a generic pad) is left
+    /// unwired.
+    private func wireButtons(on controller: GCController, profileID: String) {
         guard let gamepad = controller.extendedGamepad else { return }
 
-        func wire(_ input: GCControllerButtonInput?, _ button: ControllerButton) {
+        func wire(_ input: GCControllerButtonInput?, _ element: String) {
+            guard let input,
+                  let control = CoreBridge.control(forElement: element, profileID: profileID)
+            else { return }
             // `controller` must be captured weakly: the handler is stored on the
             // controller's own inputs, so a strong capture is a retain cycle
             // that would leak every disconnected pad.
-            input?.pressedChangedHandler = { [weak self, weak controller] _, _, pressed in
+            input.pressedChangedHandler = { [weak self, weak controller] _, _, pressed in
                 // handlerQueue is `.main` (set on connect), so this handler runs
                 // on the main queue and is therefore already main-actor isolated.
                 // Assume that isolation synchronously — no Task hop — so events
@@ -275,56 +311,58 @@ final class ControllerService: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, let controller,
                           let pad = self.pads.first(where: { $0.device === controller }) else { return }
-                    self.receive(button, pressed: pressed, from: pad.info.id)
+                    self.receive(control, pressed: pressed, from: pad.info.id)
                 }
             }
         }
 
-        wire(gamepad.buttonA, .cross)
-        wire(gamepad.buttonB, .circle)
-        wire(gamepad.buttonX, .square)
-        wire(gamepad.buttonY, .triangle)
+        wire(gamepad.buttonA, "south")
+        wire(gamepad.buttonB, "east")
+        wire(gamepad.buttonX, "west")
+        wire(gamepad.buttonY, "north")
 
-        wire(gamepad.dpad.up, .dpadUp)
-        wire(gamepad.dpad.down, .dpadDown)
-        wire(gamepad.dpad.left, .dpadLeft)
-        wire(gamepad.dpad.right, .dpadRight)
+        wire(gamepad.dpad.up, "dpad-up")
+        wire(gamepad.dpad.down, "dpad-down")
+        wire(gamepad.dpad.left, "dpad-left")
+        wire(gamepad.dpad.right, "dpad-right")
 
-        wire(gamepad.leftShoulder, .l1)
-        wire(gamepad.rightShoulder, .r1)
-        wire(gamepad.leftTrigger, .l2)
-        wire(gamepad.rightTrigger, .r2)
-        wire(gamepad.leftThumbstickButton, .l3)
-        wire(gamepad.rightThumbstickButton, .r3)
+        wire(gamepad.leftShoulder, "left-shoulder")
+        wire(gamepad.rightShoulder, "right-shoulder")
+        wire(gamepad.leftTrigger, "left-trigger")
+        wire(gamepad.rightTrigger, "right-trigger")
+        wire(gamepad.leftThumbstickButton, "left-stick")
+        wire(gamepad.rightThumbstickButton, "right-stick")
 
-        wire(gamepad.buttonOptions, .create)
-        wire(gamepad.buttonMenu, .options)
-        wire(gamepad.buttonHome, .ps)
+        wire(gamepad.buttonOptions, "back")
+        wire(gamepad.buttonMenu, "start")
+        wire(gamepad.buttonHome, "guide")
 
         if let dualSense = gamepad as? GCDualSenseGamepad {
-            wire(dualSense.touchpadButton, .touchpad)
+            wire(dualSense.touchpadButton, "touchpad")
+        } else if let dualShock = gamepad as? GCDualShockGamepad {
+            wire(dualShock.touchpadButton, "touchpad")
         }
     }
 
     /// Input from one connected pad, shared by the pads' input handlers and
     /// `simulateButton`: only the controller in the slot delivers presses;
     /// every other pad is inert.
-    private func receive(_ button: ControllerButton, pressed: Bool, from padID: String) {
+    private func receive(_ control: String, pressed: Bool, from padID: String) {
         guard padID == active?.id else { return }
-        deliver(button, pressed: pressed)
+        deliver(control, pressed: pressed)
     }
 
     /// Press/release dispatch for the active controller.
-    private func deliver(_ button: ControllerButton, pressed: Bool) {
+    private func deliver(_ control: String, pressed: Bool) {
         if pressed {
             // De-dup: ignore a repeat press for an already-held button
             // (analog-trigger threshold jitter, duplicate events).
-            guard pressedButtons.insert(button).inserted else { return }
-            onButtonDown?(button)
+            guard pressedButtons.insert(control).inserted else { return }
+            onControlDown?(control)
         } else {
             // Ignore an up for a button we don't consider held.
-            guard pressedButtons.remove(button) != nil else { return }
-            onButtonUp?(button)
+            guard pressedButtons.remove(control) != nil else { return }
+            onControlUp?(control)
         }
     }
 
@@ -468,11 +506,17 @@ final class ControllerService: ObservableObject {
     /// without any hardware, through the same path as a real connect (it
     /// becomes the most recent; the slot is re-selected). Nothing is held on
     /// a fresh connection. Returns the pad as `connected` lists it.
+    /// `profileID` nil gives the profile such a pad would get: the DualSense
+    /// one for a DualSense, `generic-gamepad` otherwise.
     @discardableResult
     func simulateConnect(name: String = "DualSense Wireless Controller",
-                         isDualSense: Bool = true) -> ConnectedController {
+                         isDualSense: Bool = true,
+                         profileID: String? = nil) -> ConnectedController {
+        let kind = isDualSense ? GCProductCategoryDualSense : "Gamepad"
         let pad = makePad(name: name,
-                          kind: isDualSense ? GCProductCategoryDualSense : "Gamepad",
+                          kind: kind,
+                          profileID: profileID ?? Self.profileID(forProductCategory: kind,
+                                                                 isXboxGamepad: false),
                           isDualSense: isDualSense,
                           device: nil)
         addPad(pad)
@@ -482,9 +526,15 @@ final class ControllerService: ObservableObject {
     /// Test hook: a press or release from a connected pad (`id`; nil means
     /// the active one), through the same slot check and de-dup as its input
     /// handlers. Ignored unless that pad is in the slot.
-    func simulateButton(_ button: ControllerButton, pressed: Bool, on id: String? = nil) {
+    func simulateControl(_ control: String, pressed: Bool, on id: String? = nil) {
         guard let padID = id ?? active?.id else { return }
-        receive(button, pressed: pressed, from: padID)
+        receive(control, pressed: pressed, from: padID)
+    }
+
+    /// `simulateControl` for a DualSense button, whose control id is the
+    /// enum's raw value.
+    func simulateButton(_ button: ControllerButton, pressed: Bool, on id: String? = nil) {
+        simulateControl(button.rawValue, pressed: pressed, on: id)
     }
 
     /// Test hook: a connected pad (`id`; nil means the active one) drops,

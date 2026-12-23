@@ -41,7 +41,7 @@ final class AppStateSessionTests: XCTestCase {
         XCTAssertEqual(app.pendingPermission?.id, "perm-1")
         XCTAssertEqual(app.pendingPermission?.isDestructive, false)
 
-        controller.onButtonDown?(.cross)
+        controller.onControlDown?("cross")
 
         XCTAssertEqual(harness.calls, [.respondToPermission(id: "perm-1", allow: true)])
         XCTAssertNil(app.pendingPermission)
@@ -55,7 +55,7 @@ final class AppStateSessionTests: XCTestCase {
 
         harness.emit(.permissionRequest(id: "perm-2", name: "Bash",
                                         kind: "execute", detail: "swift test"))
-        controller.onButtonDown?(.circle)
+        controller.onControlDown?("circle")
 
         XCTAssertEqual(harness.calls, [.respondToPermission(id: "perm-2", allow: false)])
         XCTAssertNil(app.pendingPermission)
@@ -71,11 +71,11 @@ final class AppStateSessionTests: XCTestCase {
                                         kind: "execute", detail: "git reset --hard HEAD~3"))
         XCTAssertEqual(app.pendingPermission?.isDestructive, true)
 
-        controller.onButtonDown?(.cross)
+        controller.onControlDown?("cross")
         XCTAssertTrue(harness.calls.isEmpty, "the first press only arms a destructive request")
         XCTAssertEqual(app.pendingPermission?.armed, true)
 
-        controller.onButtonDown?(.cross)
+        controller.onControlDown?("cross")
         XCTAssertEqual(harness.calls, [.respondToPermission(id: "perm-3", allow: true)])
         XCTAssertNil(app.pendingPermission)
     }

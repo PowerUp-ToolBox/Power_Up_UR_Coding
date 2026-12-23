@@ -387,6 +387,30 @@ pub fn dualsense_profile() -> Result<CoreDeviceProfile, CoreBridgeError> {
     contain(|| Ok(profile::dualsense_profile().into()))
 }
 
+/// The control a standard gamepad element is on the built-in profile, or
+/// none (DESIGN v2.20).
+#[uniffi::export]
+pub fn control_for_element(
+    profile_id: String,
+    element: String,
+) -> Result<Option<String>, CoreBridgeError> {
+    contain(|| Ok(profile::control_for_element(&profile_id, &element).map(str::to_owned)))
+}
+
+/// `resolve_action`, with a built-in profile other than the DualSense that has
+/// nothing stored falling back to its layout (DESIGN v2.20).
+#[uniffi::export]
+pub fn resolve_action_or_default(
+    device_mappings: CoreDeviceMappings,
+    profile_id: String,
+    control_id: String,
+) -> Result<CoreAction, CoreBridgeError> {
+    contain(|| {
+        let mappings = to_core_mappings(device_mappings);
+        Ok(mapping::resolve_action_or_default(&mappings, &profile_id, &control_id).into())
+    })
+}
+
 /// The built-in profile with this id (dualsense, xbox, generic-gamepad), or
 /// none for any other id (DESIGN v2.19).
 #[uniffi::export]

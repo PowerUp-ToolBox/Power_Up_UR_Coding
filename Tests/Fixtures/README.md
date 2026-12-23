@@ -103,8 +103,12 @@ before the next save), and each built-in profile's default layout
 control-kind rule, how a device profile is read and written back, the
 built-in DualSense profile, all three built-in profiles by id
 (`device/built-in-profiles.json`: dualsense, xbox and generic-gamepad, each
-also read back as a round trip), which connected controller fills the
-Controller slot, and the hold rule. The
+also read back as a round trip), which control of each built-in profile a
+standard gamepad element is (`device/element-controls.json`, DESIGN v2.20),
+which connected controller fills the Controller slot, and the hold rule.
+`mapping/resolve-or-default.json` pins how a press resolves when an Xbox or
+generic pad has nothing stored (its built-in layout; the DualSense never
+falls back). The
 files are ordinary case tables. Values that are Swift enums in the app and
 Rust enums in the core are written as plain JSON descriptors, so neither
 language's spelling leaks into the file:

@@ -9,7 +9,7 @@ use powerup_core::action::{Action, WIRE_NAMES};
 use powerup_core::intent::intent_for;
 use powerup_core::mapping::{
     built_in_default_mapping, default_device_mappings, load_device_mappings, resolve_action,
-    DeviceMappings,
+    resolve_action_or_default, DeviceMappings,
 };
 use powerup_core::profile::built_in_profile;
 use serde_json::{json, Value};
@@ -153,6 +153,31 @@ fn built_in_default_mapping_cases() {
             let bound: BTreeSet<&str> = mapping.keys().map(String::as_str).collect();
             assert_eq!(bound, controls, "{file} case {:?}: coverage", case.name);
         }
+    }
+}
+
+#[test]
+fn resolve_or_default_cases() {
+    let file = "resolve-or-default.json";
+    for case in case_table("mapping", file).cases {
+        let mappings = mappings_from_descriptors(&case.input["deviceMappings"]);
+        let text = |key: &str| {
+            case.input[key]
+                .as_str()
+                .unwrap_or_else(|| panic!("{file} case {:?}: {key} must be a string", case.name))
+                .to_owned()
+        };
+        let actual = action_descriptor(&resolve_action_or_default(
+            &mappings,
+            &text("profile"),
+            &text("control"),
+        ));
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
     }
 }
 

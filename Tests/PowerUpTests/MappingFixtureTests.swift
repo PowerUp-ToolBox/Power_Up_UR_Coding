@@ -141,6 +141,25 @@ final class MappingFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: resolve-or-default.json
+
+    func testResolveOrDefaultTable() throws {
+        let fileName = "resolve-or-default.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: ResolveInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        for fixtureCase in file.cases {
+            var config = AppConfig.defaultConfig()
+            config.deviceMappings = try FixtureMappings.deviceMappings(fixtureCase.input.deviceMappings)
+            let action = config.action(onProfile: fixtureCase.input.profile,
+                                       control: fixtureCase.input.control)
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase,
+                                                         actual: action.fixtureDescriptor) {
+                XCTFail(failure)
+            }
+        }
+    }
+
     // MARK: resolve-action.json
 
     private struct ResolveInput: Decodable {

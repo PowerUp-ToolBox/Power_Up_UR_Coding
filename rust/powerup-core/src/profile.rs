@@ -117,6 +117,93 @@ const fn control_ids<const N: usize>(table: &[(&'static str, &str, &str); N]) ->
     ids
 }
 
+/// The standard gamepad elements, by position, that every OS's controller
+/// API reports (GameController's `buttonA` is `south`, SDL's
+/// `SDL_GAMEPAD_BUTTON_SOUTH` too). An adapter names the element it saw and
+/// [`control_for_element`] gives the control id of the pad's profile, so the
+/// same physical button means the same control on every OS (spec #106).
+pub const GAMEPAD_ELEMENTS: [&str; 18] = [
+    "south",
+    "east",
+    "west",
+    "north",
+    "dpad-up",
+    "dpad-down",
+    "dpad-left",
+    "dpad-right",
+    "left-shoulder",
+    "right-shoulder",
+    "left-trigger",
+    "right-trigger",
+    "left-stick",
+    "right-stick",
+    "back",
+    "start",
+    "guide",
+    "touchpad",
+];
+
+/// The control id a standard gamepad element is on the built-in profile
+/// `profile_id`, or `None` when that profile has no such control (an Xbox
+/// pad has no touchpad) or the profile or element is unknown.
+///
+/// `back` is the small button left of centre (DualSense Create, Xbox View,
+/// Select), `start` the one right of centre (Options, Menu, Start) and
+/// `guide` the logo button (PS, Xbox, Home).
+pub fn control_for_element(profile_id: &str, element: &str) -> Option<&'static str> {
+    let column = match profile_id {
+        DUALSENSE_PROFILE_ID => 0,
+        XBOX_PROFILE_ID => 1,
+        GENERIC_GAMEPAD_PROFILE_ID => 2,
+        _ => return None,
+    };
+    ELEMENT_CONTROLS
+        .iter()
+        .find(|row| row.0 == element)
+        .and_then(|row| row.1[column])
+}
+
+/// Element → (DualSense, Xbox, generic-gamepad) control id.
+#[allow(clippy::type_complexity)]
+const ELEMENT_CONTROLS: [(&str, [Option<&str>; 3]); 18] = [
+    ("south", [Some("cross"), Some("a"), Some("button-1")]),
+    ("east", [Some("circle"), Some("b"), Some("button-2")]),
+    ("west", [Some("square"), Some("x"), Some("button-3")]),
+    ("north", [Some("triangle"), Some("y"), Some("button-4")]),
+    (
+        "dpad-up",
+        [Some("dpadUp"), Some("dpad-up"), Some("dpad-up")],
+    ),
+    (
+        "dpad-down",
+        [Some("dpadDown"), Some("dpad-down"), Some("dpad-down")],
+    ),
+    (
+        "dpad-left",
+        [Some("dpadLeft"), Some("dpad-left"), Some("dpad-left")],
+    ),
+    (
+        "dpad-right",
+        [Some("dpadRight"), Some("dpad-right"), Some("dpad-right")],
+    ),
+    ("left-shoulder", [Some("l1"), Some("lb"), Some("button-5")]),
+    ("right-shoulder", [Some("r1"), Some("rb"), Some("button-6")]),
+    (
+        "left-trigger",
+        [Some("l2"), Some("lt"), Some("left-trigger")],
+    ),
+    (
+        "right-trigger",
+        [Some("r2"), Some("rt"), Some("right-trigger")],
+    ),
+    ("left-stick", [Some("l3"), Some("ls"), Some("left-stick")]),
+    ("right-stick", [Some("r3"), Some("rs"), Some("right-stick")]),
+    ("back", [Some("create"), Some("view"), Some("select")]),
+    ("start", [Some("options"), Some("menu"), Some("start")]),
+    ("guide", [Some("ps"), Some("guide"), Some("home")]),
+    ("touchpad", [Some("touchpad"), None, None]),
+];
+
 /// What a control is physically. Whether an action holds belongs to the
 /// action, never to the control (DESIGN v2.7 C), so there is no hold kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -330,6 +417,23 @@ mod tests {
         assert!(serde_json::from_value::<DeviceProfile>(list).is_err());
         let control = json!(["a", "button", "A", "s"]);
         assert!(serde_json::from_value::<ControlDescriptor>(control).is_err());
+    }
+
+    #[test]
+    fn every_built_in_control_is_reached_by_exactly_one_element() {
+        for id in BUILT_IN_PROFILE_IDS {
+            let profile = built_in_profile(id).unwrap();
+            let mut reached: Vec<&str> = GAMEPAD_ELEMENTS
+                .iter()
+                .filter_map(|element| control_for_element(id, element))
+                .collect();
+            reached.sort_unstable();
+            let mut controls: Vec<&str> = profile.controls.iter().map(|c| c.id.as_str()).collect();
+            controls.sort_unstable();
+            assert_eq!(reached, controls, "{id}");
+        }
+        assert_eq!(control_for_element("pedal", "south"), None);
+        assert_eq!(control_for_element(XBOX_PROFILE_ID, "paddle-1"), None);
     }
 
     #[test]

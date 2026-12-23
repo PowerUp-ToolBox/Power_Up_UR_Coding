@@ -88,8 +88,8 @@ final class AppStateSeamTests: XCTestCase {
         let listener = RemoteListener()
         _ = env.makeAppState(controller: controller, tts: tts, claude: claude, listener: listener)
 
-        XCTAssertNotNil(controller.onButtonDown)
-        XCTAssertNotNil(controller.onButtonUp)
+        XCTAssertNotNil(controller.onControlDown)
+        XCTAssertNotNil(controller.onControlUp)
         XCTAssertNotNil(controller.onDisconnect)
         XCTAssertNotNil(controller.onLowBattery)
         XCTAssertNotNil(claude.onHarnessEvent)

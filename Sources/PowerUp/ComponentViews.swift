@@ -129,6 +129,34 @@ enum Theme {
         buttonSymbols[button] ?? "gamecontroller.fill"
     }
 
+    /// The glyph for any profile's control (DESIGN v2.20): a DualSense
+    /// control keeps the button lookup above; another profile's symbol is
+    /// used when this macOS has it, and otherwise a neutral stand-in, so a
+    /// row never renders blank and never borrows another pad's glyph.
+    static func symbol(for control: ControlDescriptor, profileID: String) -> String {
+        if profileID == DeviceProfile.dualSenseID, let button = ControllerButton(rawValue: control.id) {
+            return symbol(for: button)
+        }
+        if let cached = controlSymbols[control.symbolName] { return cached }
+        let name = control.symbolName
+        let resolved = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+            ? name : fallbackControlSymbol(for: name)
+        controlSymbols[name] = resolved
+        return resolved
+    }
+
+    private static var controlSymbols: [String: String] = [:]
+
+    private static func fallbackControlSymbol(for symbolName: String) -> String {
+        if symbolName.hasPrefix("dpad.up") { return "arrow.up.circle" }
+        if symbolName.hasPrefix("dpad.down") { return "arrow.down.circle" }
+        if symbolName.hasPrefix("dpad.left") { return "arrow.left.circle" }
+        if symbolName.hasPrefix("dpad.right") { return "arrow.right.circle" }
+        if symbolName.hasPrefix("l.joystick") { return "l.circle" }
+        if symbolName.hasPrefix("r.joystick") { return "r.circle" }
+        return "gamecontroller.fill"
+    }
+
     private static func fallbackButtonSymbol(for button: ControllerButton) -> String {
         switch button {
         case .l3: return "l.joystick.press.down.fill"
@@ -428,15 +456,28 @@ struct BatteryGauge: View {
 
 // MARK: - Empty states
 
-/// Shown when no DualSense is paired — plain-English pairing steps.
+/// Shown when no controller is connected — plain-English pairing steps for
+/// the kind of pad the person picks (DESIGN v2.20): nothing is connected, so
+/// PowerUp cannot know which one they hold. Opens on the DualSense.
 struct PairingHintCard: View {
+    @State private var profileID = DeviceProfile.dualSenseID
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(text: "Pair your controller", symbol: "dot.radiowaves.left.and.right")
-            step(1, "On the controller, hold the PS button and the Create button (left of the touchpad) until the light bar flashes.")
-            step(2, "Open System Settings → Bluetooth on your Mac.")
-            step(3, "Click Connect next to “DualSense Wireless Controller”.")
-            Text("A USB-C cable works too — plug it in and it connects instantly.")
+            Picker("Controller", selection: $profileID) {
+                Text("DualSense").tag(DeviceProfile.dualSenseID)
+                Text("Xbox").tag(DeviceProfile.xboxID)
+                Text("Other").tag(DeviceProfile.genericGamepadID)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            let hint = ViewLogic.pairingHint(forProfileID: profileID)
+            ForEach(Array(hint.steps.enumerated()), id: \.offset) { index, text in
+                step(index + 1, text)
+            }
+            Text(hint.note)
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -561,13 +602,14 @@ struct MappingLegendRow: View {
     /// (legend reading) or the physical button (cheat-sheet reading).
     enum Emphasis { case action, button }
 
-    let button: ControllerButton
+    let control: ControlDescriptor
+    let profileID: String
     let action: Action
     var emphasis: Emphasis = .action
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: Theme.symbol(for: button))
+            Image(systemName: Theme.symbol(for: control, profileID: profileID))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isUnmapped ? Theme.textTertiary : Theme.accentBright)
                 .frame(width: 18, height: 16)
@@ -589,7 +631,7 @@ struct MappingLegendRow: View {
             }
         }
         .padding(.vertical, 3)
-        .help("\(button.displayName) → \(actionText)")
+        .help("\(control.displayName) → \(actionText)")
     }
 
     private var isUnmapped: Bool { action == .none }
@@ -600,11 +642,11 @@ struct MappingLegendRow: View {
     }
 
     private var primaryText: String {
-        emphasis == .action ? actionText : button.displayName
+        emphasis == .action ? actionText : control.displayName
     }
 
     private var secondaryText: String {
-        emphasis == .action ? button.displayName : actionText
+        emphasis == .action ? control.displayName : actionText
     }
 }
 
@@ -626,14 +668,15 @@ struct HoldBadge: View {
 /// currently mapped to an action, followed by a plain-English label. Several
 /// buttons mapped to the same action share a single row.
 struct ControlHintRow: View {
-    let buttons: [ControllerButton]
+    let controls: [ControlDescriptor]
+    let profileID: String
     let label: String
 
     var body: some View {
         HStack(alignment: .center, spacing: 9) {
             HStack(spacing: 3) {
-                ForEach(buttons) { button in
-                    Image(systemName: Theme.symbol(for: button))
+                ForEach(controls) { control in
+                    Image(systemName: Theme.symbol(for: control, profileID: profileID))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.accentBright)
                 }
@@ -653,7 +696,7 @@ struct ControlHintRow: View {
     }
 
     private var helpText: String {
-        let names = buttons.map(\.displayName).joined(separator: " or ")
+        let names = controls.map(\.displayName).joined(separator: " or ")
         return names.isEmpty ? label : "\(names) → \(label)"
     }
 }
@@ -666,7 +709,11 @@ struct ControlHintRow: View {
 @MainActor
 struct AllButtonsSheet: View {
     @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var controller: ControllerService
     @Environment(\.dismiss) private var dismiss
+
+    /// The controller in the slot's profile; the DualSense when it is empty.
+    private var profile: DeviceProfile { DeviceProfile.shown(forProfileID: controller.active?.profileID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -678,9 +725,11 @@ struct AllButtonsSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(ControllerButton.allCases) { button in
-                        MappingLegendRow(button: button,
-                                         action: configStore.config.mapping[button] ?? .none,
+                    let mapping = configStore.config.effectiveMapping(forProfile: profile.id)
+                    ForEach(profile.controls) { control in
+                        MappingLegendRow(control: control,
+                                         profileID: profile.id,
+                                         action: mapping[control.id] ?? .none,
                                          emphasis: .button)
                     }
                 }
@@ -719,7 +768,7 @@ struct AllButtonsSheet: View {
                 Text("Controller Buttons")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Every button on the pad and what it does right now")
+                Text("Every button on the \(profile.displayName) and what it does right now")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.textTertiary)
             }

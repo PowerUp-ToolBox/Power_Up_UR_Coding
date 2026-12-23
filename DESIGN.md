@@ -4196,3 +4196,59 @@ only the DualSense; how a config gains another profile's layout is #186's.
 round-tripped; unknown or differently spelled ids are null) and
 `mapping/built-in-default-mapping.json` (each layout; full coverage of the
 profile's controls checked in both languages).
+
+# v2.20 addendum — macOS picks a profile per pad (#186)
+
+Spec #106 step 4.1.2, on top of v2.19. Supersedes the base spec's
+`onButtonDown/onButtonUp: (ControllerButton) -> Void` and the v2.7 B note
+that every pad carries the DualSense profile.
+
+**A. Category → profile (ControllerService).**
+`nonisolated static func profileID(forProductCategory: String,
+isXboxGamepad: Bool) -> String`: `GCProductCategoryDualSense` and
+`GCProductCategoryDualShock4` (same buttons and touchpad) → `dualsense`;
+`GCProductCategoryXboxOne`, or any category whose extended gamepad is a
+`GCXboxGamepad` → `xbox`; anything else → `generic-gamepad`. The pad's
+`ConnectedController.profileID` carries it.
+
+**B. Elements → controls (core).** `profile::control_for_element(profile,
+element)` maps a positional gamepad element (`south east west north`,
+`dpad-*`, `left-/right-shoulder`, `left-/right-trigger`, `left-/right-stick`,
+`back start guide touchpad`) to the profile's control id
+(`device/element-controls.json`). On a connect, ControllerService wires each
+`GCExtendedGamepad` element through it (`buttonOptions` is `back`,
+`buttonMenu` `start`, `buttonHome` `guide`; the touchpad of a DualSense or
+DualShock 4). An element the profile has no control for is not wired.
+Windows and Linux (#187) use the same table, so a button is the same control
+on every OS.
+
+**C. Events.** `onControlDown/onControlUp: ((String) -> Void)?` deliver the
+control id of the slot's profile; stuck-hold release on a slot change
+delivers ids too. Test hooks: `simulateConnect(name:isDualSense:profileID:)`,
+`simulateControl(_:pressed:on:)`; `simulateButton` stays for DualSense ids.
+AppState resolves `(active.profileID, control)` and drives the hold tracker
+with the control id, unchanged otherwise.
+
+**D. Resolution with layouts.** `mapping::resolve_action_or_default`, which
+`AppConfig.action(onProfile:control:)` now calls: a built-in profile other
+than the DualSense with nothing stored resolves against its built-in layout
+(v2.19 B); a stored mapping is used as is, never topped up; the DualSense
+never falls back (`mapping/resolve-or-default.json`).
+`AppConfig.effectiveMapping(forProfile:)` is the same rule for display;
+`setAction(_:onProfile:control:)` saves the whole effective mapping on a
+profile's first edit; `ConfigStore.resetMapping(forProfile:)` restores the
+DualSense layout, or removes another profile's stored mapping.
+
+**E. UI.** Settings → Buttons has a DualSense / Xbox / Other gamepad picker,
+opening on the slot's profile (marked "In use"). The Controls card, All
+Buttons sheet and push-to-talk hints (`ViewLogic.pushToTalkHint`) read the
+slot's profile and its effective mapping, the DualSense when the slot is
+empty. Glyphs: `Theme.symbol(for: ControlDescriptor, profileID:)`, the
+DualSense lookup for DualSense controls, otherwise the profile's SF Symbol
+when this macOS has it, else a neutral stand-in. The pairing card has a
+DualSense / Xbox / Other picker (`ViewLogic.pairingHint(forProfileID:)`).
+
+**F. Docs.** `docs/controls.md` has a table per profile,
+`docs/getting-started.md` a pairing section per kind of pad, and
+`docs/community-testing.md` a checklist per profile, linked from the device
+request template.

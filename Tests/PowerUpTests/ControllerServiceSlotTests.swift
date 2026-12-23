@@ -72,7 +72,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let desk = controller.simulateConnect(name: "Desk Pad")
         let couch = controller.simulateConnect(name: "Couch Pad")
         var downs: [String] = []
-        controller.onButtonDown = { downs.append($0.rawValue) }
+        controller.onControlDown = { downs.append($0) }
 
         controller.simulateButton(.cross, pressed: true, on: desk.id)
         controller.simulateButton(.cross, pressed: false, on: desk.id)
@@ -87,7 +87,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let desk = controller.simulateConnect(name: "Desk Pad")
         let couch = controller.simulateConnect(name: "Couch Pad")
         var downs: [String] = []
-        controller.onButtonDown = { downs.append($0.rawValue) }
+        controller.onControlDown = { downs.append($0) }
 
         controller.pinnedControllerID = desk.id
 
@@ -102,7 +102,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let controller = ControllerService()
         let desk = controller.simulateConnect(name: "Desk Pad")
         var downs = 0
-        controller.onButtonDown = { _ in downs += 1 }
+        controller.onControlDown = { _ in downs += 1 }
 
         controller.pinnedControllerID = "a-pad-that-is-switched-off"
 
@@ -148,7 +148,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let second = controller.simulateConnect(name: "Second")
         let third = controller.simulateConnect(name: "Third")
         var events: [String] = []
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlUp = { events.append("up \($0)") }
         controller.onDisconnect = { events.append("left the slot") }
         controller.simulateButton(.r2, pressed: true, on: third.id)
 
@@ -166,7 +166,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let desk = controller.simulateConnect(name: "Desk Pad")
         let couch = controller.simulateConnect(name: "Couch Pad")
         var events: [String] = []
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlUp = { events.append("up \($0)") }
         controller.onDisconnect = { events.append("left the slot") }
         controller.simulateButton(.r2, pressed: true, on: couch.id)
 
@@ -184,7 +184,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let controller = ControllerService()
         let desk = controller.simulateConnect(name: "Desk Pad")
         var events: [String] = []
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlUp = { events.append("up \($0)") }
         controller.onDisconnect = { events.append("left the slot") }
         controller.simulateButton(.r2, pressed: true, on: desk.id)
 
@@ -202,7 +202,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let desk = controller.simulateConnect(name: "Desk Pad")
         let couch = controller.simulateConnect(name: "Couch Pad")
         var events: [String] = []
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlUp = { events.append("up \($0)") }
         controller.onDisconnect = { events.append("left the slot") }
         controller.simulateButton(.l2, pressed: true, on: couch.id)
 
@@ -216,7 +216,7 @@ final class ControllerServiceSlotTests: XCTestCase {
         let desk = controller.simulateConnect(name: "Desk Pad")
         controller.pinnedControllerID = desk.id
         var events: [String] = []
-        controller.onButtonUp = { events.append("up \($0.rawValue)") }
+        controller.onControlUp = { events.append("up \($0)") }
         controller.onDisconnect = { events.append("left the slot") }
         controller.simulateButton(.r2, pressed: true, on: desk.id)
 
