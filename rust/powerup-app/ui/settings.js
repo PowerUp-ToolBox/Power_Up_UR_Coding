@@ -9,6 +9,7 @@ import {
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
   linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
+  pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
 } from './view.js';
 
 const TABS = [
@@ -26,6 +27,10 @@ let send = () => {};
 let current = null;
 let tab = 'general';
 let pickedProfile = null;
+// Settings → Buttons' picture (DESIGN v2.54): the control last clicked on
+// it, and the Show as list switch. View state only; nothing is saved.
+let pickedControl = null;
+let listChosen = false;
 // The input level meter's last event ({level, problem}), and the timer
 // that renews its lease while Settings → Devices is on screen (DESIGN
 // v2.53).
@@ -310,6 +315,140 @@ function plugins(settings) {
   return parts;
 }
 
+/** An SVG element. The root is a copy of index.html's
+ * `#picture-template` svg, and its children take that root's namespace,
+ * so no namespace URL is written here (and nothing is parsed from a
+ * string). */
+function svg(tag, attributes = {}) {
+  const root = $('picture-template').content.firstElementChild;
+  const node = tag === 'svg' ? root.cloneNode(false) : document.createElementNS(root.namespaceURI, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  return node;
+}
+
+/** One part or control of a picture: a circle as an ellipse, a rounded
+ * rect or a capsule as a rect with rounded corners. */
+function pictureShape(part, className) {
+  const { x, y, width, height } = part;
+  if (part.shape === 'circle') {
+    return svg('ellipse', { cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2, class: className });
+  }
+  const radius = part.shape === 'capsule' ? Math.min(width, height) / 2 : Math.min(8, Math.min(width, height) / 4);
+  return svg('rect', { x, y, width, height, rx: radius, ry: radius, class: className });
+}
+
+/** What a control does now, in the action menu's words. */
+function actionName(control) {
+  for (const [, rows] of ACTION_GROUPS) {
+    const found = rows.find(([kind]) => kind === control.kind);
+    if (found) return control.kind === 'sendPrompt' && control.text ? `Send Prompt: ${control.text}` : found[1];
+  }
+  return 'None';
+}
+
+/** The profile drawn as plain shapes: click, Enter or Space on a control
+ * selects it (DESIGN v2.54). Text is set only through textContent, and no
+ * style attribute is used (the CSP has style-src 'self'). */
+function picture(profile, rows, selected) {
+  const { width, height } = profile.picture;
+  const box = svg('svg', {
+    viewBox: `0 0 ${width} ${height}`, class: 'picture', role: 'group',
+    'aria-label': `${PROFILE_TABS[profile.id] ?? profile.displayName} controls`,
+  });
+  for (const part of profile.picture.body) box.append(pictureShape(part, 'picture-body'));
+  for (const shape of pictureControls(profile)) {
+    const control = rows.find((row) => row.id === shape.controlId);
+    if (!control) continue;
+    const group = svg('g', {
+      class: 'picture-control', role: 'button', tabindex: 0,
+      'aria-label': `${control.name}: ${actionName(control)}`,
+      'aria-pressed': String(shape.controlId === selected),
+      'data-key': `pic:${shape.controlId}`, 'data-control': shape.controlId,
+    });
+    const tip = svg('title');
+    tip.textContent = `${control.name} — ${actionName(control)}`;
+    const size = Math.min(14, shape.height * 0.6, shape.width / (Math.max(1, [...shape.label].length) * 0.62));
+    const label = svg('text', {
+      x: shape.x + shape.width / 2, y: shape.y + shape.height / 2, class: 'picture-label',
+      'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': size.toFixed(1),
+    });
+    label.textContent = shape.label;
+    group.append(tip, pictureShape(shape, 'picture-shape'), label);
+    const pick = () => { pickedControl = shape.controlId; render(); };
+    group.addEventListener('click', pick);
+    group.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        pick();
+      }
+    });
+    box.append(group);
+  }
+  return box;
+}
+
+/** One control's action menu and, for Send Prompt, its prompt box,
+ * starters, Try it and warning. The list rows and the picture's detail
+ * pane share it, so both send the same `setAction` messages. */
+function actionEditor(profile, control, values) {
+  const menu = element('select');
+  menu.dataset.key = `map:${control.id}`;
+  menu.setAttribute('aria-label', `${control.name} action`);
+  for (const [group, rows] of ACTION_GROUPS) {
+    const optgroup = element('optgroup');
+    optgroup.label = group;
+    for (const [kind, label] of rows) {
+      const option = element('option', '', label);
+      option.value = kind;
+      optgroup.append(option);
+    }
+    menu.append(optgroup);
+  }
+  menu.value = control.kind;
+  const setAction = (action) => send({ type: 'setAction', profile: profile.id, control: control.id, action });
+  menu.addEventListener('change', () => setAction(actionFor(menu.value, { kind: control.kind, text: control.text })));
+  if (control.kind !== 'sendPrompt') return { menu, prompt: null };
+
+  const accepts = canAcceptInput(values);
+  const prompt = element('div', 'prompt-editor');
+  const input = element('input');
+  input.type = 'text';
+  input.placeholder = 'Prompt text';
+  input.value = control.text;
+  input.dataset.key = `prompt:${control.id}`;
+  input.addEventListener('change', () => setAction({ kind: 'sendPrompt', text: input.value }));
+  const starters = element('select');
+  starters.dataset.key = `starter:${control.id}`;
+  starters.setAttribute('aria-label', 'Start from a prompt');
+  const first = element('option', '', 'Start from…');
+  first.value = '';
+  starters.append(first, ...PROMPT_STARTERS.map((text) => {
+    const option = element('option', '', text);
+    option.value = text;
+    return option;
+  }));
+  starters.addEventListener('change', () => {
+    if (starters.value) setAction({ kind: 'sendPrompt', text: starters.value });
+  });
+  const tryIt = button('Try it', () => send({ type: 'intent', name: 'sendPrompt', text: input.value }), 'secondary');
+  const warning = note('', 'prompt-warning');
+  // The box is never redrawn while typed in, so its tools follow the text
+  // in place.
+  const follow = () => {
+    const view = promptEditor({ text: input.value, canAcceptInput: accepts });
+    tryIt.disabled = !view.canTry;
+    tryIt.title = view.tryHelp;
+    warning.textContent = view.warning ?? '';
+    warning.hidden = !view.warning;
+  };
+  input.addEventListener('input', follow);
+  follow();
+  const tools = element('div', 'settings-inline prompt-tools');
+  tools.append(starters, tryIt);
+  prompt.append(input, tools, warning);
+  return { menu, prompt };
+}
+
 function buttons(settings) {
   const choices = shownProfiles(settings.profiles, settings.plugins, pickedProfile);
   const profile = shownProfile(choices, pickedProfile);
@@ -317,53 +456,64 @@ function buttons(settings) {
   const tabs = element('div', 'segmented');
   tabs.setAttribute('role', 'tablist');
   for (const choice of choices) {
-    const node = button(PROFILE_TABS[choice.id] ?? choice.displayName, () => { pickedProfile = choice.id; render(); },
-      choice.id === profile.id ? 'segment selected' : 'segment');
+    const node = button(PROFILE_TABS[choice.id] ?? choice.displayName, () => {
+      pickedProfile = choice.id;
+      pickedControl = null;
+      render();
+    }, choice.id === profile.id ? 'segment selected' : 'segment');
     node.setAttribute('aria-selected', String(choice.id === profile.id));
     tabs.append(node);
   }
+  const rows = mappingRows(profile);
+  const editorInput = {
+    pictureControlIds: profile.picture ? profile.picture.controls.map((control) => control.controlId) : null,
+    controlIds: rows.map((row) => row.id),
+    picked: pickedControl,
+  };
+  const editor = mappingEditor({ ...editorInput, listChosen });
+  const canPicture = mappingEditor({ ...editorInput, listChosen: false }).mode === 'picture';
   const head = element('div', 'settings-inline');
   head.append(tabs);
   const status = profileStatus(profile, settings.linux);
   if (status) head.append(element('span', status.startsWith('Unavailable') ? 'settings-value settings-problem' : 'settings-value', status));
-  const list = element('ul', 'mapping');
-  for (const control of mappingRows(profile)) {
-    const item = element('li');
-    const menu = element('select');
-    menu.dataset.key = `map:${control.id}`;
-    for (const [group, rows] of ACTION_GROUPS) {
-      const optgroup = element('optgroup');
-      optgroup.label = group;
-      for (const [kind, label] of rows) {
-        const option = element('option', '', label);
-        option.value = kind;
-        optgroup.append(option);
-      }
-      menu.append(optgroup);
+  const switcher = button(editor.mode === 'picture' || !canPicture ? 'Show as list' : 'Show picture', () => {
+    listChosen = !listChosen;
+    render();
+  }, 'secondary');
+  switcher.dataset.key = 'mapping-mode';
+  switcher.disabled = !canPicture;
+  head.append(switcher);
+
+  let body;
+  if (editor.mode === 'picture') {
+    body = element('div', 'mapping-picture');
+    const selected = rows.find((row) => row.id === editor.selected);
+    const pane = element('div', 'picture-detail');
+    if (selected) {
+      const { menu, prompt } = actionEditor(profile, selected, settings.values);
+      pane.append(element('h4', '', selected.name), menu);
+      if (prompt) pane.append(prompt);
     }
-    menu.value = control.kind;
-    const setAction = (action) => send({ type: 'setAction', profile: profile.id, control: control.id, action });
-    menu.addEventListener('change', () => setAction(actionFor(menu.value, { kind: control.kind, text: control.text })));
-    const line = element('div', 'mapping-line');
-    line.append(element('span', 'mapping-name', control.name), menu);
-    item.append(line);
-    if (control.kind === 'sendPrompt') {
-      const prompt = element('input');
-      prompt.type = 'text';
-      prompt.placeholder = 'Prompt text';
-      prompt.value = control.text;
-      prompt.dataset.key = `prompt:${control.id}`;
-      prompt.addEventListener('change', () => setAction({ kind: 'sendPrompt', text: prompt.value }));
-      item.append(prompt);
+    body.append(picture(profile, rows, editor.selected), pane);
+  } else {
+    body = element('ul', 'mapping');
+    for (const control of rows) {
+      const item = element('li');
+      item.dataset.control = control.id;
+      const { menu, prompt } = actionEditor(profile, control, settings.values);
+      const line = element('div', 'mapping-line');
+      line.append(element('span', 'mapping-name', control.name), menu);
+      item.append(line);
+      if (prompt) item.append(prompt);
+      body.append(item);
     }
-    list.append(item);
   }
   const foot = element('div', 'settings-inline mapping-foot');
   foot.append(note('Edits apply immediately and save automatically.'),
     button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'secondary danger'));
   return [
     section('Buttons', head, profile.inUse || profile.id === 'keyboard' ? null : pairing(profile.id, settings.platform, false)),
-    section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, list, foot),
+    section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, body, foot),
   ];
 }
 

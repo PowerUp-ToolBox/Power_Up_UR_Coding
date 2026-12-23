@@ -493,7 +493,7 @@ export const ACTION_GROUPS = [
   ['App', [['showWindow', 'Show Window'], ['none', 'None']]],
 ];
 
-export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys' };
+export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys', 'media-keys': 'Media Keys' };
 
 /** The editor's tab: the one picked, else the slot's controller's profile,
  * else the DualSense (macOS `MappingView.profile`). */
@@ -516,6 +516,56 @@ export function mappingRows(profile) {
 export function actionFor(kind, previous) {
   if (kind === 'sendPrompt') return { kind, text: previous?.kind === 'sendPrompt' ? previous.text ?? '' : '' };
   return { kind };
+}
+
+/** The picture's controls the editor shows: the ones whose id is one of
+ * the profile's controls, in drawing order (DESIGN v2.54). Empty when the
+ * profile has no picture. */
+export function pictureControls(profile) {
+  if (!profile?.picture) return [];
+  const shown = new Set((profile.controls ?? []).map((control) => control.id));
+  return profile.picture.controls.filter((control) => shown.has(control.controlId));
+}
+
+/** The Buttons editor's mode and selected control (macOS
+ * `ViewLogic.mappingEditor`, pinned by view/mapping-editor.json): the
+ * picture when Show as list is off, a picture exists and it draws every
+ * shown control; else the list. The pick is kept while it is shown, else
+ * the first control is selected. */
+export function mappingEditor({ pictureControlIds, controlIds, picked, listChosen }) {
+  const controls = controlIds ?? [];
+  const drawn = pictureControlIds ? new Set(pictureControlIds) : null;
+  const covered = drawn !== null && controls.length > 0 && controls.every((id) => drawn.has(id));
+  return {
+    mode: !listChosen && covered ? 'picture' : 'list',
+    selected: controls.includes(picked) ? picked : controls[0] ?? null,
+  };
+}
+
+/** What Start from… offers: "Continue" and the DualSense d-pad's default
+ * prompts (macOS `ViewLogic.promptStarters`). */
+export const PROMPT_STARTERS = [
+  'Continue',
+  'Run the tests and report the results',
+  'Explain what you just did, briefly',
+  'Undo the last change you made',
+  'Commit the current changes with a good message',
+];
+
+/** The Send Prompt editor's warning and Try it button (macOS
+ * `ViewLogic.promptEditor`, pinned by view/prompt-editor.json). Try it
+ * sends for real, as a press would, so it needs a prompt and somewhere for
+ * input to go. */
+export function promptEditor({ text, canAcceptInput: accepts }) {
+  const empty = !(text ?? '').trim();
+  let tryHelp = 'Sends this prompt now, as pressing the button would.';
+  if (empty) tryHelp = 'Write a prompt to try it.';
+  else if (!accepts) tryHelp = 'Choose a project folder to try it.';
+  return {
+    warning: empty ? 'This button sends nothing until it has a prompt.' : null,
+    canTry: !empty && Boolean(accepts),
+    tryHelp,
+  };
 }
 
 const BLUETOOTH = {

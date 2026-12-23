@@ -17,6 +17,7 @@ pub mod inventory;
 pub(crate) mod json;
 pub mod keys;
 pub mod mapping;
+pub mod picture;
 pub mod platform;
 pub mod probe;
 pub mod profile;

@@ -1,0 +1,107 @@
+{
+  "description": "Settings → Buttons' Send Prompt editor (DESIGN v2.54, #254): the empty-prompt warning and the Try it button. Input is {text, canAcceptInput}: the prompt as stored and whether input has somewhere to go (a project folder, or remote mode). Expected is {warning, canTry, tryHelp} from the rule plus the five starters both editors offer under Start from (\"Continue\" and the DualSense d-pad's default prompts), which the runners add from the shared constant so the list is pinned too.",
+  "function": "ViewLogic.promptEditor(text:canAcceptInput:) and ViewLogic.promptStarters (Tauri: promptEditor and PROMPT_STARTERS) — input {text, canAcceptInput}, expected {warning, canTry, tryHelp, starters}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testPromptEditorTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two prompt editors saying the same thing.",
+  "cases": [
+    {
+      "name": "an empty prompt warns",
+      "input": {
+        "text": "",
+        "canAcceptInput": true
+      },
+      "expected": {
+        "warning": "This button sends nothing until it has a prompt.",
+        "canTry": false,
+        "tryHelp": "Write a prompt to try it.",
+        "starters": [
+          "Continue",
+          "Run the tests and report the results",
+          "Explain what you just did, briefly",
+          "Undo the last change you made",
+          "Commit the current changes with a good message"
+        ]
+      },
+      "reason": "Send Prompt with no text does nothing when pressed, so the editor says so and Try it has nothing to send."
+    },
+    {
+      "name": "whitespace is empty",
+      "input": {
+        "text": "  \n\t",
+        "canAcceptInput": true
+      },
+      "expected": {
+        "warning": "This button sends nothing until it has a prompt.",
+        "canTry": false,
+        "tryHelp": "Write a prompt to try it.",
+        "starters": [
+          "Continue",
+          "Run the tests and report the results",
+          "Explain what you just did, briefly",
+          "Undo the last change you made",
+          "Commit the current changes with a good message"
+        ]
+      },
+      "reason": "Only spaces is still nothing to send."
+    },
+    {
+      "name": "a prompt can be tried",
+      "input": {
+        "text": "Continue",
+        "canAcceptInput": true
+      },
+      "expected": {
+        "warning": null,
+        "canTry": true,
+        "tryHelp": "Sends this prompt now, as pressing the button would.",
+        "starters": [
+          "Continue",
+          "Run the tests and report the results",
+          "Explain what you just did, briefly",
+          "Undo the last change you made",
+          "Commit the current changes with a good message"
+        ]
+      },
+      "reason": "Try it is a real send into the session, the same as pressing the button, and its help says so."
+    },
+    {
+      "name": "a prompt with nowhere to go can't be tried",
+      "input": {
+        "text": "Run the tests",
+        "canAcceptInput": false
+      },
+      "expected": {
+        "warning": null,
+        "canTry": false,
+        "tryHelp": "Choose a project folder to try it.",
+        "starters": [
+          "Continue",
+          "Run the tests and report the results",
+          "Explain what you just did, briefly",
+          "Undo the last change you made",
+          "Commit the current changes with a good message"
+        ]
+      },
+      "reason": "With no project folder (and not in remote mode) there is no session to send to, as the composer's send button is disabled."
+    },
+    {
+      "name": "an empty prompt with nowhere to go asks for the prompt first",
+      "input": {
+        "text": "",
+        "canAcceptInput": false
+      },
+      "expected": {
+        "warning": "This button sends nothing until it has a prompt.",
+        "canTry": false,
+        "tryHelp": "Write a prompt to try it.",
+        "starters": [
+          "Continue",
+          "Run the tests and report the results",
+          "Explain what you just did, briefly",
+          "Undo the last change you made",
+          "Commit the current changes with a good message"
+        ]
+      },
+      "reason": "The missing prompt is the button's own problem, so it is named first."
+    }
+  ]
+}

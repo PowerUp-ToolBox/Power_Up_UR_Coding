@@ -52,6 +52,13 @@ controls it has. One profile covers every connected controller of that kind.
 Only controllers have profiles.
 _Avoid_: device definition, layout, schema, setup
 
+**Picture**:
+A built-in profile drawn as plain shapes: the body's outline and one shape
+per control, each with a short label. Settings → Buttons shows it so a person
+can click a control to change its action. It is data about how a profile
+looks, never a mapping. Registered devices and profile files have none.
+_Avoid_: layout (the code uses it for a default mapping), diagram, image
+
 **Plugin**:
 A unit that adds a profile or an adapter to PowerUp. Official plugins ship
 with the app; community plugins are designed to be installable later.

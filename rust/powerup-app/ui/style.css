@@ -336,8 +336,30 @@ input, textarea {
 .mapping li { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; border-radius: 8px; background: var(--card); }
 .mapping-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mapping-name { font-weight: 550; }
-.mapping li input[type=text] { margin-left: 24px; max-width: none; }
+.mapping li .prompt-editor { margin-left: 24px; }
+.mapping li input[type=text] { max-width: none; }
 .mapping-foot { justify-content: space-between; }
+/* Settings → Buttons' picture (DESIGN v2.54): the device in plain shapes
+   beside the picked control's editor. */
+.mapping-picture { display: grid; grid-template-columns: minmax(0, 3fr) minmax(200px, 2fr); gap: 14px; align-items: start; }
+.picture { width: 100%; height: auto; display: block; }
+/* Opaque, so the shell drawn over the grips hides their tops. */
+.picture-body { fill: #151926; stroke: var(--text-2); stroke-width: 1.5; }
+.picture-control { cursor: pointer; outline: none; }
+.picture-shape { fill: var(--card-raised); stroke: var(--text-2); stroke-width: 1; }
+.picture-label { fill: var(--text); pointer-events: none; user-select: none; }
+.picture-control:hover .picture-shape { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
+.picture-control:focus-visible .picture-shape { stroke: var(--accent-bright); stroke-width: 2.5; }
+.picture-control[aria-pressed=true] .picture-shape { fill: var(--accent); stroke: var(--accent-bright); }
+.picture-control[aria-pressed=true] .picture-label { fill: white; }
+.picture-detail { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--card); }
+.picture-detail h4 { margin: 0; }
+.picture-detail select, .picture-detail input[type=text] { min-width: 0; max-width: none; width: 100%; }
+.prompt-editor { display: flex; flex-direction: column; gap: 6px; }
+.prompt-tools { gap: 8px; }
+.prompt-tools select { flex: 1 1 auto; min-width: 0; width: auto; }
+.prompt-tools button { flex: none; white-space: nowrap; }
+.prompt-warning { color: var(--amber); }
 button.danger { color: var(--danger); }
 .pairing { padding: 8px 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--stroke); }
 .pairing summary { cursor: pointer; font-weight: 550; }

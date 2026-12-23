@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use powerup_core::hold::HoldState;
 use powerup_core::intent::ControlPhase;
 use powerup_core::keys::{KeyEvent, KeyState};
+use powerup_core::picture::built_in_picture;
 use powerup_core::profile::{
     built_in_profile, control_for_element, dualsense_profile, ControlKind, DeviceProfile,
     DUALSENSE_CONTROL_IDS, XBOX_PROFILE_ID,
@@ -113,6 +114,44 @@ fn built_in_profile_cases() {
             "{file} case {:?}: round trip",
             case.name
         );
+    }
+}
+
+#[test]
+fn profile_picture_cases() {
+    let file = "profile-pictures.json";
+    for case in case_table("device", file).cases {
+        let id = case.input["profileID"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{file} case {:?}: profileID must be a string", case.name));
+        let picture = built_in_picture(id);
+        let actual = picture.as_ref().map_or(Value::Null, |picture| {
+            let json = serde_json::to_value(picture).unwrap();
+            let ids: Vec<Value> = json["controls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|control| control["controlId"].clone())
+                .collect();
+            serde_json::json!({
+                "width": json["width"],
+                "height": json["height"],
+                "bodyParts": json["body"].as_array().map_or(0, Vec::len),
+                "controlIds": ids,
+            })
+        });
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
+        // The picture draws exactly the built-in profile's controls.
+        let profile_ids: Option<Vec<String>> = built_in_profile(id)
+            .map(|profile| profile.controls.into_iter().map(|c| c.id).collect());
+        let drawn: Option<Vec<String>> =
+            picture.map(|picture| picture.controls.into_iter().map(|c| c.control_id).collect());
+        assert_eq!(drawn, profile_ids, "{file} case {:?}: coverage", case.name);
     }
 }
 

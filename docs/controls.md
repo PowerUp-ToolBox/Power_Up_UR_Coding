@@ -88,7 +88,31 @@ is how these layouts get checked on real hardware.
 Every mapping is fully customizable from **Settings → Buttons**, including
 retargeting the built-in actions or attaching your own custom prompts.
 "Reset to Defaults" restores that tab's table at any time and leaves the
-other kinds of controller alone. The **All Buttons…** button under the
+other kinds of controller alone.
+
+### Changing a button on the picture
+
+Settings → Buttons opens on a **picture** of the device: plain shapes for
+the body and one for every control, labelled ✕, L2, F13 and so on. Click a
+control (or Tab to it and press Space) and its action menu appears beside
+the picture. Hover a control to see what it does now.
+
+- **Send Prompt…** shows the prompt box with two helpers:
+  - **Start from…** fills the box with a ready prompt: "Continue", or one
+    of the d-pad's defaults ("Run the tests and report the results" and so
+    on). Edit it afterwards if you like.
+  - **Try it** sends the prompt now, exactly as pressing the button would.
+    It's a real message to Claude, not a preview, so it needs a project
+    folder (or Remote Control) and some text.
+- A Send Prompt button with an empty prompt says **"This button sends
+  nothing until it has a prompt."**
+- **Show as list** switches to a list of every control with its menu, the
+  way the editor used to look. It works well with the keyboard alone and
+  with VoiceOver or Narrator. **Show picture** switches back.
+- A device without a picture always uses the list. That covers devices
+  that registered over the protocol and profile files.
+
+Edits save the moment you make them, in either view. The **All Buttons…** button under the
 Controls card (left sidebar) opens a full cheat-sheet sheet listing every
 button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
 what's where.
@@ -273,7 +297,8 @@ Macro Keys**. It is off by default.
 | F19, F20 | nothing |
 
 Change these in **Settings → Buttons → Keys**. Most pedal makers' apps can
-be set to send F13–F20.
+be set to send F13–F20. The Keys picture shows F13–F20 on macOS and
+F13–F24 on Windows and Linux.
 
 - **It works while any app is in front.** PowerUp only *listens* for these
   keys; they still reach the app in front. Your ⌘ shortcuts are unchanged,
