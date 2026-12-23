@@ -49,6 +49,10 @@ here, and is the checklist to run before a release.
 - The permission banner, when an agent asks: Allow becomes Confirm for a
   destructive request, which takes a second press. Only ACP agents ask
   this way, and they reach this app in a later step.
+- The Activity panel above the prompt box: the last 20 controller and key
+  presses, what each did and where it went ("D-Pad Up · Send prompt → sent
+  … to Claude Code", "PS Button · has no job yet"). It is kept only while
+  PowerUp runs. Remote Control's hook statuses aren't in it yet.
 - The tray icon: Start/Stop Listening (talk to Claude, sent when you stop),
   Speak Replies, Show PowerUp and Quit PowerUp. Closing the window keeps
   PowerUp running in the tray, so a controller still works; quit from the

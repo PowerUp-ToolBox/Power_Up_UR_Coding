@@ -145,7 +145,20 @@ final class AppState: ObservableObject {
     /// place, and so a controller button can send it (`.sendDraft`).
     @Published var draftText: String = ""
 
+    /// The activity feed (DESIGN v2.57): what the last presses did and where
+    /// they went, and the hook statuses, newest first. Kept in memory only —
+    /// never written to disk and never sent to protocol clients.
+    @Published private(set) var activity: [CoreBridge.ActivityEntry] = []
+
     // MARK: - Private state
+
+    /// The steps the press being carried out gathered; nil when no press is
+    /// open, and then nothing is gathered (a mic-button capture, the Send
+    /// button, a protocol client's intent, a hook).
+    private var activitySteps: [CoreBridge.ActivityStep]?
+    /// The control and action of the running hold capture, whose entry is
+    /// made when the capture ends; nil for a toggle capture.
+    private var captureActivity: (control: String, action: Action)?
 
     /// Keeps the transcript from growing without bound during very long sessions.
     private static let maxTranscriptEntries = 800
@@ -550,7 +563,9 @@ final class AppState: ObservableObject {
         // Ends the recognizer; whatever it still makes of the cut-off audio
         // resolves here and is dropped.
         speech.stopListening { _ in }
-        appendEntry(.error, "🎤 Your microphone disconnected while recording — nothing was sent. Try again; PowerUp will use the system default.")
+        recordCapture(takeCaptureActivity()) {
+            appendEntry(.error, "🎤 Your microphone disconnected while recording — nothing was sent. Try again; PowerUp will use the system default.")
+        }
         errorHaptic()
         updateStatus()
     }
@@ -602,7 +617,13 @@ final class AppState: ObservableObject {
     private func wireListener() {
         listener.onEvent = { [weak self] event in
             guard let self else { return }
-            self.execute(self.session.hookEvent(context: self.sessionContext(), hook: event))
+            let effects = self.session.hookEvent(context: self.sessionContext(), hook: event)
+            // A hook the session accepted (remote mode, a session in the
+            // project folder) is a status line in the feed; PostToolUse isn't.
+            if !effects.isEmpty, let entry = CoreBridge.activityHookEntry(event) {
+                self.recordActivity(entry)
+            }
+            self.execute(effects)
         }
         listener.onIntent = { [weak self] intent in
             self?.handleProtocolIntent(intent)
@@ -717,11 +738,17 @@ final class AppState: ObservableObject {
                                         action: action, phase: phase) {
                     return
                 }
-                self.apply(self.holdTracker.effect(
+                let effect = self.holdTracker.effect(
                     for: action,
                     control: KeySourceService.holdControl(profileID: profileID, control: control),
                     phase: phase,
-                    toggleCaptureActive: self.isToggleCaptureActive))
+                    toggleCaptureActive: self.isToggleCaptureActive)
+                if phase == .began {
+                    self.dispatchPress(control: Self.activityControlName(profileID: profileID, control: control),
+                                       action: action, effect: effect)
+                } else {
+                    self.apply(effect)
+                }
             }
         }
         mediaKeySource.shouldConsume = { [weak self] control in
@@ -745,14 +772,111 @@ final class AppState: ObservableObject {
         }
         // A registered device's hold needs the person's permission to start
         // the microphone (DESIGN v2.26); it is told when refused.
+        let name = Self.activityControlName(profileID: activeProfileID, control: control)
         if action.isHoldAction, let connection = controller.activeRegisteredConnection,
            let profileID = controller.active?.profileID,
            !configStore.config.trustedDeviceProfiles.contains(profileID) {
             listener.refuseUntrustedHold(connection: connection)
+            recordPress(control: name, action: action) {
+                gatherActivity(.refused(Self.untrustedHoldRefusal))
+            }
             return
         }
-        apply(holdTracker.effect(for: action, control: control, phase: .began,
-                                 toggleCaptureActive: isToggleCaptureActive))
+        let effect = holdTracker.effect(for: action, control: control, phase: .began,
+                                        toggleCaptureActive: isToggleCaptureActive)
+        dispatchPress(control: name, action: action, effect: effect)
+    }
+
+    // MARK: - Activity feed (DESIGN v2.57)
+
+    /// What the feed says when a registered device's hold is refused.
+    static let untrustedHoldRefusal = "may not start the microphone — allow it in Settings → Devices"
+
+    /// A control's name in the feed: its profile's display name ("R2
+    /// Trigger", "F19"), else its id.
+    static func activityControlName(profileID: String, control: String) -> String {
+        DeviceProfile.shown(forProfileID: profileID).controls.first { $0.id == control }?.displayName
+            ?? control
+    }
+
+    /// Applies one press's hold effect and records what it did. A hold that
+    /// starts a capture is recorded when the capture ends; a cancel is
+    /// recorded for the capture's owner; a press the tracker ignores is
+    /// recorded only when the control has no action.
+    private func dispatchPress(control: String, action: Action, effect: HoldEffect) {
+        switch effect {
+        case .beginCapture:
+            captureActivity = (control, action)
+            apply(effect)
+        case .cancelCapture:
+            let owner = captureActivity ?? (control, action)
+            captureActivity = nil
+            apply(effect)
+            recordPress(control: owner.control, action: owner.action) { gatherActivity(.cancelled) }
+        case .ignore:
+            apply(effect)
+            if action == .none {
+                recordPress(control: control, action: action) {}
+            }
+        case .endCapture, .deliver:
+            recordPress(control: control, action: action) { apply(effect) }
+        }
+    }
+
+    /// Runs `body` with a press open, then records the entry its steps make.
+    /// An enclosing press (a recognizer that answers at once, inside the
+    /// release) keeps its own steps.
+    private func recordPress(control: String, action: Action, _ body: () -> Void) {
+        let enclosing = activitySteps
+        activitySteps = []
+        body()
+        let steps = activitySteps ?? []
+        activitySteps = enclosing
+        guard let entry = CoreBridge.activityPressEntry(control: control, action: action, steps: steps,
+                                                        target: activityTarget()) else { return }
+        recordActivity(entry)
+    }
+
+    /// Ends the running hold capture's wait for its entry: the owner, which
+    /// the capture's ending records with `recordCapture`.
+    private func takeCaptureActivity() -> (control: String, action: Action)? {
+        defer { captureActivity = nil }
+        return captureActivity
+    }
+
+    /// Runs `body` (how a capture ended) and records it for the hold that
+    /// started the capture; with no owner (a toggle capture) nothing is
+    /// recorded.
+    private func recordCapture(_ owner: (control: String, action: Action)?, _ body: () -> Void) {
+        guard let owner else {
+            body()
+            return
+        }
+        recordPress(control: owner.control, action: owner.action, body)
+    }
+
+    /// One step of the open press; nothing when no press is open.
+    private func gatherActivity(_ step: CoreBridge.ActivityStep) {
+        activitySteps?.append(step)
+    }
+
+    private func recordActivity(_ entry: CoreBridge.ActivityEntry) {
+        activity = CoreBridge.activityRecord(activity, entry)
+    }
+
+    /// Where a press's words go now: the harness, and the remote target as
+    /// the mode chip names it (the pinned cmux workspace, else the one cmux
+    /// has selected) with the focused session.
+    private func activityTarget() -> CoreBridge.ActivityTarget {
+        let config = configStore.config
+        let harness = CoreBridge.activityHarnessTarget(
+            harnessKind: AppState.normalizedHarnessKind(config.harnessKind), acpAgent: config.acpAgent)
+        let workspace = config.remoteCmuxWorkspace ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref
+        let remoteLabel = CoreBridge.activityRemoteTarget(
+            kind: config.remoteTargetKind, cmuxWorkspaceRef: workspace,
+            appName: RemoteControlService.targetAppName(bundleID: config.remoteAppBundleID),
+            focusLabel: session.remoteFocusLabel)
+        return CoreBridge.ActivityTarget(harness: harness, remote: remoteLabel)
     }
 
     /// The action of a control of the controller in the slot: the stored
@@ -889,6 +1013,9 @@ final class AppState: ObservableObject {
     /// trigger still physically held after a keyboard stop can't end (or
     /// cancel) the *next* capture when it is finally released.
     func toggleVoiceCapture(_ mode: VoiceCaptureMode) {
+        // A toggle capture makes no feed entry, and a toggle stop takes a
+        // hold's capture away from its control.
+        captureActivity = nil
         if isPTTActive {
             holdTracker = HoldTracker()
             handle(.endVoiceCapture)
@@ -1111,7 +1238,9 @@ final class AppState: ObservableObject {
                 if self.pttMode == .draft, !self.pttDraftTargetsRemote {
                     self.endDraftCapture(restoringDraft: true)
                 }
-                self.appendEntry(.error, "Speech recognition isn't allowed yet. Enable PowerUp in System Settings → Privacy & Security → Speech Recognition (and Microphone).")
+                self.recordCapture(self.takeCaptureActivity()) {
+                    self.appendEntry(.error, "Speech recognition isn't allowed yet. Enable PowerUp in System Settings → Privacy & Security → Speech Recognition (and Microphone).")
+                }
                 self.errorHaptic()
                 self.updateStatus()
                 return
@@ -1140,15 +1269,18 @@ final class AppState: ObservableObject {
             return
         }
 
+        let owner = takeCaptureActivity()
         speech.stopListening { [weak self] text in
             guard let self else { return }
             let spoken = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if spoken.isEmpty {
-                // Nothing usable — buzz twice so the user knows without looking.
-                self.errorHaptic()
-                self.updateStatus()
-            } else {
-                self.sendUserText(spoken)
+            self.recordCapture(owner) {
+                if spoken.isEmpty {
+                    // Nothing usable — buzz twice so the user knows without looking.
+                    self.errorHaptic()
+                    self.updateStatus()
+                } else {
+                    self.sendUserText(spoken)
+                }
             }
         }
         updateStatus()
@@ -1214,19 +1346,23 @@ final class AppState: ObservableObject {
         let base = draftBase
         let original = draftOriginal
         let lastShown = draftLastShown
+        let owner = takeCaptureActivity()
 
         speech.stopListening { [weak self] text in
             guard let self else { return }
             let heard = (text ?? lastShown).trimmingCharacters(in: .whitespacesAndNewlines)
             // Same no-op guard as applyDraftPartial: don't republish a value
             // the box already shows.
-            if heard.isEmpty {
-                // Nothing usable — leave the box exactly as it was and buzz twice.
-                if self.draftText != original { self.draftText = original }
-                self.errorHaptic()
-            } else {
-                let updated = base + heard
-                if self.draftText != updated { self.draftText = updated }
+            self.recordCapture(owner) {
+                if heard.isEmpty {
+                    // Nothing usable — leave the box exactly as it was and buzz twice.
+                    if self.draftText != original { self.draftText = original }
+                    self.errorHaptic()
+                } else {
+                    let updated = base + heard
+                    if self.draftText != updated { self.draftText = updated }
+                    self.gatherActivity(.drafted(heard))
+                }
             }
             self.updateStatus()
         }
@@ -1242,19 +1378,21 @@ final class AppState: ObservableObject {
         // Fallback if the recognizer ends without a final result (mirrors
         // stopDraftDictation's lastShown, which the remote path doesn't track).
         let lastShown = speech.partialTranscript
+        let owner = takeCaptureActivity()
 
         speech.stopListening { [weak self] text in
             guard let self else { return }
             let heard = (text ?? lastShown).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !heard.isEmpty else {
-                // Nothing usable — buzz twice, type nothing.
-                self.errorHaptic()
-                self.updateStatus()
-                return
+            self.recordCapture(owner) {
+                guard !heard.isEmpty else {
+                    // Nothing usable — buzz twice, type nothing.
+                    self.errorHaptic()
+                    return
+                }
+                self.appendEntry(.system, "Dictated into the remote session — send it with L1, ✕, or Enter there: \(heard)")
+                self.sendRemoteText(heard, submit: false)
+                self.haptic(intensity: 0.5, duration: 0.05)
             }
-            self.appendEntry(.system, "Dictated into the remote session — send it with L1, ✕, or Enter there: \(heard)")
-            self.sendRemoteText(heard, submit: false)
-            self.haptic(intensity: 0.5, duration: 0.05)
             self.updateStatus()
         }
         updateStatus()
@@ -1271,6 +1409,7 @@ final class AppState: ObservableObject {
         let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             guard isRemoteMode else {
+                gatherActivity(.refused("the prompt box is empty"))
                 errorHaptic()
                 return
             }
@@ -1420,6 +1559,7 @@ final class AppState: ObservableObject {
 
     func speakLastReply() {
         guard let reply = lastAssistantReply, !reply.isEmpty else {
+            gatherActivity(.refused("there's no reply to replay yet"))
             errorHaptic()
             return
         }
@@ -1456,6 +1596,7 @@ final class AppState: ObservableObject {
     /// Types text into the remote target, reporting a failure in the transcript
     /// rather than silently doing nothing.
     private func sendRemoteText(_ text: String, submit: Bool) {
+        gatherActivity(.injected(text, submit: submit))
         remote.sendText(text, submit: submit, config: configStore.config) { [weak self] error in
             guard let self else { return }
             self.reportRemoteFailure(error)
@@ -1463,6 +1604,7 @@ final class AppState: ObservableObject {
     }
 
     private func sendRemoteKey(_ key: RemoteControlService.RemoteKey) {
+        gatherActivity(.pressedKey(key))
         remote.sendKey(key, config: configStore.config) { [weak self] error in
             guard let self else { return }
             self.reportRemoteFailure(error)
@@ -1475,6 +1617,12 @@ final class AppState: ObservableObject {
             return
         }
         let trimmed = error.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A failure that answers while its press is still open is that
+        // press's result (the error note); a later one is its own entry.
+        if activitySteps == nil,
+           let entry = CoreBridge.activityDeliveryFailed(target: activityTarget().remote, message: trimmed) {
+            recordActivity(entry)
+        }
         appendEntry(.error, trimmed.isEmpty ? "Couldn't reach the remote session." : trimmed)
         errorHaptic()
         updateStatus()
@@ -1615,15 +1763,18 @@ final class AppState: ObservableObject {
                 if target.state == .stopped {
                     execute(session.sendRefused(context: sessionContext()))
                 } else {
+                    gatherActivity(.sentToHarness(text))
                     target.send(text)
                 }
             case .interruptHarness(let kind):
+                gatherActivity(.interrupted)
                 adapter(for: kind).interrupt()
             case .setHarnessModel(let kind, let model):
                 adapter(for: kind).setModel(model)
             case .setHarnessPermissionMode(let kind, let mode):
                 adapter(for: kind).setPermissionMode(mode)
             case .answerPermission(let kind, let id, let allow):
+                gatherActivity(.answered(allow: allow))
                 adapter(for: kind).respondToPermission(id: id, allow: allow)
             case .stopHarness(let kind):
                 adapter(for: kind).stop()
@@ -1716,6 +1867,9 @@ final class AppState: ObservableObject {
     private func appendEntry(_ kind: TranscriptEntry.Kind, _ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // The one place a press's notes are gathered (execute's
+        // appendTranscript arm comes through here).
+        gatherActivity(.noted(kind, trimmed))
         let entry = TranscriptEntry(kind: kind, text: trimmed)
         transcript.append(entry)
         transcriptStore.append(entry)

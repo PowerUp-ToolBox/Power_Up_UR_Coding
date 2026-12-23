@@ -30,6 +30,7 @@ Status:
 | Empty-transcript card | Empty hint | Done | "Click the mic (or press Ctrl+D)…" |
 | No-project card | Project bar with Choose… and a path box | Done | Choose… opens the folder dialog |
 | Sidebar: Controls card (the button layout) | Settings → Buttons | Differs: no sidebar | |
+| Sidebar: Activity card (the last 20 presses, where each went, hook statuses) | Activity panel above the prompt box (collapsed) | Differs: no hook statuses (no listener in this app yet, DESIGN v2.56 G) | Press D-Pad Up: "D-Pad Up · Send prompt → sent … to Claude Code"; press the PS button: "has no job yet"; in remote mode a press names the target ("cmux ws 3") |
 | Sidebar: Keyboard hints card | [Windows/Linux guide](windows-linux.md#keyboard-shortcuts) | Differs: in the docs, not on screen | |
 | Sidebar: Pairing hint card | Settings → Devices (no controller) and Buttons | Differs: in Settings | Steps name this system's Bluetooth settings |
 | Devices → Pair a new controller (always shown) | Same row | Done (Linux: off with a `bluetoothctl` hint when no Bluetooth panel is installed) | Open Bluetooth Settings opens Bluetooth & devices (Windows) or the desktop's Bluetooth panel (Linux) |

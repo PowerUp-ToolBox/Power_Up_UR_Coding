@@ -131,6 +131,16 @@ etc.) all work the same way.
   purely a remote control for whatever session is already there.
 - If the listener detects a reply from a session PowerUp is also running
   locally (unlikely, but possible), it filters it out to avoid echo.
+- **Check where a press went in the Activity feed.** The sidebar's
+  Activity card (the Activity panel above the prompt box on Windows and
+  Linux) names the target of every press, the way the mode chip does:
+  `D-Pad Up · Send prompt → sent "Continue" to cmux ws 11`, or
+  `Circle (○) · Interrupt → pressed Esc in cmux ws 11`, with the focused
+  session after it when you've picked one. A delivery that fails later
+  gets its own line (`Remote Control · cmux ws 11 → …`), and the hooks'
+  statuses show there too (`Claude Code · my-app → finished`; macOS only
+  for now). In Automatic, the workspace named is the one cmux had selected
+  when PowerUp last looked.
 
 ## cmux remote target — enabling automation access (one-time)
 
@@ -223,6 +233,9 @@ app does when the hooks aren't installed.
 
 If something goes wrong there:
 
+- **Not sure where a press went?** Open the **Activity** panel above the
+  prompt box: each press says what it typed and into which target, and a
+  delivery that failed gets a line of its own.
 - **Nothing appears and the conversation shows an error.** The error says
   what failed: cmux not found or not running, a window not found, or the
   desktop refusing to type. Fix that, or pick another target kind.

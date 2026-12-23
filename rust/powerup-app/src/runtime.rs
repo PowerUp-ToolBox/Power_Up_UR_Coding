@@ -15,6 +15,10 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use powerup_core::action::Action;
+use powerup_core::activity::{
+    self, ActivityEntry, ActivityStep, ActivityTarget, NOTHING_TO_REPLAY, NO_FOLDER_YET,
+    STILL_TRANSCRIBING,
+};
 use powerup_core::config::AppConfig;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
 use powerup_core::hold::{HoldEffect, HoldState, TestModeState};
@@ -46,12 +50,12 @@ use powerup_core::transcript::TranscriptEntry;
 use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
 
 use crate::ipc::{
-    intent_from_command, Setting, Snapshot, UiAction, UiAudioChoice, UiCommand, UiController,
-    UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress, UiRemote,
-    UiRemoteCmux, UiSettingValues, UiSettings, UiStatus, UiTestMode, UiVoice, UiVoiceChoice,
-    VoiceMode,
+    intent_from_command, Setting, Snapshot, UiAction, UiActivity, UiAudioChoice, UiCommand,
+    UiController, UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress,
+    UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus, UiTestMode, UiVoice,
+    UiVoiceChoice, VoiceMode,
 };
-use crate::remote::{remote_targets, RemoteJob, RemoteOutcome, RemoteTarget};
+use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
 use crate::store::{new_uuid, Store};
 
 /// The window keeps at most this many bubbles (the macOS app's limit).
@@ -429,6 +433,15 @@ pub struct Runtime<
     draft_targets_remote: bool,
     voice: UiVoice,
     job: Option<TranscribeJob>,
+    /// The activity feed (DESIGN v2.57), newest first: in memory only.
+    activity: Vec<ActivityEntry>,
+    /// The steps of the press being carried out; `None` when no press is
+    /// open, and then nothing is gathered.
+    activity_steps: Option<Vec<ActivityStep>>,
+    /// The control and action of the running hold capture, and of the one
+    /// being transcribed: their entry is made when the capture ends.
+    capture_activity: Option<(String, Action)>,
+    transcribing_activity: Option<(String, Action)>,
     config: AppConfig,
     /// `None`: nothing is read or written on disk (tests).
     store: Option<Store>,
@@ -511,6 +524,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             draft_targets_remote: false,
             voice: UiVoice::default(),
             job: None,
+            activity: Vec::new(),
+            activity_steps: None,
+            capture_activity: None,
+            transcribing_activity: None,
             config,
             store,
             session,
@@ -760,6 +777,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// Start a capture, or stop the running one whatever its mode (the
     /// mic button and the shortcuts, which have no press/release pair).
     fn toggle_voice(&mut self, mode: VoiceMode, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
+        // A toggle capture makes no feed entry, and a toggle stop takes a
+        // hold's capture away from its control.
+        self.capture_activity = None;
         if self.voice.mode.is_some() {
             // A toggle stop ends a hold too: no stale owner may cancel the
             // next capture (HK-032).
@@ -775,6 +795,17 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// its cue.
     fn begin_capture(&mut self, mode: VoiceMode, out: &mut Vec<UiEvent>) -> Vec<SessionEffect> {
         if self.voice.mode.is_some() || !self.can_accept_input() || self.voice.transcribing {
+            let reason = if self.voice.transcribing {
+                STILL_TRANSCRIBING
+            } else {
+                NO_FOLDER_YET
+            };
+            let owner = self.capture_activity.take();
+            self.record_capture(owner, out, |runtime, _| {
+                runtime.gather(ActivityStep::Refused {
+                    reason: reason.to_owned(),
+                })
+            });
             return Vec::new();
         }
         let effects = self
@@ -800,7 +831,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             Err(error) => {
                 self.hold = HoldState::default();
                 let message = format!("Couldn't start the microphone: {error}");
-                self.append(TranscriptKind::Error, &message, out);
+                let owner = self.capture_activity.take();
+                self.record_capture(owner, out, |runtime, out| {
+                    runtime.append(TranscriptKind::Error, &message, out)
+                });
             }
         }
         effects
@@ -815,6 +849,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .session
             .handle_intent(&self.context(), &Intent::EndVoiceCapture);
         let samples = self.audio.stop();
+        self.transcribing_activity = self.capture_activity.take();
         self.voice = UiVoice {
             mode: None,
             transcribing: true,
@@ -850,33 +885,35 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let mut out = Vec::new();
         self.voice.transcribing = false;
         out.push(UiEvent::Voice { voice: self.voice });
-        match result {
-            Err(error) => self.append(TranscriptKind::Error, &error, &mut out),
+        let owner = self.transcribing_activity.take();
+        self.record_capture(owner, &mut out, |runtime, out| match result {
+            Err(error) => runtime.append(TranscriptKind::Error, &error, out),
             Ok(text) => match (capture_outcome(Some(&text)), mode) {
                 // Remote mode: typed into the target without Enter, for
                 // review there (macOS `stopRemoteDraftDictation`).
                 (CaptureOutcome::Send(text), VoiceMode::Draft)
-                    if std::mem::take(&mut self.draft_targets_remote) =>
+                    if std::mem::take(&mut runtime.draft_targets_remote) =>
                 {
                     let note = format!("{REMOTE_DICTATED} {text}");
-                    self.append(TranscriptKind::System, &note, &mut out);
-                    self.queue_remote_text(text, false);
-                    self.haptic(CAPTURE_HAPTIC);
+                    runtime.append(TranscriptKind::System, &note, out);
+                    runtime.queue_remote_text(text, false);
+                    runtime.haptic(CAPTURE_HAPTIC);
                 }
                 (CaptureOutcome::Send(text), VoiceMode::Draft) => {
+                    runtime.gather(ActivityStep::Drafted { text: text.clone() });
                     out.push(UiEvent::Dictated { text })
                 }
                 (CaptureOutcome::Send(text), VoiceMode::Send) => {
-                    let effects = self
+                    let effects = runtime
                         .session
-                        .handle_intent(&self.context(), &Intent::SendPrompt(text));
-                    self.carry_out(effects, &mut out);
+                        .handle_intent(&runtime.context(), &Intent::SendPrompt(text));
+                    runtime.carry_out(effects, out);
                 }
                 (CaptureOutcome::NothingHeard, _) => {
-                    self.carry_out(vec![SessionEffect::ErrorHaptic], &mut out)
+                    runtime.carry_out(vec![SessionEffect::ErrorHaptic], out)
                 }
             },
-        }
+        });
         self.finish(&mut out);
         out
     }
@@ -935,6 +972,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             status: self.status(),
             permission: self.pending.as_ref().map(UiPermission::from),
             voice: self.voice,
+            activity: self.activity.iter().map(UiActivity::from).collect(),
         }
     }
 
@@ -1233,6 +1271,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 ),
                 SessionEffect::SendToHarness { harness, text } => {
                     if harness == HarnessKind::Claude && self.driver.is_running() {
+                        self.gather(ActivityStep::SentToHarness { text: text.clone() });
                         let events = self.driver.send(&mut self.host, &text);
                         self.feed(events, out);
                     } else {
@@ -1241,6 +1280,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     }
                 }
                 SessionEffect::InterruptHarness { harness: HarnessKind::Claude } => {
+                    self.gather(ActivityStep::Interrupted);
                     let events = self.driver.interrupt(&mut self.host);
                     self.feed(events, out);
                 }
@@ -1299,6 +1339,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     }
                 }
                 SessionEffect::StopSpeaking => self.speech.stop(),
+                // The Claude adapter never asks, so there is nothing to
+                // answer; a permission request reaches the session only in
+                // the tests (`harness_event`). The feed still says so.
+                SessionEffect::AnswerPermission { allow, .. } => {
+                    self.gather(ActivityStep::Answered { allow })
+                }
                 // Remote mode (DESIGN v2.56): the keys and text go to the
                 // worker with the target as it is now.
                 SessionEffect::InjectText { text, submit } => self.queue_remote_text(text, submit),
@@ -1314,9 +1360,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 // Left out on purpose: the ACP harness's own effects
                 // (`StartHarness`, `SendToHarness` and the rest for
                 // `HarnessKind::Acp`, refused above or never emitted for the
-                // Claude kind), `AnswerPermission` (the Claude adapter never
-                // asks), and `CancelSummary` (spoken summaries aren't in this
-                // app yet; see the parity table).
+                // Claude kind) and `CancelSummary` (spoken summaries aren't in
+                // this app yet; see the parity table).
                 _ => {}
             }
         }
@@ -1339,6 +1384,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             Intent::StopSpeaking => self.speech.stop(),
             Intent::ReplayLastReply => {
                 if self.last_reply.is_empty() {
+                    self.gather(ActivityStep::Refused {
+                        reason: NOTHING_TO_REPLAY.to_owned(),
+                    });
                     self.error_haptic();
                 } else {
                     let reply = self.last_reply.clone();
@@ -1395,21 +1443,139 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
         let step = self.hold.step(&action, &owner, phase, toggle_active);
         self.hold = step.state;
-        let effects = match step.effect {
-            HoldEffect::BeginCapture(mode) => {
-                self.begin_capture(VoiceMode::from_core(mode), &mut out)
-            }
-            HoldEffect::EndCapture => self.end_capture(&mut out),
-            HoldEffect::CancelCapture => {
-                self.cancel_capture(&mut out);
-                Vec::new()
-            }
-            HoldEffect::Deliver(intent) => self.deliver(intent, &mut out),
-            HoldEffect::Ignore => Vec::new(),
-        };
-        self.carry_out(effects, &mut out);
+        if phase == ControlPhase::Began {
+            let name = control_name(KEYBOARD_PROFILE_ID, control);
+            self.dispatch_press(&name, &action, step.effect, &mut out);
+        } else {
+            self.run_hold_effect(step.effect, &mut out);
+        }
         self.finish(&mut out);
         out
+    }
+
+    /// Carries out one hold effect (the capture paths or an intent).
+    fn run_hold_effect(&mut self, effect: HoldEffect, out: &mut Vec<UiEvent>) {
+        let effects = match effect {
+            HoldEffect::BeginCapture(mode) => self.begin_capture(VoiceMode::from_core(mode), out),
+            HoldEffect::EndCapture => self.end_capture(out),
+            HoldEffect::CancelCapture => {
+                self.cancel_capture(out);
+                Vec::new()
+            }
+            HoldEffect::Deliver(intent) => self.deliver(intent, out),
+            HoldEffect::Ignore => Vec::new(),
+        };
+        self.carry_out(effects, out);
+    }
+
+    /// Carries out one press's hold effect and records what it did
+    /// (DESIGN v2.57). A hold that starts a capture is recorded when the
+    /// capture ends; a cancel is recorded for the capture's owner; a press
+    /// the hold rule ignores is recorded only when the control has no
+    /// action.
+    fn dispatch_press(
+        &mut self,
+        control: &str,
+        action: &Action,
+        effect: HoldEffect,
+        out: &mut Vec<UiEvent>,
+    ) {
+        match effect {
+            HoldEffect::BeginCapture(_) => {
+                self.capture_activity = Some((control.to_owned(), action.clone()));
+                self.run_hold_effect(effect, out);
+            }
+            HoldEffect::CancelCapture => {
+                let (owner, owner_action) = self
+                    .capture_activity
+                    .take()
+                    .unwrap_or_else(|| (control.to_owned(), action.clone()));
+                self.run_hold_effect(effect, out);
+                self.record_press(&owner, &owner_action, out, |runtime, _| {
+                    runtime.gather(ActivityStep::Cancelled)
+                });
+            }
+            HoldEffect::Ignore => {
+                if *action == Action::None {
+                    self.record_press(control, action, out, |_, _| {});
+                }
+            }
+            HoldEffect::EndCapture | HoldEffect::Deliver(_) => {
+                self.record_press(control, action, out, |runtime, out| {
+                    runtime.run_hold_effect(effect, out)
+                });
+            }
+        }
+    }
+
+    /// Runs `body` with a press open, then records the entry its steps
+    /// make. An enclosing press keeps its own steps.
+    fn record_press(
+        &mut self,
+        control: &str,
+        action: &Action,
+        out: &mut Vec<UiEvent>,
+        body: impl FnOnce(&mut Self, &mut Vec<UiEvent>),
+    ) {
+        let enclosing = self.activity_steps.replace(Vec::new());
+        body(self, out);
+        let steps = std::mem::replace(&mut self.activity_steps, enclosing).unwrap_or_default();
+        let entry = activity::press_entry(control, action, &steps, &self.activity_target());
+        self.record_activity(entry, out);
+    }
+
+    /// Runs `body` (how a capture ended) and records it for the hold that
+    /// started the capture; with no owner (a toggle capture) nothing is
+    /// recorded.
+    fn record_capture(
+        &mut self,
+        owner: Option<(String, Action)>,
+        out: &mut Vec<UiEvent>,
+        body: impl FnOnce(&mut Self, &mut Vec<UiEvent>),
+    ) {
+        match owner {
+            Some((control, action)) => self.record_press(&control, &action, out, body),
+            None => body(self, out),
+        }
+    }
+
+    /// One step of the open press; nothing when no press is open.
+    fn gather(&mut self, step: ActivityStep) {
+        if let Some(steps) = self.activity_steps.as_mut() {
+            steps.push(step);
+        }
+    }
+
+    fn record_activity(&mut self, entry: ActivityEntry, out: &mut Vec<UiEvent>) {
+        self.activity = activity::record(&self.activity, entry);
+        out.push(UiEvent::Activity {
+            entries: self.activity.iter().map(UiActivity::from).collect(),
+        });
+    }
+
+    /// Where a press's words go now: the harness, and the remote target
+    /// as the mode chip names it (the pinned cmux workspace, else the one
+    /// cmux has selected) with the focused session.
+    fn activity_target(&self) -> ActivityTarget {
+        let workspace =
+            trimmed_or_none(self.config.remote_cmux_workspace.as_deref()).or_else(|| {
+                self.remote_cmux
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.selected)
+                    .map(|workspace| workspace.reference.clone())
+            });
+        let app = trimmed_or_none(self.config.remote_app_bundle_id.as_deref());
+        let focus = self.session.remote_focus_label();
+        ActivityTarget {
+            harness: activity::harness_target(&self.config.harness_kind, &self.config.acp_agent),
+            remote: activity::remote_target(
+                &self.config.remote_target_kind,
+                workspace.as_deref(),
+                app.as_deref(),
+                focus.as_deref(),
+            ),
+        }
     }
 
     /// What the tray shows: a capture running, and spoken replies on.
@@ -1468,19 +1634,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
                 let step = self.hold.step(&action, &control, phase, toggle_active);
                 self.hold = step.state;
-                let effects = match step.effect {
-                    HoldEffect::BeginCapture(mode) => {
-                        self.begin_capture(VoiceMode::from_core(mode), out)
-                    }
-                    HoldEffect::EndCapture => self.end_capture(out),
-                    HoldEffect::CancelCapture => {
-                        self.cancel_capture(out);
-                        Vec::new()
-                    }
-                    HoldEffect::Deliver(intent) => self.deliver(intent, out),
-                    HoldEffect::Ignore => Vec::new(),
-                };
-                self.carry_out(effects, out);
+                if phase == ControlPhase::Began {
+                    let name = control_name(&profile, &control);
+                    self.dispatch_press(&name, &action, step.effect, out);
+                } else {
+                    self.run_hold_effect(step.effect, out);
+                }
             }
         }
     }
@@ -1794,6 +1953,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     fn queue_remote_text(&mut self, text: String, submit: bool) {
+        self.gather(ActivityStep::Injected {
+            text: text.clone(),
+            submit,
+        });
         let target = self.remote_target();
         self.queue_remote(RemoteJob::Text {
             text,
@@ -1803,6 +1966,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     fn queue_remote_key(&mut self, key: RemoteKey) {
+        self.gather(ActivityStep::PressedKey { key });
         let target = self.remote_target();
         self.queue_remote(RemoteJob::Key { key, target });
     }
@@ -1863,6 +2027,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     } else {
                         error
                     };
+                    // The press already said where the words went; the
+                    // failure is a line of its own (DESIGN v2.57).
+                    let entry =
+                        activity::delivery_failed_entry(&self.activity_target().remote, error);
+                    self.record_activity(entry, &mut out);
                     self.append(TranscriptKind::Error, text, &mut out);
                     self.error_haptic();
                 }
@@ -2050,6 +2219,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         if text.is_empty() {
             return;
         }
+        // The one place a press's notes are gathered (DESIGN v2.57).
+        self.gather(ActivityStep::Noted {
+            kind,
+            text: text.to_owned(),
+        });
         let entry = TranscriptEntry {
             id: new_uuid(),
             kind,
@@ -2092,6 +2266,20 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.entries = entries.clone();
         out.push(UiEvent::Transcript { entries });
     }
+}
+
+/// A control's name in the feed: its built-in profile's display name ("R2
+/// Trigger", "F19"), else its id.
+fn control_name(profile_id: &str, control: &str) -> String {
+    built_in_profile(profile_id)
+        .and_then(|profile| {
+            profile
+                .controls
+                .into_iter()
+                .find(|descriptor| descriptor.id == control)
+                .map(|descriptor| descriptor.display_name)
+        })
+        .unwrap_or_else(|| control.to_owned())
 }
 
 fn ui_entry(entry: &TranscriptEntry) -> UiEntry {

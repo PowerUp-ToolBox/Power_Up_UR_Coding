@@ -581,6 +581,39 @@ pub enum UiEvent {
     TestMode {
         test: Option<UiTestMode>,
     },
+    /// The activity feed after a new entry (DESIGN v2.57), newest first.
+    Activity {
+        entries: Vec<UiActivity>,
+    },
+}
+
+/// One activity feed line (DESIGN v2.57): `kind` is `press`, `status` or
+/// `failure`; `line` is the whole line as the feed shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiActivity {
+    pub kind: &'static str,
+    pub control: String,
+    pub action: String,
+    pub result: String,
+    pub line: String,
+}
+
+impl From<&powerup_core::activity::ActivityEntry> for UiActivity {
+    fn from(entry: &powerup_core::activity::ActivityEntry) -> Self {
+        use powerup_core::activity::ActivityKind;
+        UiActivity {
+            kind: match entry.kind {
+                ActivityKind::Press => "press",
+                ActivityKind::Status => "status",
+                ActivityKind::Failure => "failure",
+            },
+            control: entry.control.clone(),
+            action: entry.action.clone(),
+            result: entry.result.clone(),
+            line: entry.line(),
+        }
+    }
 }
 
 /// Everything the window shows, for its first render.
@@ -591,6 +624,8 @@ pub struct Snapshot {
     pub status: UiStatus,
     pub permission: Option<UiPermission>,
     pub voice: UiVoice,
+    /// The activity feed, newest first (DESIGN v2.57).
+    pub activity: Vec<UiActivity>,
 }
 
 #[cfg(test)]
@@ -702,6 +737,14 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&UiEvent::TestMode { test: None }).unwrap(),
             r#"{"type":"testMode","test":null}"#
+        );
+        let entry = powerup_core::activity::delivery_failed_entry("cmux ws 11", "No cmux.");
+        let event = UiEvent::Activity {
+            entries: vec![UiActivity::from(&entry)],
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"activity","entries":[{"kind":"failure","control":"Remote Control","action":"cmux ws 11","result":"No cmux.","line":"Remote Control · cmux ws 11 → No cmux."}]}"#
         );
     }
 }

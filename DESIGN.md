@@ -7407,3 +7407,198 @@ window.
 
 The Windows and Linux hand checks are in `docs/community-testing.md`
 ("Remote Control checks").
+
+# v2.57 addendum — The activity feed (#256)
+
+Issue #256; no spec step. It builds on v2.55 (test mode diverts a press
+before anything runs, so a test press makes no entry) and v2.56 (the Tauri
+app's remote target, its jobs and `remote_done`). It adds one core module
+(`powerup_core::activity`), its bridge, one Swift bridge file
+(`CoreBridgeActivity.swift`), one IPC event and one `Snapshot` field. No
+new dependency. Like `inventory` and `picture`, the module ships without
+an ADR (it holds rules only, no new boundary). **The change:** both apps
+show what each press did and where it went. The core can't do this alone:
+it never sees which control fired, and it doesn't run the intents the
+platform carries out (Send Prompt Box, Speech on/off, Show Window, Stop
+Speaking, Replay). So the rules live in the core and each app gathers the
+steps of a press at its own effect funnel.
+
+**A. The core (`powerup_core::activity`, pure and total).**
+
+- `ACTIVITY_LIMIT = 20`; `NO_JOB = "has no job yet"`;
+  `CANCELLED = "cancelled — two holds at once"`; `HEARD_NOTHING`;
+  `HOOK_SOURCE = "Claude Code"`; `REMOTE_SOURCE = "Remote Control"`;
+  `REMOTE_FAILED`; and the refusal words both apps use:
+  `PROMPT_BOX_EMPTY`, `NOTHING_TO_REPLAY`, `NO_FOLDER_YET`,
+  `STILL_TRANSCRIBING`.
+- `enum ActivityStep { Noted { kind: TranscriptKind, text }, SentToHarness { text }, Injected { text, submit }, PressedKey { key: RemoteKey }, Answered { allow }, Interrupted, Drafted { text }, Refused { reason }, Cancelled }`.
+  Named fields throughout, as uniffi's enums elsewhere.
+- `enum ActivityKind { Press, Status, Failure }`;
+  `struct ActivityTarget { harness: String, remote: String }`;
+  `struct ActivityEntry { kind, control, action, result }` with
+  `fn line(&self) -> String`: "control · action → result", or
+  "control · result" when the action is empty.
+- `action_label(&Action) -> &'static str`: short labels, not the Buttons
+  editor's names, on purpose (a line already names the control and the
+  result): Talk, Dictate, Send prompt, Send prompt box, Approve, Reject,
+  Interrupt, Stop speaking, Replay reply, Speech on/off, New session, Show
+  window, Cycle model, Cycle effort, Cycle permission mode, Cycle project,
+  Cycle focus, Switch mode; empty for `None`.
+- `harness_target(harness_kind, acp_agent)`: "Claude Code", or
+  `cycles::acp_agent_display_name` with " (ACP)".
+- `remote_target(kind, cmux_workspace_ref, app_name, focus_label)`: the
+  mode chip's words after "Remote · " ("cmux ws 11", "cmux ws ?", the app's
+  name or "app", "frontmost"), then " · <focus>" when a remote session is
+  focused. The mode chip stays a view rule per OS (v2.11 C);
+  `rust/powerup-core/tests/activity.rs` plays every remote case of
+  `Tests/Fixtures/view/mode-chip.json` against this function, so the three
+  copies can't drift.
+- `press_entry(control, &Action, &[ActivityStep], &ActivityTarget)`. The
+  result is the first of: "has no job yet" for `Action::None`; the cancel;
+  the last refusal; the last Error note; the **first** delivery; the last
+  System note; else a word per action (a hold: "heard nothing"; Stop
+  speaking, Replay, Show window and Send prompt box name what they did;
+  anything else "done"). Deliveries: `sent "…" to <harness>`,
+  `sent "…" to <remote>` (submitted), `typed "…" into <remote>` (not),
+  `pressed Enter|Esc|Shift-Tab in <remote>`, `answered "Yes"|"No"`,
+  `interrupted <harness>`, `put "…" in the prompt box`. A send quotes the
+  last User note when there is one, so the session's `ultracode` prefix
+  never shows. Quoted text is kept whole; the UIs clamp the line.
+- `hook_entry(HookKind, text, cwd) -> Option<ActivityEntry>`: a Status
+  entry, control "Claude Code", action the cwd's last path component;
+  UserPromptSubmit "started working", Notification its text (else "needs
+  your attention"), Stop "finished", SessionEnd "session ended",
+  PostToolUse `None` (the turn's heartbeat).
+- `delivery_failed_entry(target, message)`: a Failure entry, control
+  "Remote Control", action the target, result the trimmed message (blank:
+  `REMOTE_FAILED`).
+- `record(feed, entry) -> Vec<ActivityEntry>`: newest first, at most 20.
+
+**B. The bridge.** `powerup-core-ffi/src/activity.rs`: `CoreActivityStep`,
+`CoreActivityKind`, `CoreActivityTarget`,
+`CoreActivityEntry { kind, control, action, result, line }`, reusing
+`CoreAction`, `CoreRemoteKey`, `CoreHookKind` and `CoreTranscriptKind`.
+Exports, each inside `contain`: `activity_limit`, `activity_action_label`,
+`activity_harness_target`, `activity_remote_target`,
+`activity_press_entry`, `activity_hook_entry(kind, text, cwd)`,
+`activity_delivery_failed_entry`, `activity_record`. Swift:
+`CoreBridgeActivity.swift` has `CoreBridge.ActivityEntry` (`Identifiable`,
+with the app's own `UUID`, kept across `activityRecord`),
+`CoreBridge.ActivityStep`, `CoreBridge.ActivityTarget` and the wrappers
+`activityHarnessTarget`, `activityRemoteTarget`, `activityPressEntry`,
+`activityHookEntry(_ hook: RemoteHookEvent)`, `activityDeliveryFailed`,
+`activityRecord` and `activityLimit`. A core failure makes no entry and
+leaves the feed as it was: an entry is never worth a crash or an alert.
+
+**C. What records an entry (both apps).**
+
+- A **Began** press of a control of the slot's controller, a key of the
+  keyboard or media keys, or a registered device's control, after test
+  mode's early return (v2.55). The label is the profile's
+  `ControlDescriptor` display name ("R2 Trigger", "F19"), else the id.
+  A release records nothing.
+- The press opens a scope (`activitySteps` / `activity_steps`), runs its
+  hold effect, closes it and records `press_entry`. Exceptions: a
+  `BeginCapture` stores the control and action as the capture's owner and
+  records nothing yet; an `Ignore` records only when the action is `None`
+  (the unmapped line); a `CancelCapture` records `Cancelled` for the
+  capture's owner. macOS records a registered device's refused hold with
+  the refusal.
+- Steps come only from where things really happen, while a scope is open:
+  `Noted` from the transcript append path only (`appendEntry` / `append`;
+  never also from the appendTranscript arm, or notes would count twice);
+  `SentToHarness` only on the branch that really sends (not a
+  `send_refused`); `Interrupted`, `Answered` (Tauri: an explicit
+  `AnswerPermission` arm that only gathers, since the Claude adapter never
+  asks, which **changes** v2.56 A's `_ => {}` list); `Injected` and
+  `PressedKey` where the remote text or key is handed on
+  (`sendRemoteText`/`sendRemoteKey`, `queue_remote_text`/`queue_remote_key`);
+  `Drafted` when dictated words reach the prompt box; `Refused` for an
+  empty prompt box on Send Prompt Box (macOS, built-in mode), nothing to
+  replay, and (Tauri) a hold refused for no folder or a capture still being
+  written down.
+- A hold records when its capture ends, with a scope around the ending:
+  the words sent or drafted, heard nothing, the microphone failing or
+  vanishing, speech permission refused. The owner is taken when the
+  capture stops (macOS `stopPushToTalk`; Tauri `end_capture` moves it to
+  `transcribing_activity` for `transcribed`), so a later capture can't
+  inherit it. A toggle capture (the mic button, ⌘D/⇧⌘D, Ctrl+D) clears
+  the owner and makes no entry; so do the on-screen buttons and keyboard
+  shortcuts, and a protocol client's intents.
+- macOS: a hook the session accepted (non-empty effects: remote mode, a
+  session in the project folder, not PowerUp's own) records
+  `activityHookEntry`, PostToolUse excepted. A remote delivery failure
+  that answers while its press is still open is that press's result (its
+  Error note); a later one records `delivery_failed_entry` with the target
+  as it is now. Tauri's jobs always answer later, so `remote_done(Err)`
+  always records the Failure entry.
+- The target: harness from the config's harness kind and ACP agent; remote
+  from the target kind, the pinned cmux workspace else the one cmux has
+  selected (macOS `remote.cmuxWorkspaces`, Tauri `remote_cmux`), the app's
+  name (macOS `RemoteControlService.targetAppName(bundleID:)`, shared with
+  the mode chip; Tauri the configured window name) and the session's
+  `remote_focus_label`. In Automatic the feed names what cmux had selected
+  at the last check, which may differ from what the send picks.
+
+**D. Surfaces.** macOS: `AppState.activity: [CoreBridge.ActivityEntry]`
+(`@Published private(set)`), shown as the sidebar's Activity card under
+Controls: each line two lines at most, selectable, status lines dimmer,
+failures amber; "Press a button to see what it does." when empty; a
+caption that it holds the last 20 and is kept only while PowerUp runs.
+Tauri: `UiActivity { kind: "press"|"status"|"failure", control, action, result, line }`
+(camelCase), `UiEvent::Activity { entries }` (`{"type":"activity","entries":[…]}`,
+the whole feed after each new entry) and `Snapshot.activity`; `view.js`'s
+`reduce('activity')` replaces the list (a bad payload is `[]`),
+`fromSnapshot` carries it and `activityRows(activity)` gives each row's
+class and the empty text; `index.html` has a collapsed `<details id="activity">`
+between the transcript and the composer, drawn by `app.js`'s
+`renderActivity()` as textContent only. Tauri has no hook statuses: it
+has no listener yet (v2.56 G).
+
+**E. Privacy.** The feed is in memory only: never written to disk, never
+broadcast to protocol clients (it is in no server message), gone on quit.
+Prompt text in it is kept as sent. `docs/privacy.md` says so.
+
+**F. Tests.**
+
+- Core: `activity.rs` unit tests and `rust/powerup-core/tests/activity.rs`
+  (every label; both harness targets; the remote target against
+  `view/mode-chip.json`, the "?" case and the focus; Talk with the
+  ultracode prefix, Dictate, heard nothing, the cancel; Send Prompt;
+  Approve answered, with nothing waiting and armed; Interrupt here and in
+  the target; Shift-Tab; remote sent and typed; unmapped; refusals; error
+  and note precedence; the per-action words; every hook kind; the failure
+  entry; the cap). `powerup-core-ffi` `activity.rs` round-trips the
+  exports.
+- Swift: `Tests/PowerUpCoreTests/CoreActivityBridgeTests.swift` (the
+  generated API); `AppStateActivityTests` through the seam: R2 Talk,
+  L2 Dictate, heard nothing, two holds, D-Pad Up Send prompt, ✕ with and
+  without a permission request, ○ Interrupt, PS Button and F19 unmapped,
+  the mic button and Send Prompt Box making none, test mode making none,
+  the cap with ids kept, remote mode with a pinned `workspace:11`
+  (Send prompt and Interrupt), a failure answering at once and one
+  answering later (a deferred injector), an accepted Stop hook and the
+  PostToolUse heartbeat, a built-in mode hook making none, and nothing of
+  the feed in any broadcast (`RemoteListener.broadcastObserver`, a test
+  seam) or the welcome snapshot, with a new AppState starting empty.
+- Tauri: `rust/powerup-app/tests/activity.rs` (the core's mocks, no
+  remote sink): Talk and its `activity` event, Dictate and heard nothing,
+  two holds, Send prompt, Approve answered, Interrupt, PS and F19
+  unmapped, the mic button and test mode making none, remote Send prompt
+  and Interrupt naming `cmux ws 11` and a failed job's own line, remote
+  dictation typed into the target, the cap; `ipc.rs` pins the event's
+  shape; node pins `reduce`, `fromSnapshot` and `activityRows`.
+- Ledger: HK-436.
+
+**G. Left for the maintainer.**
+
+1. macOS: an R2 Talk and a ✕ in remote mode against a disposable cmux
+   workspace (`cmux new-workspace --name powerup-test --command cat --focus false`,
+   closed afterwards) show "cmux ws N" in the card; a Stop hook from a
+   session in the project folder shows "finished".
+2. macOS: the card's height next to the Controls card on a small window.
+3. Windows and Linux: the Activity panel fills from a pad and from F13–F24;
+   a remote press names the target.
+
+The Windows and Linux hand checks are in `docs/community-testing.md`
+("Activity panel checks").

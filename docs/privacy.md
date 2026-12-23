@@ -29,6 +29,17 @@ Here is exactly where your data goes:
   `~/Library/Application Support/PowerUp/`) so a resumed session shows its
   history. Delete that folder at any time to erase it.
 
+## The activity feed
+
+- The **Activity** card in the sidebar (on Windows and Linux, the Activity
+  panel above the prompt box) lists the last 20 things PowerUp did: each
+  button or key press, what it did and where it went, and in Remote
+  Control the statuses Claude Code's hooks report. Prompts appear in it
+  exactly as they were sent.
+- The feed is kept **in memory only**. It is never written to disk, never
+  sent to protocol clients or anywhere else, and it is gone when PowerUp
+  quits.
+
 ## Pedal and macro keys
 
 - With **Pedals and Macro Keys** turned on, PowerUp listens for key presses

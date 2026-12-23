@@ -104,6 +104,14 @@ result is reported on screen, never dispatched: nothing is sent, recorded
 or buzzed. It is not "capture", which means voice capture.
 _Avoid_: capture mode, capture-only mode, dry run, preview mode
 
+**Activity feed**:
+The in-memory list of the last 20 presses, each with its control, its
+action, what it did and where it went (the harness or the remote target),
+and in remote mode the statuses Claude Code's hooks report. It is never
+stored or sent. The transcript is the conversation; the feed is what the
+buttons did.
+_Avoid_: log, history (the transcript is the history), event list
+
 **Built-in mode**:
 The control mode in which PowerUp runs the harness itself. The same name on
 every operating system.

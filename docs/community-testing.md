@@ -217,3 +217,18 @@ a throwaway workspace and close it afterwards.
 - [ ] cmux (only if a cmux build runs on your system): Settings → Remote
       lists the workspaces; a prompt sent from PowerUp lands in the chosen
       one. Without cmux, the cmux kind says it couldn't find the cmux CLI.
+
+### Activity panel checks
+
+- [ ] Open **Activity** above the prompt box. Press D-Pad Up: a line
+      says "D-Pad Up · Send prompt → sent "…" to Claude Code".
+- [ ] Hold R2 (or RT), say a sentence, let go: one line says what was sent.
+      Hold and say nothing: "heard nothing". Hold R2 and press L2: "cancelled
+      — two holds at once".
+- [ ] Press the PS (or Xbox) button, or F19 with **Use F13–F24 keys** on:
+      "has no job yet".
+- [ ] The mic button, Ctrl+D and Settings → Buttons' **Test buttons** add
+      no lines. More than 20 presses keep the newest 20.
+- [ ] In Remote Control, a press names the target ("cmux ws 3",
+      "WindowsTerminal" or "frontmost"); a press that can't be delivered
+      adds a "Remote Control · …" line in amber.

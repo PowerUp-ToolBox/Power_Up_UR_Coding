@@ -139,6 +139,22 @@ closed to the tray), so your controller never stays silent without you
 seeing why. The mic button and the ⌘D/Ctrl+D shortcuts keep working while
 it's on; only button presses are tested.
 
+### Seeing what a press did
+
+The **Activity** card in the sidebar, under Controls (on Windows and
+Linux, the **Activity** panel above the prompt box), lists the last 20
+presses, newest first, each as *control · action → what happened*:
+
+- `R2 Trigger · Talk → sent "Run the tests" to Claude Code`
+- `L2 Trigger · Dictate → put "fix the flaky test" in the prompt box`
+- `Cross (✕) · Approve → answered "Yes"`
+- `R2 Trigger · Talk → heard nothing`, or `cancelled — two holds at once`
+- `PS Button · has no job yet` for a button or key with nothing mapped to it
+
+A hold's line appears when its recording ends. The mic button, the
+keyboard shortcuts and test mode add no lines. The feed is kept only
+while PowerUp runs (see [Privacy](privacy.md#the-activity-feed)).
+
 The **All Buttons…** button under the
 Controls card (left sidebar) opens a full cheat-sheet sheet listing every
 button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
