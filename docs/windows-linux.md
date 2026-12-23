@@ -1,8 +1,10 @@
 # PowerUp on Windows and Linux (preview)
 
-The Windows and Linux app is being built ticket by ticket (spec #103). It is
-not packaged yet (installers come with #182 to #184), so for now you build it
-yourself. This page says what works today and how to try it. The
+The Windows and Linux app is released as a Windows zip and a Linux
+AppImage and deb ([Installing a release](#installing-a-release)). To set
+one up from scratch, follow [Getting started on Windows](getting-started-windows.md)
+or [on Linux](getting-started-linux.md). This page says what works on each
+system and how to build it yourself. The
 [parity table](parity.md) matches every macOS screen with its counterpart
 here, and is the checklist to run before a release.
 

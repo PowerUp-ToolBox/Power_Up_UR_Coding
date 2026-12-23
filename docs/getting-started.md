@@ -2,6 +2,9 @@
 
 *[← Back to README](../README.md) · [All docs](../README.md#documentation)*
 
+On Windows or Linux? See [Getting started on Windows](getting-started-windows.md)
+or [Getting started on Linux](getting-started-linux.md).
+
 ## Requirements
 
 - macOS 14 (Sonoma) or later.
