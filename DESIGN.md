@@ -5164,3 +5164,89 @@ npm or the native installer, run `powerup-dev claude` and:
 3. rename the CLI out of the way and run again: the friendly not-found
    message appears.
 
+# v2.35 addendum — Windows speech capture, recognition and the model store (#169)
+
+Spec #102 step 3.1.6. The engine is whisper.cpp's `whisper-cli`, one
+process per utterance, as spike S5 measures it. If S5 picks the platform
+recognizer instead, only the `SpeechRecognizer` implementation changes.
+
+**A. The rules** (`platform::voice`, pure and tested on every OS):
+
+- **`capture_outcome`.** An empty or blank transcript is `NothingHeard`:
+  play `ERROR_HAPTIC` (0.9 for 0.06 s, twice, 0.14 s apart, as in
+  `AppState.errorHaptic`) and send nothing. Any other transcript is
+  `Send`, trimmed.
+- **`long_enough`.** Under 0.3 s of audio, the engine never starts.
+- **`to_capture_rate`.** Channels are averaged and the audio resampled
+  linearly to 16 kHz.
+- **WAV.** `pcm16_wav` writes mono 16-bit PCM; NaN is written as silence.
+- **`whisper_arguments`** are the spike's: `-m -f -l -t -nt -otxt -of`,
+  plus `--prompt`. `whisper_language("zh-CN")` is `zh`; a blank locale
+  means `auto`.
+- **`clean_transcript`** removes whisper's `[…]` and `(…)` markers
+  (`[BLANK_AUDIO]`, `(silence)` and the like), then joins the lines and
+  collapses spaces.
+
+**B. `WhisperRecognizer`** (portable; `WindowsRecognizer` is an alias):
+
+- It writes the 16 kHz WAV to the scratch folder and runs the CLI with no
+  window. Stdout and stderr are each drained by a thread while it waits.
+- A run past the timeout (30 s by default) is killed and reported. A
+  failed run reports its last stderr line.
+- It reads `<prefix>.txt`, then deletes the WAV and the text.
+- A missing model says to download it; it is never fetched on its own.
+
+**C. `CurlModelStore`** (portable; `WindowsModels` is an alias):
+
+- The catalog offers `base` (about 148 MB) and `small` (about 488 MB)
+  from whisper.cpp's model repository.
+- `remote_size` asks the server for the real size (a HEAD request, the
+  last `Content-Length` after redirects), so it can be shown before
+  anything downloads.
+- `download` runs only when called. It runs `curl -fsSL --retry 2` into a
+  `.part` file and reports `(done, total)` every 200 ms from the file's
+  size. It keeps the model only when the byte count matches; otherwise
+  the `.part` is removed and the error is friendly.
+- The models live in `%LOCALAPPDATA%\PowerUp\models`. curl ships with
+  Windows 10 and later, so no TLS code is linked.
+
+**D. `WindowsAudioInput`** (Windows only):
+
+- winmm waveIn records 16 kHz mono 16-bit from `wavein:N` or the default
+  device, with `WAVE_MAPPED` so the driver converts the format.
+- A thread keeps ten 100 ms buffers queued and collects them in order.
+- Stop runs `waveInStop`, then `waveInReset`, drains the last buffers in
+  order, unprepares and closes.
+
+**E. Tests** (`tests/speech.rs`, every OS, a Python fake `whisper-cli`,
+never a real engine or model; on Windows the fake sits behind a `.cmd`
+shim):
+
+- 1 s at 48 kHz is resampled, and the transcript comes back cleaned.
+- 300 KB of stderr is drained without a hang.
+- The argv carries `-l zh`.
+- No temporary files are left behind.
+- A tap never starts the engine and is `NothingHeard`.
+- A hung engine is killed at the timeout.
+- A missing model gives a friendly message.
+- The store, against a local HTTP server: the size comes first, progress
+  rises from `(0, n)` to `(n, n)`, and the model shows as installed. A cut
+  download leaves nothing behind.
+
+**F. The harness.** `powerup-dev models [download ID]` shows the size and
+asks before downloading. `powerup-dev dictate [--device UID] [--model ID]
+[--whisper PATH] [--language L]`: Enter starts and stops, then it prints
+the transcript and the time it took, or "nothing heard".
+
+**G. Left for the maintainer** (with S5's kit):
+
+1. Run `powerup-dev models download small`: the size shows, then the
+   progress.
+2. Run `powerup-dev dictate --whisper <whisper-cli.exe>` and say one of
+   the corpus's mixed Chinese-English sentences: it should be
+   transcribed within S5's budget (median under 2.5 s).
+3. Press Enter twice without speaking: it says "nothing heard".
+
+Where `whisper-cli.exe` comes from in the shipped app (bundled or
+downloaded) is the release tickets' call (#182–#184).
+
