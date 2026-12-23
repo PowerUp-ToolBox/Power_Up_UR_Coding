@@ -10,10 +10,12 @@
 
 mod controllers;
 pub mod devices;
+pub mod injector;
 mod stubs;
 
 pub use controllers::WindowsControllers;
+pub use injector::WindowsInjector;
 pub use stubs::{
-    WindowsAudioInput, WindowsHookHost, WindowsInjector, WindowsModels, WindowsProcesses,
-    WindowsRecognizer, WindowsSockets, WindowsSynthesizer,
+    WindowsAudioInput, WindowsHookHost, WindowsModels, WindowsProcesses, WindowsRecognizer,
+    WindowsSockets, WindowsSynthesizer,
 };

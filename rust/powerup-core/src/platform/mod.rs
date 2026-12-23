@@ -150,9 +150,13 @@ pub enum InjectedKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyStep {
     /// Lift every modifier the person holds, so a held Ctrl never turns
-    /// text into shortcuts (macOS: event flags cleared).
-    ClearModifiers,
-    /// Put the modifiers back as they were.
+    /// text into shortcuts (macOS: event flags cleared). `keep_shift` leaves
+    /// a held Shift down, for Shift+Tab while the person holds Shift
+    /// (macOS: the flags set to Shift alone).
+    ClearModifiers {
+        keep_shift: bool,
+    },
+    /// Put back what the clear lifted.
     RestoreModifiers,
     /// One UTF-16 unit as a Unicode key event; a surrogate pair is two
     /// steps in order, never split across a send.
