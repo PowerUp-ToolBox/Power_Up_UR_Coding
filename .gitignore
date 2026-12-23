@@ -14,4 +14,6 @@ doublecheck-*.md
 
 # Rust workspace build output
 rust/target/
+# Tauri regenerates these per OS on every build.
+rust/powerup-app/gen/
 rust/build/

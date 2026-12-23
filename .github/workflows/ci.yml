@@ -129,6 +129,47 @@ jobs:
           cargo run --locked -p powerup-platform-windows --bin powerup-dev -- devices
           cargo run --locked -p powerup-platform-windows --bin powerup-dev -- controller 0
 
+  # The Tauri app for Windows and Linux (spec #103, DESIGN v2.37). It is
+  # left out of the workspace's default members, so the core's job above
+  # needs no web view toolkit; this job builds, lints and tests it on the
+  # three OSes, and runs the front end's view rules with node's own runner.
+  app:
+    name: Tauri app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup toolchain install
+
+      # Tauri's Linux prerequisites (WebKitGTK 4.1 and friends).
+      - name: Web view toolkit
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+
+      - name: Lint
+        run: cargo clippy -p powerup-app --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test -p powerup-app --locked
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Front-end view rules
+        working-directory: rust/powerup-app
+        run: node --test "ui-tests/*.test.js"
+
   rust-licenses:
     name: Rust licenses
     runs-on: ubuntu-24.04

@@ -37,6 +37,16 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "uniffi_meta" },
     { allow = ["MPL-2.0"], crate = "uniffi_pipeline" },
     { allow = ["MPL-2.0"], crate = "uniffi_udl" },
+    # Tauri v2, the stack ADR 0007 chose for the Windows and Linux app
+    # (powerup-app), pulls these in unmodified: Servo's CSS parser and
+    # selector matcher (tauri-utils' HTML handling, at build time) and
+    # dirs-sys's option-ext. The same file-level case as uniffi, allowed
+    # for these crates only.
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    { allow = ["MPL-2.0"], crate = "selectors" },
 ]
 
 [bans]

@@ -5315,3 +5315,102 @@ microphone, whisper and claude versions. Then each ticket's steps follow,
 each with the expected result and a blank for the observed one. The
 maintainer fills it in on Windows hardware and posts it to #102.
 
+# v2.37 addendum — the Tauri app: scaffold, typed IPC, transcript (#171)
+
+Spec #103 step 3.2.1, under ADR 0007 (Tauri v2, one UI for Windows and
+Linux) and ADR 0012 (the core as a library, a UI per OS).
+
+**A. The crate.**
+
+- `rust/powerup-app` is Tauri 2.13. Its binary is `powerup`, its
+  identifier `com.powerup.claudepad`, the product's stable id.
+- It links `powerup-core` and the platform crate.
+- It is a workspace member but not a default one: the core's CI job and
+  plain `cargo test` need no web view toolkit, and the new `Tauri app` CI
+  job builds, lints and tests it on macOS, Windows and Ubuntu (WebKitGTK
+  4.1).
+- Tauri brings five MPL-2.0 crates: `cssparser`, `cssparser-macros`,
+  `selectors` and `dtoa-short` (Servo's, at build time), and `option-ext`.
+  They are allowed crate by crate in `deny.toml`, on the same reasoning as
+  uniffi.
+
+**B. The IPC.**
+
+- The web view can call two commands, `command(UiCommand)` and
+  `snapshot() -> Snapshot`, and hear one event, `ui-event` (`UiEvent`).
+  Its capability allows only listening for events.
+- A `UiCommand` is one of:
+  - `intent{name, text?}`: a core intent by its Swift case name. Unknown
+    and not-yet-wired names do nothing.
+  - `answerPermission{allow}`
+  - `adoptProject{path}`
+- A `UiEvent` is one of:
+  - `entry{entry}`: a bubble was added.
+  - `transcript{entries}`: the scrollback was replaced.
+  - `live{text}`: the streamed reply so far; empty clears it.
+  - `status{status}`: the pill, harness state, model chip, effort,
+    permission mode, control mode, session id, cost (when reported) and
+    project folder.
+  - `permission{pending?}`
+- **The web view opens no socket.** The CSP is `default-src 'self'`,
+  `script-src 'self'`, `connect-src ipc: http://ipc.localhost`, and none
+  for objects and frames. `tests/no_socket.rs` pins the CSP and scans
+  `ui/` for network APIs and `innerHTML`.
+
+**C. The runtime** (`runtime::Runtime<P: ProcessHost>`) is AppState's
+`execute` for this app:
+
+- The session's effects run in order. Adapter events that an effect
+  produces at once go back into `SessionMachine::harness_event` before the
+  rest. A send to a stopped harness calls `send_refused`.
+- `DeferEffortRestart` runs at the end of the delivery, and the status
+  event is sent only when it changed.
+- Config changes are applied as `applyConfigChange` applies them, then
+  saved.
+- Bubbles are trimmed, empty ones dropped, and the window keeps at most
+  800. They are appended to the project's JSONL transcript in the core's
+  format, and restored at launch and on a project change, with the macOS
+  marker.
+- ACP, speech, haptics, remote mode and summaries come with their tickets.
+  Until then an ACP start says so in an error bubble.
+- `ClaudeDriver` gains `set_permission_mode`.
+
+**D. The store.**
+
+- Windows: `%APPDATA%\PowerUp\config.json` and `transcripts\`.
+- Linux: `$XDG_CONFIG_HOME/PowerUp` (else `~/.config/PowerUp`).
+- Any other OS (a developer's Mac): `PowerUp (Tauri dev)`, never the
+  macOS app's folder.
+- A corrupt config is copied to `config.corrupt.json` before the defaults
+  are used.
+- On a Mac, build with `TAURI_CONFIG='{"identifier":"com.powerup.tauri-dev"}'`
+  so the web view's data stays apart from the macOS app.
+
+**E. The front end** is static files in `ui/`: no framework, no build
+step, no npm dependencies.
+
+- `view.js` holds the pure rules, tested with `node --test "ui-tests/*.test.js"`:
+  - the event reducer, with the 800-bubble cap
+  - the macOS status labels
+  - the five bubble kinds
+  - the header chips, with cost shown only when reported
+  - send enablement
+  - Allow, then Confirm once armed
+  - Enter sends except during IME composition (`isComposing`, keyCode
+    229)
+- `app.js` renders it with `textContent` only.
+- The look is the macOS Theme's colors.
+
+**F. Tests:**
+
+- `tests/ipc.rs`, against `MockProcesses`: a prompt streams into the
+  transcript; a missing CLI gives an error bubble and a refused send;
+  intents reach the harness while unknown ones do nothing; a project's
+  history is restored across runs; a bad folder is an error bubble.
+- `src/store.rs` and `src/ipc.rs` have their own unit tests.
+
+**G. Left for the maintainer:** on Windows, run
+`cargo run -p powerup-app --release`, choose a folder and send a prompt.
+The reply should stream into the window (spec acceptance "streamed replies
+from a real session on Windows").
+

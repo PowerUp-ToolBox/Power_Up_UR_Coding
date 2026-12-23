@@ -1,0 +1,213 @@
+//! Where the app keeps its config and transcripts (DESIGN v2.37):
+//! `%APPDATA%\PowerUp` on Windows, `$XDG_CONFIG_HOME/PowerUp` (else
+//! `~/.config/PowerUp`) on Linux. Elsewhere (a developer's Mac) it is a
+//! folder of its own, `PowerUp (Tauri dev)`, so running the Tauri app
+//! never touches the macOS app's files. The formats are the macOS app's:
+//! the core reads and writes both.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use powerup_core::config::{encode_config, load_config, AppConfig, ConfigLoad};
+use powerup_core::transcript::{
+    entry_line, file_name, load_tail, TranscriptEntry, DEFAULT_RESTORE_COUNT,
+};
+
+/// The app's folder on this OS.
+pub fn default_root() -> PathBuf {
+    let env = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(windows) {
+        env("APPDATA").unwrap_or_default().join("PowerUp")
+    } else if cfg!(target_os = "linux") {
+        env("XDG_CONFIG_HOME")
+            .or_else(|| env("HOME").map(|home| home.join(".config")))
+            .unwrap_or_default()
+            .join("PowerUp")
+    } else {
+        env("HOME")
+            .unwrap_or_default()
+            .join("Library")
+            .join("Application Support")
+            .join("PowerUp (Tauri dev)")
+    }
+}
+
+/// The config file and the transcripts folder under one root.
+#[derive(Debug, Clone)]
+pub struct Store {
+    pub root: PathBuf,
+}
+
+/// Writes `bytes` to `path` through a temporary file beside it.
+fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("tmp");
+    std::fs::write(&temporary, bytes)?;
+    std::fs::rename(&temporary, path)
+}
+
+impl Store {
+    pub fn config_path(&self) -> PathBuf {
+        self.root.join("config.json")
+    }
+
+    pub fn transcript_path(&self, project_dir: &str) -> PathBuf {
+        self.root.join("transcripts").join(file_name(project_dir))
+    }
+
+    /// The stored config, or the defaults when there is none. A corrupt
+    /// file is kept as `config.corrupt.json` and the defaults are used,
+    /// so the person's file is never silently lost.
+    pub fn load_config(&self) -> AppConfig {
+        let path = self.config_path();
+        let Ok(bytes) = std::fs::read(&path) else {
+            return AppConfig::default();
+        };
+        match load_config(&bytes) {
+            ConfigLoad::Loaded { config, .. } => config,
+            ConfigLoad::Corrupt => {
+                let _ = std::fs::copy(&path, self.root.join("config.corrupt.json"));
+                AppConfig::default()
+            }
+        }
+    }
+
+    pub fn save_config(&self, config: &AppConfig) -> Result<(), String> {
+        let text = encode_config(config).map_err(|error| error.to_string())?;
+        write_atomically(&self.config_path(), text.as_bytes()).map_err(|error| error.to_string())
+    }
+
+    /// Appends one entry to a project's transcript.
+    pub fn append_entry(&self, project_dir: &str, entry: &TranscriptEntry) {
+        let Ok(line) = entry_line(entry) else { return };
+        let path = self.transcript_path(project_dir);
+        if let Some(folder) = path.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+
+    /// A project's newest entries, oldest first; an overgrown file is
+    /// rewritten with only its newest ones, as the core says.
+    pub fn load_transcript(&self, project_dir: &str) -> Vec<TranscriptEntry> {
+        let path = self.transcript_path(project_dir);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return Vec::new();
+        };
+        let load = load_tail(&bytes, DEFAULT_RESTORE_COUNT);
+        if let Some(rewrite) = load.rewrite {
+            let _ = write_atomically(&path, rewrite.as_bytes());
+        }
+        load.entries
+    }
+}
+
+/// A random version-4 UUID, uppercase as `uuidString` spells it. Seeded
+/// from std's per-process random hasher keys, the time and a counter: an
+/// entry id, never a secret.
+pub fn new_uuid() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let half = |salt: u64| {
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u128(nanos);
+        hasher.write_u64(count);
+        hasher.write_u64(salt);
+        hasher.finish()
+    };
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&half(1).to_le_bytes());
+    bytes[8..].copy_from_slice(&half(2).to_le_bytes());
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use powerup_core::transcript::TranscriptKind;
+
+    fn sandbox(name: &str) -> Store {
+        let root =
+            std::env::temp_dir().join(format!("powerup-app-store-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        Store { root }
+    }
+
+    #[test]
+    fn config_round_trips_and_a_corrupt_one_is_kept() {
+        let store = sandbox("config");
+        assert_eq!(store.load_config(), AppConfig::default());
+        let config = AppConfig {
+            model: String::from("opus"),
+            ..AppConfig::default()
+        };
+        store.save_config(&config).unwrap();
+        assert_eq!(store.load_config().model, "opus");
+        std::fs::write(store.config_path(), b"not json").unwrap();
+        assert_eq!(store.load_config(), AppConfig::default());
+        assert!(store.root.join("config.corrupt.json").exists());
+        let _ = std::fs::remove_dir_all(&store.root);
+    }
+
+    #[test]
+    fn a_transcript_is_appended_and_read_back() {
+        let store = sandbox("transcript");
+        for (index, text) in ["one", "two / 二"].iter().enumerate() {
+            store.append_entry(
+                "/work/app",
+                &TranscriptEntry {
+                    id: new_uuid(),
+                    kind: TranscriptKind::User,
+                    text: (*text).to_owned(),
+                    date_seconds: 1_700_000_000.0 + index as f64,
+                },
+            );
+        }
+        let entries = store.load_transcript("/work/app");
+        assert_eq!(
+            entries.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(),
+            ["one", "two / 二"]
+        );
+        assert!(store.load_transcript("/elsewhere").is_empty());
+        let _ = std::fs::remove_dir_all(&store.root);
+    }
+
+    #[test]
+    fn uuids_look_like_uuid_string() {
+        let id = new_uuid();
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+        assert!(id
+            .chars()
+            .all(|c| c == '-' || c.is_ascii_hexdigit() && !c.is_ascii_lowercase()));
+        assert_ne!(new_uuid(), new_uuid());
+    }
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PowerUp</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="header" aria-label="Session status">
+    <div class="brand"><span class="bolt" aria-hidden="true">⚡</span> PowerUp</div>
+    <div id="status-pill" class="pill" role="status" aria-live="polite"></div>
+    <div id="chips" class="chips"></div>
+  </header>
+
+  <section id="project-bar" class="project-bar" hidden aria-label="Project folder">
+    <label for="project-path">Choose the project folder Claude Code works in:</label>
+    <div class="row">
+      <input id="project-path" type="text" spellcheck="false" autocomplete="off"
+             placeholder="The folder's full path">
+      <button id="project-use" type="button">Use This Folder</button>
+    </div>
+  </section>
+
+  <section id="permission" class="permission" hidden role="alertdialog" aria-labelledby="permission-title">
+    <div class="permission-text">
+      <div id="permission-title" class="permission-title"></div>
+      <div id="permission-detail" class="permission-detail"></div>
+    </div>
+    <div class="permission-actions">
+      <button id="permission-deny" type="button" class="secondary">Deny</button>
+      <button id="permission-allow" type="button"></button>
+    </div>
+  </section>
+
+  <main id="transcript" class="transcript" aria-label="Transcript" aria-live="polite" tabindex="0">
+    <div id="empty" class="empty">
+      <p>No controller? No problem — everything works from the keyboard.</p>
+      <p>Type a prompt below and press Enter.</p>
+    </div>
+    <ol id="entries" class="entries"></ol>
+    <div id="live" class="bubble assistant live" hidden aria-label="Claude is replying"></div>
+  </main>
+
+  <footer class="composer" aria-label="Prompt">
+    <textarea id="prompt" rows="2" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
+              aria-label="Prompt"></textarea>
+    <div class="composer-actions">
+      <button id="interrupt" type="button" class="secondary" title="Stop the reply">Stop</button>
+      <button id="new-session" type="button" class="secondary" title="Start a new session">New Session</button>
+      <button id="send" type="button">Send</button>
+    </div>
+  </footer>
+</body>
+</html>
