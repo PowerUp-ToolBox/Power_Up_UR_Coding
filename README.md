@@ -13,8 +13,21 @@ The controller's light bar and haptics mirror what your Claude session is
 doing, so you always know at a glance whether it's idle, listening, thinking,
 or speaking.
 
-This is a native macOS app built with SwiftUI. No Xcode project required to
-build it — just Swift Package Manager.
+On macOS it is a native SwiftUI app (no Xcode project required to build it —
+just Swift Package Manager); on Windows and Linux it is a Tauri app built on
+the same Rust core.
+
+## Platforms
+
+| Platform | Get it | Guide |
+|---|---|---|
+| macOS 14 or later | Build from source (`./scripts/build.sh`), or the zip on the Releases page | [Getting started](docs/getting-started.md) |
+| Windows 10 and 11 | `PowerUp-<version>-windows-x64.zip` on the Releases page | [Getting started on Windows](docs/getting-started-windows.md) |
+| Linux (X11 and Wayland) | The `.deb` or `.AppImage` on the Releases page | [Getting started on Linux](docs/getting-started-linux.md) |
+
+Windows and Linux have the conversation, dictation, spoken replies and
+controllers; Remote Control mode is macOS only for now. The
+[parity table](docs/parity.md) lists every difference.
 
 ## The bigger picture
 
@@ -71,6 +84,8 @@ straight to Claude, **⌘↩** sends.
 | Guide | What's in it |
 |---|---|
 | [Getting started](docs/getting-started.md) | Requirements, building, first run, permissions |
+| [Getting started on Windows](docs/getting-started-windows.md) · [on Linux](docs/getting-started-linux.md) | Installing a release, dictation, pairing, udev, the first hands-free loop |
+| [Windows and Linux](docs/windows-linux.md) | What works on each system and desktop, keyboard shortcuts, building it |
 | [Buttons & controls](docs/controls.md) | Full default mapping, dictate→review→send, cycle model/effort/permission, interrupting |
 | [Devices](docs/devices.md) | The three slots, adding a controller with a profile file or a script, the plugin list, testing a device |
 | [Voice & speech](docs/voice.md) | Multilingual read-back, getting a better voice, spoken-length limit |
