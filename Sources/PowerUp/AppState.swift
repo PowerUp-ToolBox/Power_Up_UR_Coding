@@ -382,11 +382,11 @@ final class AppState: ObservableObject {
     // MARK: - Wiring
 
     private func wireController() {
-        controller.onButtonDown = { [weak self] button in
-            self?.handleButtonDown(button)
+        controller.onControlDown = { [weak self] control in
+            self?.handleControlDown(control)
         }
-        controller.onButtonUp = { [weak self] button in
-            self?.handleButtonUp(button)
+        controller.onControlUp = { [weak self] control in
+            self?.handleControlUp(control)
         }
         // A pad that drops mid-hold would otherwise strand the recorder (mic +
         // status wedged): the button's release event never comes. Release any
@@ -632,28 +632,28 @@ final class AppState: ObservableObject {
 
     // MARK: - Button dispatch (device layer → intents)
 
-    private func handleButtonDown(_ button: ControllerButton) {
+    private func handleControlDown(_ control: String) {
         // Resolve through the (profile, control) mapper — the same path every
         // future input surface (HID profiles, virtual devices) routes through.
-        // The DualSense service still speaks the enum; its control ids are the
-        // enum's raw values. Only the controller in the slot delivers presses,
+        // The controller service reports the control id of the pad's profile
+        // (DESIGN v2.20). Only the controller in the slot delivers presses,
         // so its profile is the one to resolve against (DESIGN v2.7 B).
         let action = configStore.config.action(
             onProfile: controller.active?.profileID ?? DeviceProfile.dualSenseID,
-            control: button.rawValue)
-        apply(holdTracker.effect(for: action, control: button.rawValue, phase: .began,
+            control: control)
+        apply(holdTracker.effect(for: action, control: control, phase: .began,
                                  toggleCaptureActive: isToggleCaptureActive))
     }
 
-    private func handleButtonUp(_ button: ControllerButton) {
+    private func handleControlUp(_ control: String) {
         // The tracker ends the capture only for the control that started it,
         // whatever that control is mapped to *now* — so a mapping edit mid-hold
         // can't strand the recorder, and every other release (both releases
         // after a cancel included) does nothing.
         let action = configStore.config.action(
             onProfile: controller.active?.profileID ?? DeviceProfile.dualSenseID,
-            control: button.rawValue)
-        apply(holdTracker.effect(for: action, control: button.rawValue, phase: .ended,
+            control: control)
+        apply(holdTracker.effect(for: action, control: control, phase: .ended,
                                  toggleCaptureActive: isToggleCaptureActive))
     }
 

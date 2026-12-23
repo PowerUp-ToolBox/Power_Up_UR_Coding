@@ -6,6 +6,8 @@ body:
     attributes:
       value: |
         Devices are a core part of the [roadmap](../blob/main/DEVELOPMENT.md). The more connection details you can give, the easier it is to scope.
+
+        Reporting on an Xbox pad or another gamepad PowerUp already supports? Run the [community testing checklist](../blob/main/docs/community-testing.md) and paste the ticked list under "What controls does it have".
   - type: input
     id: device
     attributes:

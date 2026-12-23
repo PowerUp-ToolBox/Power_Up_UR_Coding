@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use powerup_core::hold::HoldState;
 use powerup_core::profile::{
-    built_in_profile, dualsense_profile, ControlKind, DeviceProfile, DUALSENSE_CONTROL_IDS,
-    XBOX_PROFILE_ID,
+    built_in_profile, control_for_element, dualsense_profile, ControlKind, DeviceProfile,
+    DUALSENSE_CONTROL_IDS, XBOX_PROFILE_ID,
 };
 use powerup_core::slots::select_active_controller;
 use serde_json::Value;
@@ -110,6 +110,28 @@ fn built_in_profile_cases() {
             profile,
             "{file} case {:?}: round trip",
             case.name
+        );
+    }
+}
+
+#[test]
+fn element_control_cases() {
+    let file = "element-controls.json";
+    for case in case_table("device", file).cases {
+        let text = |key: &str| {
+            case.input[key]
+                .as_str()
+                .unwrap_or_else(|| panic!("{file} case {:?}: {key} must be a string", case.name))
+        };
+        let actual = match control_for_element(text("profileID"), text("element")) {
+            Some(control) => Value::String(control.to_owned()),
+            None => Value::Null,
+        };
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
         );
     }
 }

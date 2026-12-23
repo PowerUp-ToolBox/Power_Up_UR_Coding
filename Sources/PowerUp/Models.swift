@@ -193,6 +193,23 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
     static func builtIn(id: String) -> DeviceProfile? {
         CoreBridge.builtInProfile(id: id)
     }
+
+    /// The built-in profiles, read from the core once.
+    static let xbox = builtIn(id: xboxID)
+        ?? DeviceProfile(id: xboxID, displayName: "Xbox Controller", controls: [])
+    static let genericGamepad = builtIn(id: genericGamepadID)
+        ?? DeviceProfile(id: genericGamepadID, displayName: "Gamepad", controls: [])
+
+    /// The profile the window and Settings show for `profileID`: the cached
+    /// built-in one, or the DualSense for any other id (the slot empty, a
+    /// profile this build does not know).
+    static func shown(forProfileID profileID: String?) -> DeviceProfile {
+        switch profileID {
+        case xboxID: return xbox
+        case genericGamepadID: return genericGamepad
+        default: return dualSense
+        }
+    }
 }
 
 /// controlId → action; stored per profile id in `AppConfig.deviceMappings`.
@@ -277,9 +294,31 @@ struct AppConfig: Equatable {
 
     /// The action mapped to (profile, control); `.none` when unmapped. The
     /// single resolution point every input surface routes through; the rule
-    /// lives in the Rust core (`mapping::resolve_action`).
+    /// lives in the Rust core (`mapping::resolve_action_or_default`): an
+    /// Xbox or generic pad with nothing stored uses its built-in layout
+    /// (DESIGN v2.20).
     func action(onProfile profileID: String, control controlID: String) -> Action {
-        CoreBridge.action(in: deviceMappings, profileID: profileID, controlID: controlID)
+        CoreBridge.actionOrDefault(in: deviceMappings, profileID: profileID, controlID: controlID)
+    }
+
+    /// The mapping a profile's presses resolve against: what is stored, or —
+    /// for a built-in profile other than the DualSense with nothing stored —
+    /// its built-in layout, the same fallback `action(onProfile:control:)`
+    /// makes. What the Buttons editor shows.
+    func effectiveMapping(forProfile profileID: String) -> DeviceMapping {
+        if let stored = deviceMappings[profileID] { return stored }
+        guard profileID != DeviceProfile.dualSenseID else { return [:] }
+        return AppConfig.defaultMapping(forProfile: profileID) ?? [:]
+    }
+
+    /// Binds one control of one profile. The first edit of a profile that had
+    /// nothing stored saves its whole effective mapping first, so the other
+    /// controls keep the layout they showed instead of becoming unbound.
+    mutating func setAction(_ action: Action, onProfile profileID: String,
+                            control controlID: String) {
+        var mapping = effectiveMapping(forProfile: profileID)
+        mapping[controlID] = action
+        deviceMappings[profileID] = mapping
     }
 
     // MARK: Fixed option sets

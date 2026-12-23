@@ -4,6 +4,21 @@
 
 ## Default button mapping
 
+PowerUp knows three kinds of controller and picks one by itself when a pad
+connects (Settings → Buttons has a tab for each, and every kind keeps its own
+mapping):
+
+- **DualSense** — the PS5 controller (a PS4 DualShock 4 uses the same
+  layout).
+- **Xbox Controller** — Xbox Series X|S and Bluetooth Xbox One pads.
+- **Gamepad** — any other controller macOS recognizes. Its buttons are
+  numbered, because PowerUp can't know how they are labelled.
+
+The three layouts put the same actions in the same places. The tables
+below are the defaults.
+
+### DualSense
+
 | Button | Action |
 |---|---|
 | R2 (trigger) | Push to Talk (hold to record, release to send) |
@@ -25,12 +40,57 @@
 | L2 (trigger) | Dictate to Prompt Box (hold to dictate; nothing is sent) |
 | PS | None (unmapped by default — free for you to use) |
 
+### Xbox controller
+
+| Button | Action |
+|---|---|
+| RT (trigger) | Push to Talk (hold to record, release to send) |
+| A | Approve (sends "Yes") |
+| B | Interrupt (stops Claude's current turn) |
+| X | Send prompt: "Continue" |
+| Y | Stop Speaking |
+| LB | Send Prompt Box |
+| RB | Toggle Speech (TTS on/off) |
+| D-Pad Up / Down / Left / Right | The same four prompts as on the DualSense |
+| Menu | New Session |
+| View | Show Window |
+| Left Stick Click | Cycle Model |
+| Right Stick Click | Cycle Effort |
+| LT (trigger) | Dictate to Prompt Box (hold to dictate; nothing is sent) |
+| Xbox button | None (macOS may take it for itself) |
+
+The Xbox pad has no touchpad, so **Cycle Permission Mode** has no button by
+default; map it to any button you like.
+
+### Other gamepads
+
+| Button | Action |
+|---|---|
+| Right Trigger | Push to Talk (hold to record, release to send) |
+| Button 1 (bottom face button) | Approve (sends "Yes") |
+| Button 2 (right face button) | Interrupt (stops Claude's current turn) |
+| Button 3 (left face button) | Send prompt: "Continue" |
+| Button 4 (top face button) | Stop Speaking |
+| Button 5 (left shoulder) | Send Prompt Box |
+| Button 6 (right shoulder) | Toggle Speech (TTS on/off) |
+| D-Pad Up / Down / Left / Right | The same four prompts as on the DualSense |
+| Start | New Session |
+| Select | Show Window |
+| Left Stick Click | Cycle Model |
+| Right Stick Click | Cycle Effort |
+| Left Trigger | Dictate to Prompt Box (hold to dictate; nothing is sent) |
+| Home | None (macOS may take it for itself) |
+
+Own an Xbox pad or another controller? The
+[community testing checklist](community-testing.md) takes ten minutes and
+is how these layouts get checked on real hardware.
+
 Every mapping is fully customizable from **Settings → Buttons**, including
 retargeting the built-in actions or attaching your own custom prompts.
-"Reset to Defaults" restores the table above at any time. The **All
-Buttons…** button under the Controls card (left sidebar) opens a full
-cheat-sheet sheet listing all 18 controller buttons and whatever each one is
-currently mapped to — handy when you've customized things and forgotten
+"Reset to Defaults" restores that tab's table at any time and leaves the
+other kinds of controller alone. The **All Buttons…** button under the
+Controls card (left sidebar) opens a full cheat-sheet sheet listing every
+button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
 what's where.
 
 > **A note on the PS button.** It ships unmapped by default, so this mostly

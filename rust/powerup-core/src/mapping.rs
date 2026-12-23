@@ -37,6 +37,25 @@ pub fn resolve_action(mappings: &DeviceMappings, profile_id: &str, control_id: &
         .unwrap_or(Action::None)
 }
 
+/// [`resolve_action`], except that a profile added after configs already
+/// existed — the Xbox pad or the generic gamepad — with nothing stored for it
+/// falls back to its built-in layout, so a new kind of pad works before
+/// Settings is opened (DESIGN v2.20). The DualSense never falls back: every
+/// config holds its mapping from the first save on, so a missing one is the
+/// file's own choice, and it resolves to none as it always has.
+pub fn resolve_action_or_default(
+    mappings: &DeviceMappings,
+    profile_id: &str,
+    control_id: &str,
+) -> Action {
+    if profile_id != DUALSENSE_PROFILE_ID && !mappings.contains_key(profile_id) {
+        if let Some(defaults) = built_in_default_mapping(profile_id) {
+            return defaults.get(control_id).cloned().unwrap_or(Action::None);
+        }
+    }
+    resolve_action(mappings, profile_id, control_id)
+}
+
 /// The DualSense layout a fresh config ships with (the v1.3 layout, HK-007).
 /// Every control is listed, the PS button as an explicit none.
 pub fn default_mapping() -> DeviceMapping {

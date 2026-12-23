@@ -50,7 +50,7 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         let harness = FakeHarnessAdapter()
         let app = env.makeAppState(controller: controller, speech: speech, harness: harness)
 
-        controller.onButtonDown?(.r2)
+        controller.onControlDown?("r2")
         XCTAssertTrue(app.isPTTActive)
         await settle(until: speech.isListening)
         XCTAssertTrue(engine.isCapturing, "the hold press began a capture")
@@ -59,7 +59,7 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         engine.emitPartial("fix the")
         XCTAssertEqual(speech.partialTranscript, "fix the")
 
-        controller.onButtonUp?(.r2)
+        controller.onControlUp?("r2")
 
         XCTAssertFalse(app.isPTTActive)
         XCTAssertFalse(speech.isListening)
@@ -78,9 +78,9 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         let harness = FakeHarnessAdapter()
         let app = env.makeAppState(controller: controller, speech: speech, harness: harness)
 
-        controller.onButtonDown?(.r2)
+        controller.onControlDown?("r2")
         await settle(until: speech.isListening)
-        controller.onButtonUp?(.r2)
+        controller.onControlUp?("r2")
 
         XCTAssertFalse(app.isPTTActive)
         XCTAssertTrue(harness.calls.isEmpty)
@@ -96,7 +96,7 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         let harness = FakeHarnessAdapter()
         let app = env.makeAppState(controller: controller, speech: speech, harness: harness)
 
-        controller.onButtonDown?(.r2)
+        controller.onControlDown?("r2")
         await settle(until: !app.isPTTActive)
 
         XCTAssertEqual(engine.calls, [.requestAuthorization], "asked once, never started")
@@ -105,7 +105,7 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         XCTAssertTrue(harness.calls.isEmpty)
 
         // The hold was released by the denial: the trigger's release is a no-op.
-        controller.onButtonUp?(.r2)
+        controller.onControlUp?("r2")
         XCTAssertTrue(harness.calls.isEmpty)
     }
 
@@ -120,14 +120,14 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         let app = env.makeAppState(controller: controller, speech: speech, harness: harness)
         app.draftText = "Please"
 
-        controller.onButtonDown?(.l2)
+        controller.onControlDown?("l2")
         XCTAssertTrue(app.isDraftDictation)
         await settle(until: speech.isListening)
 
         engine.emitPartial("add a")
         XCTAssertEqual(app.draftText, "Please add a", "partials are mirrored live after the typed text")
 
-        controller.onButtonUp?(.l2)
+        controller.onControlUp?("l2")
 
         XCTAssertFalse(app.isPTTActive)
         XCTAssertFalse(app.isDraftDictation)
@@ -146,9 +146,9 @@ final class AppStateVoiceCaptureTests: XCTestCase {
         let app = env.makeAppState(controller: controller, speech: speech, harness: harness)
         app.draftText = "Keep me"
 
-        controller.onButtonDown?(.l2)
+        controller.onControlDown?("l2")
         await settle(until: speech.isListening)
-        controller.onButtonUp?(.l2)
+        controller.onControlUp?("l2")
         engine.endRecognition()
 
         XCTAssertEqual(app.draftText, "Keep me")

@@ -1,0 +1,126 @@
+{
+  "description": "How a (profile, control) press resolves when a built-in profile added after configs existed has nothing stored (DESIGN v2.20): the Xbox pad and the generic gamepad fall back to their built-in layout until the person saves their own mapping; a stored mapping is used as is, never topped up; the DualSense never falls back. Input is {deviceMappings, profile, control} as in resolve-action.json; expected is the action descriptor.",
+  "function": "AppConfig.action(onProfile:control:) — input {deviceMappings, profile, control}, expected the action",
+  "verifiedBy": "DESIGN v2.20; Tests/PowerUpTests/MappingFixtureTests.swift testResolveOrDefaultTable plays it through AppConfig.action(onProfile:control:), which AppState resolves every press with. Rust: rust/powerup-core/tests/mapping.rs resolve_or_default_cases compares mapping::resolve_action_or_default.",
+  "capturedAgainst": "PowerUp core at the #186 branch (stage-4.1.2-macos-profile-selection); written by hand from DESIGN v2.20 and checked against the core",
+  "cases": [
+    {
+      "name": "an Xbox pad with nothing stored uses its layout",
+      "input": {
+        "deviceMappings": "defaults",
+        "profile": "xbox",
+        "control": "rt"
+      },
+      "expected": {
+        "case": "pushToTalk"
+      },
+      "reason": "A fresh or older config stores only the DualSense; an Xbox pad still talks on RT before Settings is opened (spec #106 story 2)."
+    },
+    {
+      "name": "the Xbox button defaults to none",
+      "input": {
+        "deviceMappings": "defaults",
+        "profile": "xbox",
+        "control": "guide"
+      },
+      "expected": {
+        "case": "none"
+      },
+      "reason": "The system may consume the Xbox button, so it ships unbound."
+    },
+    {
+      "name": "a generic gamepad with nothing stored uses its layout",
+      "input": {
+        "deviceMappings": "defaults",
+        "profile": "generic-gamepad",
+        "control": "button-1"
+      },
+      "expected": {
+        "case": "approve"
+      },
+      "reason": "The bottom face button approves on any pad."
+    },
+    {
+      "name": "a stored Xbox mapping wins over the layout",
+      "input": {
+        "deviceMappings": {
+          "dualsense": {
+            "r2": {
+              "case": "pushToTalk"
+            }
+          },
+          "xbox": {
+            "a": {
+              "case": "interrupt"
+            }
+          }
+        },
+        "profile": "xbox",
+        "control": "a"
+      },
+      "expected": {
+        "case": "interrupt"
+      },
+      "reason": "Once the person edits the Xbox mapping, it is theirs (spec #106 story 5)."
+    },
+    {
+      "name": "a stored Xbox mapping is never topped up from the layout",
+      "input": {
+        "deviceMappings": {
+          "dualsense": {
+            "r2": {
+              "case": "pushToTalk"
+            }
+          },
+          "xbox": {
+            "a": {
+              "case": "interrupt"
+            }
+          }
+        },
+        "profile": "xbox",
+        "control": "rt"
+      },
+      "expected": {
+        "case": "none"
+      },
+      "reason": "A stored mapping is the whole mapping: a control it leaves out is unbound, as for the DualSense."
+    },
+    {
+      "name": "the Xbox layout never borrows DualSense bindings",
+      "input": {
+        "deviceMappings": "defaults",
+        "profile": "xbox",
+        "control": "r2"
+      },
+      "expected": {
+        "case": "none"
+      },
+      "reason": "r2 is a DualSense id; the Xbox layout has no such control (ADR 0006)."
+    },
+    {
+      "name": "the DualSense never falls back",
+      "input": {
+        "deviceMappings": {},
+        "profile": "dualsense",
+        "control": "r2"
+      },
+      "expected": {
+        "case": "none"
+      },
+      "reason": "Every config stores the DualSense mapping from its first save, so a missing one is the file's choice and resolves to none, as resolve-action.json pins."
+    },
+    {
+      "name": "an unknown profile has no layout",
+      "input": {
+        "deviceMappings": "defaults",
+        "profile": "pedal",
+        "control": "r2"
+      },
+      "expected": {
+        "case": "none"
+      },
+      "reason": "Only built-in profiles fall back."
+    }
+  ]
+}

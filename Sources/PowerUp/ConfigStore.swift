@@ -139,4 +139,16 @@ final class ConfigStore: ObservableObject {
     func resetMappingToDefault() {
         config.mapping = AppConfig.defaultMapping()
     }
+
+    /// Settings → Buttons' reset for one profile (DESIGN v2.20): the DualSense
+    /// gets its shipped layout back as before; another built-in profile drops
+    /// what was stored, so it falls back to its built-in layout again. Other
+    /// profiles' mappings are untouched.
+    func resetMapping(forProfile profileID: String) {
+        if profileID == DeviceProfile.dualSenseID {
+            resetMappingToDefault()
+        } else {
+            config.deviceMappings[profileID] = nil
+        }
+    }
 }
