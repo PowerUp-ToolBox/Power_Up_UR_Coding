@@ -215,8 +215,8 @@ mod imp {
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId, OpenProcess,
+        QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -287,12 +287,26 @@ mod imp {
         }
     }
 
-    fn program_path(window: HWND) -> String {
+    /// The process a window belongs to.
+    fn window_process(window: HWND) -> u32 {
         let mut process_id = 0u32;
+        // SAFETY: a plain query; a stale handle leaves the id at 0.
+        unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+        process_id
+    }
+
+    /// Whether a window is one of PowerUp's own: typing into it would put
+    /// the text in PowerUp's prompt box, and an Enter would send it back.
+    fn is_own(window: HWND) -> bool {
+        // SAFETY: a plain query.
+        window_process(window) == unsafe { GetCurrentProcessId() }
+    }
+
+    fn program_path(window: HWND) -> String {
+        let process_id = window_process(window);
         // SAFETY: a window handle from EnumWindows; the process handle is
         // closed below.
         unsafe {
-            GetWindowThreadProcessId(window, &mut process_id);
             let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
             if process.is_null() {
                 return String::new();
@@ -317,7 +331,7 @@ mod imp {
         // SAFETY: `context` is the `Search` passed to EnumWindows below,
         // alive for the whole enumeration.
         let search = unsafe { &mut *(context as *mut Search) };
-        if unsafe { IsWindowVisible(window) } == 0 {
+        if unsafe { IsWindowVisible(window) } == 0 || is_own(window) {
             return 1;
         }
         let mut title = [0u16; 512];
@@ -391,6 +405,12 @@ mod imp {
             }
             if let InjectionTarget::App(name) = target {
                 bring_forward(name)?;
+            }
+            // SAFETY: a plain query.
+            if is_own(unsafe { GetForegroundWindow() }) {
+                return Err(PlatformError::Failed(String::from(
+                    "PowerUp's own window is in front — click into your terminal first, then press again.",
+                )));
             }
             let held: Vec<u16> = MODIFIERS
                 .iter()

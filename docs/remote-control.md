@@ -193,8 +193,11 @@ not when it doesn't.
   `gnome-terminal`, `konsole` or `wezterm` on Linux. Part of a window's
   title works too, but a short word can match the wrong window.
 - **Whatever is in front** types into the window that has the focus when
-  you press, so keep the Claude Code session in front. That includes
-  PowerUp's own window, and a password field.
+  you press, so keep the Claude Code session in front. That includes a
+  password field. It never types into PowerUp's own window: when PowerUp
+  is in front, the conversation says so, and nothing is typed. Click into
+  your terminal first, then press again. **A window or program** leaves
+  PowerUp's own windows out of its search too.
 - **cmux** needs the `cmux` command on your PATH. PowerUp checks for it
   when you open Settings → Remote (**Check cmux again** checks once more).
   The cmux app itself is made for macOS; a port or the cmux TUI may work
@@ -226,7 +229,7 @@ If something goes wrong there:
 - **Words land in the wrong window.** Use the program name instead of a
   title word, or use cmux.
 - **Nothing types on Wayland.** Accept your desktop's dialog the first
-  time. If you said no, PowerUp asks again after a restart.
+  time. If you said no, the next press asks again.
 - **The target kind you want says "unavailable here".** On Sway, use cmux,
   or turn on the virtual keyboard in Settings → Remote → On This Desktop.
 

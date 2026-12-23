@@ -393,12 +393,20 @@ fn saved_restore_token() -> Option<String> {
 fn start_remote_worker(app: &AppHandle) -> mpsc::Sender<RemoteJob> {
     let (sink, jobs) = mpsc::channel::<RemoteJob>();
     let handle = app.clone();
+    let windows = app.clone();
     std::thread::spawn(move || {
         let mut worker = RemoteWorker::new(
             StdCommandRunner,
             SystemTypists::new(saved_restore_token()),
             Box::new(|| StdProcesses::new().resolve("cmux")),
-        );
+        )
+        // "Whatever is in front" never types into PowerUp's own window.
+        .with_own_window_check(Box::new(move || {
+            windows
+                .webview_windows()
+                .values()
+                .any(|window| window.is_focused().unwrap_or(false))
+        }));
         for job in jobs {
             let outcome = worker.run(job);
             let events = match handle.state::<Shared>().lock() {

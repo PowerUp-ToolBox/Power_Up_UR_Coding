@@ -359,12 +359,22 @@ impl Typists for SystemTypists {
 /// without a restart.
 pub type CmuxLocator = Box<dyn Fn() -> Option<PathBuf> + Send>;
 
+/// Whether one of PowerUp's own windows has the keyboard focus right now.
+pub type OwnWindowCheck = Box<dyn Fn() -> bool + Send>;
+
+/// What the person is told when "Whatever is in front" would type into
+/// PowerUp itself: its prompt box would take the text, and an Enter would
+/// send it back to remote mode, again and again.
+pub const OWN_WINDOW_IN_FRONT: &str =
+    "PowerUp's own window is in front — click into your terminal first, then press again.";
+
 /// The remote worker: one job at a time, so two presses never interleave
 /// half-typed text (macOS's serial `workQueue`).
 pub struct RemoteWorker<R: CommandRunner, T: Typists> {
     pub runner: R,
     pub typists: T,
     locate_cmux: CmuxLocator,
+    own_window_in_front: OwnWindowCheck,
     /// The restore token last reported (or loaded).
     token_seen: Option<String>,
 }
@@ -376,8 +386,26 @@ impl<R: CommandRunner, T: Typists> RemoteWorker<R, T> {
             runner,
             typists,
             locate_cmux,
+            own_window_in_front: Box::new(|| false),
             token_seen,
         }
+    }
+
+    /// How the worker tells that PowerUp's own window is in front, so
+    /// "Whatever is in front" never types into it (the default: never).
+    pub fn with_own_window_check(mut self, check: OwnWindowCheck) -> Self {
+        self.own_window_in_front = check;
+        self
+    }
+
+    /// "Whatever is in front" refuses to type into PowerUp itself. A named
+    /// window is the platform injector's to pick, and it leaves PowerUp's
+    /// own windows out.
+    fn refuse_own_window(&self, app: Option<&str>) -> Result<(), String> {
+        if app.is_none() && (self.own_window_in_front)() {
+            return Err(String::from(OWN_WINDOW_IN_FRONT));
+        }
+        Ok(())
     }
 
     pub fn run(&mut self, job: RemoteJob) -> RemoteOutcome {
@@ -420,6 +448,7 @@ impl<R: CommandRunner, T: Typists> RemoteWorker<R, T> {
         app: Option<&str>,
         target: &RemoteTarget,
     ) -> Result<(), String> {
+        self.refuse_own_window(app)?;
         let injector = self.typists.injector(target.typing)?;
         type_text(injector, text, submit, &injection_target(app)).map_err(|error| error.to_string())
     }
@@ -430,6 +459,7 @@ impl<R: CommandRunner, T: Typists> RemoteWorker<R, T> {
         app: Option<&str>,
         target: &RemoteTarget,
     ) -> Result<(), String> {
+        self.refuse_own_window(app)?;
         let injector = self.typists.injector(target.typing)?;
         let (key, with_shift) = injected_key(key);
         let steps = key_plan(key, with_shift, injector.shift_held());
@@ -1370,6 +1400,38 @@ mod tests {
             result(worker.run(text("hi", false, target))),
             Err(String::from(TYPING_UNSUPPORTED))
         );
+    }
+
+    #[test]
+    fn whatever_is_in_front_never_types_into_powerup_itself() {
+        // Typed into PowerUp's own prompt box, the text and its Enter would
+        // come straight back as a new remote prompt, in a loop.
+        let in_front = typed(RemoteTarget {
+            route: Route::Injection(None),
+            ..cmux_target(None)
+        });
+        let mut worker = fake_worker(Vec::new()).with_own_window_check(Box::new(|| true));
+        assert_eq!(
+            result(worker.run(text("hello", true, in_front.clone()))),
+            Err(String::from(OWN_WINDOW_IN_FRONT))
+        );
+        let key = RemoteJob::Key {
+            key: RemoteKey::Enter,
+            target: in_front,
+        };
+        assert_eq!(
+            result(worker.run(key)),
+            Err(String::from(OWN_WINDOW_IN_FRONT))
+        );
+        assert!(worker.typists.injector.calls.is_empty(), "nothing typed");
+        // A named window is brought forward first, so PowerUp being in
+        // front is no reason to stop.
+        let named = typed(RemoteTarget {
+            route: Route::Injection(Some(String::from("wezterm"))),
+            ..cmux_target(None)
+        });
+        assert_eq!(result(worker.run(text("hello", true, named))), Ok(()));
+        assert_eq!(worker.typists.injector.calls.len(), 1);
     }
 
     #[test]

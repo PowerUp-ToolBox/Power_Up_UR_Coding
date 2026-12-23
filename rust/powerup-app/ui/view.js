@@ -283,9 +283,10 @@ export function shortcutFor(event) {
   return null;
 }
 
-/** Whether the prompt can be sent: something to send, and a folder to work in. */
+/** Whether the prompt can be sent: something to send, and somewhere for
+ * it to go (a project folder, or remote mode: macOS `canCompose`). */
 export function canSend(text, status) {
-  return typeof text === 'string' && text.trim() !== '' && Boolean(status?.projectDir);
+  return typeof text === 'string' && text.trim() !== '' && canAcceptInput(status);
 }
 
 /** Enter sends unless Shift is held or an input method is composing. */

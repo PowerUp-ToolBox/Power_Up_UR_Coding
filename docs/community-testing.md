@@ -200,6 +200,9 @@ a throwaway workspace and close it afterwards.
 - [ ] Hold L2 and say a sentence: it is typed into the terminal and not
       sent; the conversation says "Dictated into the remote session…".
       Press L1 with PowerUp's prompt box empty: Enter is pressed there.
+- [ ] **Whatever is in front** with PowerUp's own window in front: a press
+      types nothing, and the conversation says to click into your
+      terminal first.
 - [ ] Windows: **A window or program** with `WindowsTerminal` brings it
       forward and types. A terminal run as administrator gives an error
       that says why, unless PowerUp runs as administrator too.

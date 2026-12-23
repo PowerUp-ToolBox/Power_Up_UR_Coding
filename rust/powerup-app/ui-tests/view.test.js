@@ -74,11 +74,16 @@ test('printfFixed rounds the exact value, a tie to even', () => {
   assert.equal(printfFixed(0.99999, 4), '1.0000');
 });
 
-test('send needs text and a project folder', () => {
+test('send needs text and a project folder, or remote mode', () => {
   const status = { projectDir: '/work' };
   assert.equal(canSend('  hi ', status), true);
   assert.equal(canSend('   ', status), false);
   assert.equal(canSend('hi', { projectDir: null }), false);
+  assert.equal(canSend('hi', { projectDir: null, controlMode: 'builtin' }), false);
+  // Remote mode needs no folder: the text is typed into the target, and
+  // L1 never falls through to the empty-box Enter while text is waiting.
+  assert.equal(canSend('hi', { projectDir: null, controlMode: 'remote' }), true);
+  assert.equal(canSend('  ', { projectDir: null, controlMode: 'remote' }), false);
 });
 
 test('Enter sends, but never while an input method composes', () => {

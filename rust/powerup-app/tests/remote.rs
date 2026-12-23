@@ -402,6 +402,82 @@ fn remote_draft_dictation_types_without_enter() {
     assert!(runtime.take_remote_jobs().is_empty());
 }
 
+/// HK-038: where a draft's words go is decided when the hold starts, not
+/// when the transcript arrives (macOS `pttDraftTargetsRemote`).
+#[test]
+fn a_draft_goes_where_its_hold_began() {
+    let set_mode = |runtime: &mut Test, mode: &str| {
+        command(
+            runtime,
+            json!({"type": "updateSettings", "changes": [{"key": "controlMode", "value": mode}]}),
+        );
+    };
+    let toggle = |runtime: &mut Test| {
+        command(runtime, json!({"type": "toggleVoice", "mode": "draft"}));
+    };
+
+    // Began in remote mode, switched to built-in mid-hold: still typed
+    // into the target.
+    let mut began_remote = remote("draft-began-remote");
+    connect(&mut began_remote);
+    toggle(&mut began_remote);
+    set_mode(&mut began_remote, "builtin");
+    toggle(&mut began_remote);
+    assert!(
+        began_remote.take_job().is_some(),
+        "the capture went to the recognizer"
+    );
+    began_remote.take_remote_jobs();
+    let events = wire(&began_remote.transcribed(VoiceMode::Draft, Ok(String::from("fix the bug"))));
+    assert_eq!(
+        began_remote.take_remote_jobs(),
+        [text("fix the bug", false)]
+    );
+    assert!(
+        !events.iter().any(|event| event["type"] == "dictated"),
+        "the local prompt box is left alone"
+    );
+
+    // Began in built-in mode, switched to remote mid-hold: the prompt box.
+    let mut runtime = runtime("draft-began-builtin", |_| {});
+    connect(&mut runtime);
+    command(
+        &mut runtime,
+        json!({"type": "updateSettings", "changes": [
+            {"key": "remoteTargetKind", "value": "cmux"},
+            {"key": "remoteCmuxWorkspace", "value": "workspace:3"},
+        ]}),
+    );
+    toggle(&mut runtime);
+    set_mode(&mut runtime, "remote");
+    toggle(&mut runtime);
+    assert!(
+        runtime.take_job().is_some(),
+        "the capture went to the recognizer"
+    );
+    runtime.take_remote_jobs();
+    let events = wire(&runtime.transcribed(VoiceMode::Draft, Ok(String::from("hello"))));
+    assert!(events.iter().any(|event| event["type"] == "dictated"));
+    assert!(runtime.take_remote_jobs().is_empty());
+}
+
+/// Remote mode needs no project folder: a prompt still becomes a job.
+#[test]
+fn remote_mode_sends_prompts_without_a_project_folder() {
+    let mut runtime = runtime("no-folder", |config| {
+        config.project_dir = None;
+        config.control_mode = String::from("remote");
+        config.remote_target_kind = String::from("cmux");
+        config.remote_cmux_workspace = Some(String::from("workspace:3"));
+    });
+    runtime.take_remote_jobs();
+    command(
+        &mut runtime,
+        json!({"type": "intent", "name": "sendPrompt", "text": "run the tests"}),
+    );
+    assert_eq!(runtime.take_remote_jobs(), [text("run the tests", true)]);
+}
+
 #[test]
 fn an_empty_prompt_box_presses_enter_in_remote_mode_only() {
     let mut runtime = remote("enter");
