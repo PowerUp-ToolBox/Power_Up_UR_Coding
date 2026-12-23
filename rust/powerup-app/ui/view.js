@@ -493,7 +493,7 @@ export const ACTION_GROUPS = [
   ['App', [['showWindow', 'Show Window'], ['none', 'None']]],
 ];
 
-export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad' };
+export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys' };
 
 /** The editor's tab: the one picked, else the slot's controller's profile,
  * else the DualSense (macOS `MappingView.profile`). */
@@ -532,6 +532,7 @@ export function pairingHint(profileId, platform) {
   const system = platform === 'linux' ? 'Linux' : platform === 'macos' ? 'macOS' : 'Windows';
   if (profileId === 'dualsense') {
     return {
+      title: 'How to pair a DualSense',
       steps: [
         'On the controller, hold the PS button and the Create button (left of the touchpad) until the light bar flashes.',
         bluetooth,
@@ -542,6 +543,7 @@ export function pairingHint(profileId, platform) {
   }
   if (profileId === 'xbox') {
     return {
+      title: 'How to pair an Xbox controller',
       steps: [
         'Turn the controller on with the Xbox button, then hold the small pair button on its top edge until the Xbox button flashes quickly.',
         bluetooth,
@@ -551,6 +553,7 @@ export function pairingHint(profileId, platform) {
     };
   }
   return {
+    title: 'How to pair another gamepad',
     steps: [
       'Put the controller in Bluetooth pairing mode — its manual says how (often a held pair or home button until a light flashes).',
       bluetooth,

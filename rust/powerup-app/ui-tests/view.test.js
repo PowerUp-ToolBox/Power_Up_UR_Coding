@@ -222,4 +222,14 @@ test('pairing steps fit the pad and the system', () => {
   assert.match(pairingHint('xbox', 'linux').steps[1], /bluetoothctl/);
   assert.match(pairingHint('xbox', 'windows').note, /Windows overlay/);
   assert.match(pairingHint('something-new', 'windows').note, /any controller Windows recognizes/);
+  assert.equal(pairingHint('xbox', 'windows').title, 'How to pair an Xbox controller');
+  assert.equal(pairingHint('generic-gamepad', 'linux').title, 'How to pair another gamepad');
+});
+
+test('the parity table’s CJK test string passes through whole', () => {
+  // docs/parity.md, "Text and input": every character, nothing cut.
+  const sample = '你好，世界：测试中文输入法。繁體中文：測試。日本語の入力をテストします。한국어 입력 테스트. Emoji 👍🏽 and Latin: déjà vu.';
+  assert.equal(inlineMarkdown(sample).map((run) => run.text).join(''), sample);
+  assert.equal(canSend(sample, { projectDir: '/p' }), true);
+  assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false, 'Enter picks the candidate');
 });

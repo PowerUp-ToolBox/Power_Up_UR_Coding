@@ -2,7 +2,9 @@
 
 The Windows and Linux app is being built ticket by ticket (spec #103). It is
 not packaged yet (installers come with #182 to #184), so for now you build it
-yourself. This page says what works today and how to try it.
+yourself. This page says what works today and how to try it. The
+[parity table](parity.md) matches every macOS screen with its counterpart
+here, and is the checklist to run before a release.
 
 ## What works today
 
@@ -36,13 +38,24 @@ yourself. This page says what works today and how to try it.
 - The permission banner, when an agent asks: Allow becomes Confirm for a
   destructive request, which takes a second press. Only ACP agents ask
   this way, and they reach this app in a later step.
+- The tray icon: Start/Stop Listening (talk to Claude, sent when you stop),
+  Speak Replies, Show PowerUp and Quit PowerUp. Closing the window keeps
+  PowerUp running in the tray, so a controller still works; quit from the
+  tray.
+- Foot pedals and macro pads that send F13–F24 (Settings → Devices →
+  Pedals and Macro Keys). They are off until you turn them on, because
+  while they are on PowerUp takes those keys from every other app, even in
+  the background. They work beside the controller in use; set what each
+  key does in Settings → Buttons → Keys (F13 holds to talk by default).
+- Chinese, Japanese and Korean input: input methods compose in the prompt
+  box, and Enter picks a candidate rather than sending.
 
 Not here yet:
 - Remote Control (typing into another app).
 - ACP agents.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- The tray.
+- Media keys, registered devices and plugins.
 
 Linux has no controllers, dictation or spoken replies yet; they come with
 its own adapters.
@@ -73,6 +86,7 @@ These are the macOS app's shortcuts, with Ctrl in place of ⌘:
 | Ctrl+Shift+D | Talk to Claude: press to start, press again to stop, and what you said is sent at once. |
 | Ctrl+Enter (or Enter) | Send the prompt box. |
 | Ctrl+N | Start a new session. |
+| Ctrl+, | Open Settings. |
 
 Clicking the mic is the same as Ctrl+D. Pressing either shortcut, or the
 mic, while a recording runs stops it.

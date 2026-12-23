@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use powerup_app::ipc::{Snapshot, UiCommand, UiEvent, UiSettings};
+use powerup_app::ipc::{Snapshot, UiCommand, UiEvent, UiSettings, VoiceMode};
 use powerup_app::runtime::{Platform, Runtime, TranscribeJob};
 use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
@@ -15,7 +15,10 @@ use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
 use powerup_platform_windows::{
     CurlModelStore, StdProcesses, WhisperRecognizer, WindowsAudioInput, WindowsControllers,
 };
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// The Output slot's voice: SAPI on Windows; none yet elsewhere (Linux's
 /// is spec step 3.3).
@@ -31,10 +34,186 @@ const INTERNAL_ERROR: &str = "PowerUp hit an internal error; restart it.";
 /// The event every change goes out as.
 const UI_EVENT: &str = "ui-event";
 
+/// The keyboard profile's keys as global shortcuts, by control id.
+const KEYBOARD_KEYS: [(Code, &str); 12] = [
+    (Code::F13, "f13"),
+    (Code::F14, "f14"),
+    (Code::F15, "f15"),
+    (Code::F16, "f16"),
+    (Code::F17, "f17"),
+    (Code::F18, "f18"),
+    (Code::F19, "f19"),
+    (Code::F20, "f20"),
+    (Code::F21, "f21"),
+    (Code::F22, "f22"),
+    (Code::F23, "f23"),
+    (Code::F24, "f24"),
+];
+
+/// The tray's items whose text follows the state.
+struct Tray {
+    listen: MenuItem<Wry>,
+    speak: CheckMenuItem<Wry>,
+}
+
+/// Whether the F13–F24 shortcuts are registered now.
+struct KeysRegistered(Mutex<bool>);
+
 fn emit(app: &AppHandle, events: Vec<UiEvent>) {
+    let follow = events.iter().any(|event| {
+        matches!(
+            event,
+            UiEvent::Voice { .. } | UiEvent::SettingsChanged | UiEvent::Status { .. }
+        )
+    });
     for event in events {
         let _ = app.emit(UI_EVENT, event);
     }
+    if follow {
+        sync_shell(app);
+    }
+}
+
+/// The tray's labels and the global shortcuts follow the runtime. Read
+/// under the lock, applied after it: menu calls hop to the main thread,
+/// which may be waiting for the lock.
+fn sync_shell(app: &AppHandle) {
+    let Ok((listening, speaking, keys)) = app.state::<Shared>().lock().map(|runtime| {
+        let (listening, speaking) = runtime.tray_state();
+        (listening, speaking, runtime.config().keyboard_keys_enabled)
+    }) else {
+        return;
+    };
+    if let Some(tray) = app.try_state::<Tray>() {
+        let _ = tray.listen.set_text(if listening {
+            "Stop Listening"
+        } else {
+            "Start Listening"
+        });
+        let _ = tray.speak.set_checked(speaking);
+    }
+    register_keys(app, keys);
+}
+
+/// Registers the keyboard profile's keys only while they are on (spec
+/// #103: global shortcuts are off by default). A key another app holds is
+/// skipped, and said once.
+fn register_keys(app: &AppHandle, on: bool) {
+    let Some(registered) = app.try_state::<KeysRegistered>() else {
+        return;
+    };
+    let Ok(mut now) = registered.0.lock() else {
+        return;
+    };
+    if *now == on {
+        return;
+    }
+    *now = on;
+    let shortcuts = app.global_shortcut();
+    if !on {
+        let _ = shortcuts.unregister_all();
+        return;
+    }
+    let taken: Vec<&str> = KEYBOARD_KEYS
+        .iter()
+        .filter(|(code, _)| shortcuts.register(Shortcut::new(None, *code)).is_err())
+        .map(|(_, id)| *id)
+        .collect();
+    if !taken.is_empty() {
+        eprintln!(
+            "PowerUp couldn't take these keys, another app holds them: {}",
+            taken.join(", ")
+        );
+    }
+}
+
+/// A shortcut went down or up: the keyboard profile's key.
+fn key_pressed(app: &AppHandle, shortcut: &Shortcut, pressed: bool) {
+    let Some((_, control)) = KEYBOARD_KEYS
+        .iter()
+        .find(|(code, _)| *shortcut == Shortcut::new(None, *code))
+    else {
+        return;
+    };
+    let (events, job) = match app.state::<Shared>().lock() {
+        Ok(mut runtime) => (runtime.key_event(control, pressed), runtime.take_job()),
+        Err(_) => return,
+    };
+    emit(app, events);
+    if let Some(job) = job {
+        transcribe(app.clone(), job);
+    }
+}
+
+/// One command from the tray, as the window would send it.
+fn tray_command(app: &AppHandle, command: UiCommand) {
+    let (events, job) = match app.state::<Shared>().lock() {
+        Ok(mut runtime) => (runtime.command(command), runtime.take_job()),
+        Err(_) => return,
+    };
+    emit(app, events);
+    if let Some(job) = job {
+        transcribe(app.clone(), job);
+    }
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The tray: Start/Stop Listening (talk to Claude, sent when it stops),
+/// Speak Replies, Show PowerUp and Quit. Clicking the icon shows the
+/// window.
+fn build_tray(app: &tauri::App, speaking: bool) -> tauri::Result<()> {
+    let listen = MenuItem::with_id(app, "listen", "Start Listening", true, None::<&str>)?;
+    let speak =
+        CheckMenuItem::with_id(app, "speak", "Speak Replies", true, speaking, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Show PowerUp", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit PowerUp", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&listen, &speak, &separator, &show, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("powerup")
+        .tooltip("PowerUp")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "listen" => tray_command(
+                app,
+                UiCommand::ToggleVoice {
+                    mode: VoiceMode::Send,
+                },
+            ),
+            "speak" => tray_command(
+                app,
+                UiCommand::Intent {
+                    name: String::from("toggleTTS"),
+                    text: None,
+                },
+            ),
+            "show" => show_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    app.manage(Tray { listen, speak });
+    Ok(())
 }
 
 /// Turns a finished capture into text off the runtime's lock, so replies
@@ -72,10 +251,11 @@ fn download(app: AppHandle, id: String) {
                 return;
             }
             reported = percent;
-            if let Ok(mut runtime) = state.lock() {
-                let events = runtime.download_progress(done, total);
-                emit(&app, events);
-            }
+            let events = match state.lock() {
+                Ok(mut runtime) => runtime.download_progress(done, total),
+                Err(_) => return,
+            };
+            emit(&app, events);
         };
         let result = CurlModelStore::default()
             .download(&id, &mut progress)
@@ -137,9 +317,35 @@ fn main() {
     let runtime: Shared = Mutex::new(Runtime::with_platform(platform, config, Some(store)));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    key_pressed(app, shortcut, event.state() == ShortcutState::Pressed)
+                })
+                .build(),
+        )
         .manage(runtime)
+        .manage(KeysRegistered(Mutex::new(false)))
         .invoke_handler(tauri::generate_handler![command, snapshot, settings])
+        .on_window_event(|window, event| {
+            // With a tray, closing the window keeps PowerUp listening in
+            // the background; Quit is in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.app_handle().try_state::<Tray>().is_some() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
+            let speaking = app
+                .state::<Shared>()
+                .lock()
+                .map(|runtime| runtime.tray_state().1)
+                .unwrap_or(true);
+            if let Err(error) = build_tray(app, speaking) {
+                eprintln!("PowerUp runs without a tray icon: {error}");
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let state = handle.state::<Shared>();
@@ -148,6 +354,7 @@ fn main() {
                     .map(|mut runtime| runtime.launch())
                     .unwrap_or_default();
                 emit(&handle, launched);
+                sync_shell(&handle);
                 loop {
                     std::thread::sleep(Duration::from_millis(15));
                     let events = match state.lock() {

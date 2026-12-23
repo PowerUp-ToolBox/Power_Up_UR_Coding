@@ -423,7 +423,11 @@ fn the_buttons_editor_writes_each_profile_mapping_alone() {
     connect(&mut runtime, FIRST);
     let profiles = runtime.settings(Vec::new()).profiles;
     let ids: Vec<&str> = profiles.iter().map(|p| p.profile.id.as_str()).collect();
-    assert_eq!(ids, ["dualsense", "xbox", "generic-gamepad"]);
+    assert_eq!(ids, ["dualsense", "xbox", "generic-gamepad", "keyboard"]);
+    assert!(
+        profiles[3].off,
+        "the keyboard profile is off until its keys are on"
+    );
     let dualsense = &profiles[0];
     assert!(dualsense.in_use, "the slot's controller is a DualSense");
     assert_eq!(
@@ -499,4 +503,41 @@ fn the_buttons_editor_writes_each_profile_mapping_alone() {
         "approve",
         "and shows its built-in layout"
     );
+}
+
+#[test]
+fn keyboard_keys_work_beside_the_slot_only_when_on() {
+    let mut runtime = runtime("keys", |_| {});
+    connect(&mut runtime, FIRST);
+    assert!(
+        runtime.key_event("f13", true).is_empty(),
+        "off by default: nothing happens"
+    );
+    command(
+        &mut runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "keyboardKeysEnabled", "value": true}]}),
+    );
+    let began = wire(&runtime.key_event("f13", true));
+    assert!(
+        began
+            .iter()
+            .any(|event| event["type"] == "voice" && event["voice"]["mode"] == "send"),
+        "F13 holds to talk by default: {began:?}"
+    );
+    press(&mut runtime, FIRST, "r2", false);
+    assert!(
+        runtime.take_job().is_none(),
+        "a pad release never ends the key's hold"
+    );
+    disconnect(&mut runtime, FIRST);
+    assert!(
+        runtime.take_job().is_none(),
+        "nor does the pad leaving (macOS isKeySourceHold)"
+    );
+    runtime.key_event("f13", false);
+    assert!(
+        runtime.take_job().is_some(),
+        "the key's own release ends it"
+    );
+    assert_eq!(runtime.tray_state(), (false, true));
 }

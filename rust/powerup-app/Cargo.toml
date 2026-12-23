@@ -20,8 +20,9 @@ powerup-core = { path = "../powerup-core" }
 powerup-platform-windows = { path = "../powerup-platform-windows" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

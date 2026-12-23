@@ -5720,3 +5720,90 @@ shortcuts), and so do registered devices and the plugin list.
 the notice and the two buzzes. Then rebind a DualSense button in Buttons
 and press it.
 
+# v2.42 addendum — the Tauri app: tray, keyboard-profile keys, CJK, parity table (#176)
+
+Spec #103 step 3.2.6.
+
+**A. The tray.**
+
+- The tray (`tauri` feature `tray-icon`) has four items:
+  - **Start/Stop Listening.** `toggleVoice{mode: send}`: talk to Claude,
+    sent on stop.
+  - **Speak Replies.** A check item; `toggleTTS`.
+  - **Show PowerUp.**
+  - **Quit PowerUp.**
+- Clicking the icon shows the window.
+- The tray's text follows the runtime (`Runtime::tray_state`) after any
+  voice, settings or status event.
+- With a tray, closing the window hides it, so a controller keeps working
+  in the background. Without one (a desktop with no tray), the window
+  closes as before.
+- The menu calls are made after the runtime lock is dropped: they hop to
+  the main thread, which may be waiting for that lock. The download
+  progress callback now drops the lock before emitting, for the same
+  reason.
+
+**B. Keyboard-profile keys.**
+
+- **Off by default.** `keyboardKeysEnabled` (the config's existing
+  `keyboard_keys_enabled`, default false) registers F13–F24 as global
+  shortcuts (`tauri-plugin-global-shortcut`), only while on, as spec #103
+  says. Settings → Devices → Pedals and Macro Keys turns it on, and its
+  copy says the keys are taken from every other app.
+- **Key presses.** `Runtime::key_event(control, pressed)` resolves through
+  the keyboard profile's mapping (`keyboard_default_mapping`: F13
+  push-to-talk …) and the same hold rule as a pad. The hold is owned as
+  `keyboard/<control>`, so it coexists with the Controller slot (the #188
+  decision, macOS `KeySourceService`): a pad's release or departure never
+  ends a key's hold (macOS `isKeySourceHold`).
+- **Taken keys.** A key another app holds is skipped and logged.
+- **The Keys tab.** Settings → Buttons gains it, marked "Off" while the
+  keys are off. Media keys are not here (the parity table).
+
+**C. CJK.**
+
+- **Enter and input methods.** Enter never sends while an input method is
+  composing (`isComposing`, key code 229, from v2.38).
+- **Fonts.** The font stack puts the Simplified Chinese fonts before the
+  Japanese and Korean ones, so Han characters draw in Chinese shapes and
+  kana and Hangul still have a font.
+- **Test string.** The parity table's test string is pinned in the node
+  tests: inline Markdown keeps it whole.
+- **Composition by hand.** Composing with a real input method is a manual
+  check on both systems.
+
+**D. The parity table.** `docs/parity.md` covers:
+
+- every macOS main-window piece, menu item and Settings section, with this
+  app's counterpart, a status (Done, Differs, Not yet, N/A) and a manual
+  check
+- the IME steps
+
+It is spec #103's acceptance checklist, run on Windows and Linux before a
+release.
+
+**E. Also.** The pairing cards' titles come from `pairingHint` ("How to
+pair an Xbox controller").
+
+**F. Tests.**
+
+- `tests/devices.rs`:
+  - The keys do nothing while off.
+  - F13 holds to talk.
+  - A pad's release and departure don't end the key's hold; its own
+    release does.
+  - The keyboard profile is listed, marked off.
+- node:
+  - the CJK string
+  - the pairing titles
+
+**G. Left for the maintainer.**
+
+- **The tray, on Windows and on a Linux desktop.**
+  1. Start Listening, speak, then Stop Listening.
+  2. Toggle Speak Replies.
+  3. Close the window, then Show PowerUp, then Quit.
+- **The keys, on Windows.** Turn them on, then hold a pedal on F13 with
+  another app in front.
+- **The IME steps in `docs/parity.md`**, on Windows and on Linux.
+
