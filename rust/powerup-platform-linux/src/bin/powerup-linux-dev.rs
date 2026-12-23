@@ -8,6 +8,8 @@
 //!   status and it rumbles when push-to-talk starts; any other pad is
 //!   printed as inert. A device the user may not open gets the doctor
 //!   message.
+//! - `powerup-linux-dev type [--app NAME] [--no-enter] TEXT` types into the
+//!   focused window (or NAME's) through XTEST, as remote mode would.
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -15,13 +17,42 @@ use std::time::{Duration, Instant};
 use powerup_core::hold::{HoldEffect, HoldState};
 use powerup_core::intent::ControlPhase;
 use powerup_core::mapping::{default_mapping, resolve_action_or_default, DeviceMappings};
-use powerup_core::platform::drive::{rumble_active, show_status};
-use powerup_core::platform::{ControllerEvent, ControllerHost};
+use powerup_core::platform::drive::{rumble_active, show_status, type_text};
+use powerup_core::platform::{ControllerEvent, ControllerHost, InjectionTarget};
 use powerup_core::profile::DUALSENSE_PROFILE_ID;
 use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
 use powerup_platform_linux::probe::{probe, Session};
-use powerup_platform_linux::LinuxControllers;
+use powerup_platform_linux::{LinuxControllers, X11Injector};
+
+/// Remote mode's typing, for the manual checks. Hold Ctrl while it types
+/// to see that the text stays text.
+fn type_into(arguments: Vec<String>) -> ExitCode {
+    let mut target = InjectionTarget::Foreground;
+    let mut submit = true;
+    let mut words = Vec::new();
+    let mut arguments = arguments.into_iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--app" => target = InjectionTarget::App(arguments.next().unwrap_or_default()),
+            "--no-enter" => submit = false,
+            _ => words.push(argument),
+        }
+    }
+    let text = words.join(" ");
+    // A moment to switch to the window that should get it.
+    if target == InjectionTarget::Foreground {
+        println!("Typing in 3 seconds: focus the window that should get it.");
+        std::thread::sleep(Duration::from_secs(3));
+    }
+    match type_text(&mut X11Injector::new(), &text, submit, &target) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 fn active(host: &dyn ControllerHost) -> Option<String> {
     let connected: Vec<ConnectedController> = host
@@ -146,6 +177,7 @@ fn main() -> ExitCode {
             println!("{}", answer.message);
             ExitCode::SUCCESS
         }
+        Some("type") => type_into(arguments.collect()),
         Some("controller") => {
             let seconds = arguments
                 .next()
@@ -154,7 +186,9 @@ fn main() -> ExitCode {
             controller(seconds)
         }
         _ => {
-            eprintln!("usage: powerup-linux-dev probe | controller [seconds]");
+            eprintln!(
+                "usage: powerup-linux-dev probe | controller [seconds] | type [--app NAME] [--no-enter] TEXT"
+            );
             ExitCode::from(2)
         }
     }

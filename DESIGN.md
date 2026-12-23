@@ -5970,3 +5970,85 @@ doctor message. CI runs it for 0 s on the Linux runner.
    rumbles.
 3. Then with an Xbox pad.
 
+# v2.45 addendum — the X11 injector and key grabs (#179)
+
+Spec #104 step 3.3.3.
+
+**A. Typing.** `X11Injector` implements `Injector` through XTEST
+(`x11rb`, already in the tree through Tauri, with its `xtest` and `xkb`
+features). The core makes the plan as before (`typing_plan`, `key_plan`).
+`xkeys::x_inputs` turns it into X11 requests, a pure function tested on
+every OS:
+
+- **The layout's own key.** A character on a key's first or second level
+  of the first group is pressed directly, with Shift around the second
+  level. This holds only while that group is active (XKB `GetState`; no
+  XKB counts as active).
+- **A spare keycode.** Any other character, or one whose level conflicts
+  with a held Shift, goes through a keycode the map leaves empty and no
+  modifier uses. The keycode is remapped to the character's keysym on
+  both levels, so Shift can't change it, then pressed.
+  - Keysyms are Latin-1 as itself, the rest `0x01000000` plus the code
+    point. A surrogate pair is joined, and a lone surrogate types nothing.
+  - Spares are used in turn. A new round starts after a sync and a 20 ms
+    pause, because a client reads a key through the map as it is when the
+    press arrives.
+  - At the end, after a sync and 50 ms, the used spares are emptied.
+  - A map with no spare gives a friendly error.
+- **Modifiers.** Held Shift, Control and Mod1–Mod5 (never Lock) are lifted
+  and put back after, keeping Shift when the plan says so (`key_plan`). If
+  Alt or Super (Mod1, Mod4) is among them, an empty spare is tapped first,
+  so lifting them alone opens no menu or overview (the Windows `MASK`
+  rule).
+- **Enter after text.** It waits for a sync and 50 ms, as on Windows.
+- **A named target.**
+  - With a window manager, the window is found in `_NET_CLIENT_LIST` and
+    activated with `_NET_ACTIVE_WINDOW` (source 2).
+  - Without one, it is found among the root's viewable children and given
+    the focus with a checked `SetInputFocus`.
+  - The match is `WM_CLASS` (instance or class) or the title, containing
+    the name, ignoring case (the Windows rule, with the class in place of
+    the program).
+- **Errors.** No X display is `Unsupported`; on Wayland the probe picks
+  the portal or cmux instead (#180).
+
+**B. Key grabs.**
+
+- The keyboard profile's F13–F24 keys are already X11 grabs on Linux.
+  `tauri-plugin-global-shortcut` (v2.42) registers them through
+  `global-hotkey`, which uses `XGrabKey` on X11, so no second grab is
+  added.
+- On Wayland that plugin can't see the keys, and #180 brings the Global
+  Shortcuts portal.
+
+**C. The CI test.**
+
+- `tests/xtest.rs` starts an `xterm -class PowerUpXtest` running
+  `read -r line` under Xvfb. It types a mixed string into it through the
+  named target, then reads the line back from a file:
+  - ASCII with Shift
+  - Latin-1 the layout lacks
+  - an em dash
+  - CJK with full-width punctuation
+  - an emoji
+  - shell characters
+- It runs only with `POWERUP_XTEST=1`. The Linux CI runner runs it under
+  `xvfb-run`.
+
+**D. The harness.** `powerup-linux-dev type [--app NAME] [--no-enter]
+TEXT` is the Windows harness's `type`.
+
+**E. Tests.**
+
+- `xkeys.rs`: the map's keys and spares, Shift wrapping, spares in turn
+  with the reuse pause and the reset, a held Shift taking a spare, lifted
+  modifiers with the spare tap, another group, no spare, and window
+  matching.
+- The xterm test on CI.
+
+**F. Left for the maintainer.** On Ubuntu X11:
+
+1. `powerup-linux-dev type --app gnome-terminal "café 你好"` types the
+   text into the terminal.
+2. Dictation lands in a terminal once remote mode reaches this app.
+

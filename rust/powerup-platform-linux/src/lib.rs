@@ -9,8 +9,11 @@
 
 mod controllers;
 pub mod evdev;
+mod injector;
 pub mod probe;
 pub mod sysfs;
+pub mod xkeys;
 
 pub use controllers::LinuxControllers;
+pub use injector::X11Injector;
 pub use probe::{probe, Capabilities, Desktop, KeysPath, Session, SessionType, TypingPath};

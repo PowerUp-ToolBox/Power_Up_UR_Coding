@@ -137,6 +137,16 @@ jobs:
           cargo run --locked -p powerup-platform-linux --bin powerup-linux-dev -- probe
           cargo run --locked -p powerup-platform-linux --bin powerup-linux-dev -- controller 0
 
+      # The XTEST injector against a real X server (DESIGN v2.45): types a
+      # mixed string (CJK, an emoji, shell characters) into an xterm under
+      # Xvfb and reads it back.
+      - name: XTEST typing into an xterm
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xterm
+          xvfb-run -a env POWERUP_XTEST=1 cargo test --locked -p powerup-platform-linux --test xtest -- --nocapture
+
   # The Tauri app for Windows and Linux (spec #103, DESIGN v2.37). It is
   # left out of the workspace's default members, so the core's job above
   # needs no web view toolkit; this job builds, lints and tests it on the
