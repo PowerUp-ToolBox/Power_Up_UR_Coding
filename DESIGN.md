@@ -4929,3 +4929,62 @@ CI runs `controller 0` on the Windows runner.
   turns the light back to green;
 - a second pad prints as inert and stays dark.
 
+# v2.32 addendum — the Windows injector (#166)
+
+Spec #102 step 3.1.3. This addendum amends v2.30 B.
+
+**A. The clear can keep Shift.** The step is now
+`KeyStep::ClearModifiers { keep_shift }`.
+
+- `key_plan` sets `keep_shift` for Shift+Tab while the person holds
+  Shift. An injector that really lifts modifiers, as Windows does, would
+  otherwise release that Shift and send a plain Tab.
+- macOS already behaves this way: it sets the flags to Shift alone.
+- `typing_plan` never keeps Shift.
+
+**B. From plan to key events** (`injector::inputs_for`, pure and tested on
+every OS):
+
+- **ClearModifiers** lifts each held modifier among left/right Ctrl, Alt,
+  Win and Shift. If Alt or Win is among them, the unassigned key `0xE8` is
+  pressed first, so lifting them alone opens neither the Start menu nor a
+  menu bar.
+- **RestoreModifiers** presses back what was lifted, in reverse order.
+- **Unit** is a `KEYEVENTF_UNICODE` down and up. A 2 ms pause comes every
+  20 units, never inside a surrogate pair.
+- **Key** waits 50 ms after text, as macOS does before Enter.
+- **Extended keys.** Right Ctrl, right Alt and both Win keys carry
+  `KEYEVENTF_EXTENDEDKEY`.
+
+**C. `WindowsInjector`** reads the held modifiers with `GetAsyncKeyState`
+and sends one `SendInput` per chunk.
+
+- **Errors.** A short send is UIPI refusing an elevated window, and gets a
+  friendly error.
+- **`InjectionTarget::App(name)`** brings forward the first visible window
+  whose program name (without `.exe`) or title contains the name, ignoring
+  case. A key event comes first, as foreground permission needs, and
+  joining the foreground thread's input is the fallback. If it isn't found
+  or won't come forward, the error is friendly.
+- **Escape** clearing remote turns stays the core's; the injector only
+  types it.
+
+**D. Tests.**
+
+- `tests/typing.rs` plays `text-safety/line-breaks.json` through
+  `typing_plan` and `inputs_for`, with and without Enter.
+- `tests/typing_window.rs` is Windows only. It opens its own edit box and
+  types "a😀b 中文\r\n𝄞 ok" through `SendInput`, then types "ca" with
+  Ctrl held. It asserts that the text arrives whole, flattened, and not
+  turned into shortcuts.
+  - It never types unless its own window is in front.
+  - On CI, failing to come to the front fails the test.
+
+**E. The harness.** `powerup-dev type [--app NAME] [--no-enter] [TEXT]`
+types a mixed-language default plus Enter.
+
+**F. Left for the maintainer.** Run `powerup-dev type --app
+WindowsTerminal` and check that the line arrives whole and is submitted.
+Then run `powerup-dev type` while holding Ctrl, with Notepad in front: the
+text stays text.
+

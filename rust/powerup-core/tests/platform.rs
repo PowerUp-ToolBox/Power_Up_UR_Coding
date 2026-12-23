@@ -81,7 +81,7 @@ fn a_rumble_reaches_only_the_slot_and_only_when_haptics_are_on() {
 fn typing_clears_modifiers_and_sends_one_event_per_utf16_unit() {
     // 😀 is a surrogate pair: two units, in order.
     let steps = typing_plan("hi 😀", true);
-    let mut expected = vec![KeyStep::ClearModifiers];
+    let mut expected = vec![KeyStep::ClearModifiers { keep_shift: false }];
     expected.extend("hi 😀".encode_utf16().map(KeyStep::Unit));
     expected.push(KeyStep::Key(InjectedKey::Enter));
     expected.push(KeyStep::RestoreModifiers);
@@ -137,11 +137,11 @@ fn typing_goes_to_the_target_in_one_plan() {
 }
 
 #[test]
-fn shift_tab_presses_shift_only_when_it_is_not_held() {
+fn shift_tab_presses_shift_only_when_it_is_not_held_and_keeps_a_held_one() {
     assert_eq!(
         key_plan(InjectedKey::Tab, true, false),
         [
-            KeyStep::ClearModifiers,
+            KeyStep::ClearModifiers { keep_shift: false },
             KeyStep::ShiftDown,
             KeyStep::Key(InjectedKey::Tab),
             KeyStep::ShiftUp,
@@ -151,7 +151,7 @@ fn shift_tab_presses_shift_only_when_it_is_not_held() {
     assert_eq!(
         key_plan(InjectedKey::Tab, true, true),
         [
-            KeyStep::ClearModifiers,
+            KeyStep::ClearModifiers { keep_shift: true },
             KeyStep::Key(InjectedKey::Tab),
             KeyStep::RestoreModifiers,
         ]
@@ -159,7 +159,7 @@ fn shift_tab_presses_shift_only_when_it_is_not_held() {
     assert_eq!(
         key_plan(InjectedKey::Escape, false, true),
         [
-            KeyStep::ClearModifiers,
+            KeyStep::ClearModifiers { keep_shift: false },
             KeyStep::Key(InjectedKey::Escape),
             KeyStep::RestoreModifiers,
         ]

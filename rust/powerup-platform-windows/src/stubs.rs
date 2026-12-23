@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use powerup_core::platform::{
-    AudioDevice, AudioInput, HookInstallerHost, InjectionTarget, Injector, KeyStep, ModelInfo,
-    ModelStore, PlatformError, PlatformResult, ProcessEvent, ProcessHost, ProcessId, ProcessSpec,
-    SocketEvent, SocketHost, SpeechRecognizer, SpeechSynthesizer, Voice,
+    AudioDevice, AudioInput, HookInstallerHost, ModelInfo, ModelStore, PlatformError,
+    PlatformResult, ProcessEvent, ProcessHost, ProcessId, ProcessSpec, SocketEvent, SocketHost,
+    SpeechRecognizer, SpeechSynthesizer, Voice,
 };
 use powerup_core::protocol::listener::ConnectionId;
 
@@ -58,19 +58,6 @@ impl SpeechSynthesizer for WindowsSynthesizer {
     }
     fn stop(&mut self) {}
     fn is_speaking(&self) -> bool {
-        false
-    }
-}
-
-/// SendInput, one `KEYEVENTF_UNICODE` event per UTF-16 unit.
-#[derive(Debug, Default)]
-pub struct WindowsInjector;
-
-impl Injector for WindowsInjector {
-    fn perform(&mut self, _steps: &[KeyStep], _target: &InjectionTarget) -> PlatformResult<()> {
-        unsupported("typing into a window")
-    }
-    fn shift_held(&self) -> bool {
         false
     }
 }

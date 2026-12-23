@@ -67,7 +67,7 @@ pub fn typing_plan(text: &str, submit: bool) -> Vec<KeyStep> {
     if flattened.trim().is_empty() {
         return Vec::new();
     }
-    let mut steps = vec![KeyStep::ClearModifiers];
+    let mut steps = vec![KeyStep::ClearModifiers { keep_shift: false }];
     steps.extend(flattened.encode_utf16().map(KeyStep::Unit));
     if submit {
         steps.push(KeyStep::Key(InjectedKey::Enter));
@@ -77,10 +77,12 @@ pub fn typing_plan(text: &str, submit: bool) -> Vec<KeyStep> {
 }
 
 /// The steps for one key, Shift+Tab included: Shift is pressed around Tab
-/// only when it is not already physically down, so the person's own Shift
-/// is never released under them.
+/// only when it is not already physically down, and a held Shift is kept
+/// through the clear, so the person's own Shift is never released under
+/// them and the Tab still has it.
 pub fn key_plan(key: InjectedKey, with_shift: bool, shift_held: bool) -> Vec<KeyStep> {
-    let mut steps = vec![KeyStep::ClearModifiers];
+    let keep_shift = with_shift && shift_held;
+    let mut steps = vec![KeyStep::ClearModifiers { keep_shift }];
     let press_shift = with_shift && !shift_held;
     if press_shift {
         steps.push(KeyStep::ShiftDown);

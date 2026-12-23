@@ -5,9 +5,13 @@
 //!     powerup-dev controller [s]   every control of every pad, for s seconds
 //!                                  (default 60), with the app's slot, hold
 //!                                  and light rules
+//!     powerup-dev type [--app NAME] [--no-enter] [TEXT]
+//!                                  types TEXT (a mixed-language default)
+//!                                  into the window in front after 3 s, or
+//!                                  into NAME's window, then Enter
 //!     powerup-dev help             this list
 //!
-//! A capture, typing and speaking come with their adapters (#166 to #170).
+//! A capture and speaking come with their adapters (#167 to #170).
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -15,12 +19,12 @@ use std::time::{Duration, Instant};
 use powerup_core::hold::{HoldEffect, HoldState};
 use powerup_core::intent::ControlPhase;
 use powerup_core::mapping::{default_mapping, resolve_action_or_default, DeviceMappings};
-use powerup_core::platform::drive::{rumble_active, show_status};
-use powerup_core::platform::{ControllerEvent, ControllerHost};
+use powerup_core::platform::drive::{rumble_active, show_status, type_text};
+use powerup_core::platform::{ControllerEvent, ControllerHost, InjectionTarget};
 use powerup_core::profile::DUALSENSE_PROFILE_ID;
 use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
-use powerup_platform_windows::WindowsControllers;
+use powerup_platform_windows::{WindowsControllers, WindowsInjector};
 
 use powerup_platform_windows::devices::{
     audio_inputs, audio_outputs, game_controllers, likely_profile,
@@ -191,9 +195,56 @@ fn controller(seconds: u64) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Remote mode's typing, for the manual checks: the core's plan through the
+/// Windows injector. Hold Ctrl while it types to see that the text stays
+/// text.
+fn type_into(arguments: &[String]) -> ExitCode {
+    let mut target = InjectionTarget::Foreground;
+    let mut submit = true;
+    let mut words = Vec::new();
+    let mut rest = arguments.iter();
+    while let Some(argument) = rest.next() {
+        match argument.as_str() {
+            "--app" => match rest.next() {
+                Some(name) => target = InjectionTarget::App(name.clone()),
+                None => {
+                    eprintln!("--app needs a name, e.g. --app WindowsTerminal");
+                    return ExitCode::FAILURE;
+                }
+            },
+            "--no-enter" => submit = false,
+            word => words.push(word.to_owned()),
+        }
+    }
+    let text = if words.is_empty() {
+        String::from("PowerUp test: héllo, 你好, こんにちは, 😀👍🏽 𝄞")
+    } else {
+        words.join(" ")
+    };
+    if target == InjectionTarget::Foreground {
+        println!("Click into the window to type into; typing in 3 s…");
+        std::thread::sleep(Duration::from_secs(3));
+    }
+    match type_text(&mut WindowsInjector, &text, submit, &target) {
+        Ok(()) => {
+            println!(
+                "typed {} UTF-16 units{}",
+                text.encode_utf16().count(),
+                if submit { " and Enter" } else { "" }
+            );
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("devices") => devices(),
+        Some("type") => type_into(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("controller") => {
             let seconds = std::env::args()
                 .nth(2)
@@ -208,6 +259,7 @@ fn main() -> ExitCode {
             println!(
                 "powerup-dev controller [s]   show every control of every pad for s seconds (60)"
             );
+            println!("powerup-dev type [--app NAME] [--no-enter] [TEXT]   type into the front window or NAME's");
             ExitCode::SUCCESS
         }
         Some(other) => {

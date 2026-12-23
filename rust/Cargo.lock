@@ -365,6 +365,7 @@ name = "powerup-platform-windows"
 version = "0.1.0"
 dependencies = [
  "powerup-core",
+ "serde_json",
  "windows-sys",
 ]
 
