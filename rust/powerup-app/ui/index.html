@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PowerUp</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="header" aria-label="Session status">
+    <div id="chips-lead" class="chips"></div>
+    <div id="status-pill" class="pill" role="status" aria-live="polite"></div>
+    <div class="spacer"></div>
+    <div id="chips-trail" class="chips"></div>
+    <button id="open-settings" type="button" class="icon-button" title="Settings (Ctrl+,)" aria-label="Settings">⚙</button>
+  </header>
+
+  <section id="project-bar" class="project-bar" hidden aria-label="Project folder">
+    <label for="project-path">Choose the project folder Claude Code works in:</label>
+    <div class="row">
+      <input id="project-path" type="text" spellcheck="false" autocomplete="off"
+             placeholder="The folder's full path">
+      <button id="project-choose" type="button" class="secondary">Choose…</button>
+      <button id="project-use" type="button">Use This Folder</button>
+    </div>
+  </section>
+
+  <section id="permission" class="permission" hidden role="alertdialog" aria-labelledby="permission-text">
+    <span id="permission-icon" class="permission-icon" aria-hidden="true"></span>
+    <div id="permission-text" class="permission-text"></div>
+    <div id="permission-legend" class="permission-legend"></div>
+    <div class="permission-actions">
+      <button id="permission-deny" type="button" class="secondary">Deny</button>
+      <button id="permission-allow" type="button"></button>
+    </div>
+  </section>
+
+  <main id="transcript" class="transcript" aria-label="Transcript" aria-live="polite" tabindex="0">
+    <div id="empty" class="empty"><p id="empty-prompt"></p></div>
+    <ol id="entries" class="entries"></ol>
+    <div id="live" class="entry assistant live" hidden aria-label="Claude is replying">
+      <span class="avatar" aria-hidden="true">✦</span>
+      <div class="column"><div id="live-text" class="bubble"></div><div class="typing" aria-hidden="true"><i></i><i></i><i></i></div></div>
+    </div>
+  </main>
+
+  <footer class="composer" aria-label="Prompt">
+    <div id="notice" class="notice" hidden role="status" aria-live="assertive"></div>
+    <div id="voice-banner" class="voice-banner" hidden role="status" aria-live="polite">
+      <span class="wave" aria-hidden="true">〰</span><span id="voice-banner-text"></span>
+    </div>
+    <div class="composer-row">
+      <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
+      <textarea id="prompt" rows="2" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
+                aria-label="Prompt"></textarea>
+    </div>
+    <div class="composer-actions">
+      <button id="interrupt" type="button" class="secondary" title="Stop the reply">Stop</button>
+      <button id="new-session" type="button" class="secondary" title="Start a new session">New Session</button>
+      <button id="send" type="button">Send</button>
+    </div>
+  </footer>
+
+  <section id="settings" class="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="settings-card">
+      <div class="settings-head">
+        <h2 id="settings-title">Settings</h2>
+        <nav id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></nav>
+        <button id="settings-close" type="button">Done</button>
+      </div>
+      <div id="settings-body" class="settings-body"></div>
+    </div>
+  </section>
+</body>
+</html>

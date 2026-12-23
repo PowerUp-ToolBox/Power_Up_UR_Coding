@@ -9,11 +9,23 @@ PowerUp 把 PS5 的 DualSense 手柄变成 [Claude Code](https://www.anthropic.c
 满意后再编辑、发送。手柄的光条和振动会实时反映 Claude 会话的状态，一眼就能看出
 它是在空闲、聆听、思考还是朗读。
 
-这是一个用 SwiftUI 构建的原生 macOS 应用。构建不需要 Xcode 工程——只要
-Swift Package Manager。
+在 macOS 上，它是用 SwiftUI 构建的原生应用（构建不需要 Xcode 工程——只要
+Swift Package Manager）；在 Windows 和 Linux 上，它是基于同一个 Rust 核心的
+Tauri 应用。
 
 > 注：下方链接的文档目前均为英文。本翻译若与[英文版 README](README.md)
 > 有出入，以英文版为准。
+
+## 支持的平台
+
+| 平台 | 获取方式 | 指南 |
+|---|---|---|
+| macOS 14 或更高版本 | 从源码构建（`./scripts/build.sh`），或 Releases 页面上的 zip | [入门指南](docs/getting-started.md) |
+| Windows 10 和 11 | Releases 页面上的 `PowerUp-<version>-windows-x64.zip` | [Windows 入门指南](docs/getting-started-windows.md) |
+| Linux（X11 和 Wayland） | Releases 页面上的 `.deb` 或 `.AppImage` | [Linux 入门指南](docs/getting-started-linux.md) |
+
+Windows 和 Linux 上已有对话、听写、语音朗读和手柄；远程控制模式目前只支持
+macOS。所有差异见[对照表](docs/parity.md)。
 
 ## 更大的愿景
 
@@ -36,10 +48,10 @@ open build/PowerUp.app    # 务必以 App 包方式启动（macOS 的权限
                           # 与 App 包身份绑定）
 ```
 
-你需要 macOS 14+、已登录的 `claude` CLI，以及 Xcode 命令行工具；推荐搭配
-通过蓝牙配对的 DualSense，但它并非必需——屏幕上的麦克风按钮加键盘就能跑通
-整个流程。首次使用时，请在麦克风和语音识别的权限弹窗中点击允许，并
-选择一个项目文件夹——详见**[入门指南](docs/getting-started.md)**。
+你需要 macOS 14+、已登录的 `claude` CLI，构建时还需要完整的 Xcode 和
+[Rust](https://rustup.rs)；推荐搭配通过蓝牙配对的 DualSense，但它并非
+必需——屏幕上的麦克风按钮加键盘就能跑通整个流程。首次使用时，请在麦克风
+和语音识别的权限弹窗中点击允许，并选择一个项目文件夹——详见**[入门指南](docs/getting-started.md)**。
 
 ## 三个核心按键
 
@@ -65,7 +77,10 @@ open build/PowerUp.app    # 务必以 App 包方式启动（macOS 的权限
 | 指南 | 内容 |
 |---|---|
 | [入门指南](docs/getting-started.md) | 环境要求、构建、首次运行、权限 |
+| [Windows 入门指南](docs/getting-started-windows.md) · [Linux 入门指南](docs/getting-started-linux.md) | 安装发布版、听写、配对、udev、第一次解放双手的对话 |
+| [Windows 和 Linux](docs/windows-linux.md) | 各系统和桌面上能用什么、键盘快捷键、自行构建 |
 | [按键与控制](docs/controls.md) | 完整默认映射、听写→检查→发送、切换模型/思考力度/权限、打断 |
+| [设备](docs/devices.md) | 三个槽位、用配置文件或脚本添加控制器、插件列表、帮忙测试设备 |
 | [语音与朗读](docs/voice.md) | 多语言朗读、换一个更好的嗓音、朗读长度上限 |
 | [编程工具（harness）](docs/harnesses.md) | 驱动 Claude Code 之外的智能体（opencode 及其他 ACP 智能体）、用手柄按键批准工具调用 |
 | [远程控制模式](docs/remote-control.md) | 控制 cmux 或终端里的已有会话、hooks 配置、辅助功能与稳定签名 |

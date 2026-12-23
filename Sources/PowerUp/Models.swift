@@ -1,5 +1,4 @@
 import Foundation
-import AVFAudio
 
 // MARK: - ControllerButton
 
@@ -61,14 +60,11 @@ enum ControllerButton: String, Codable, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Makes `[ControllerButton: Action]` encode as a keyed JSON object
-/// (button name → action) instead of a flat array of alternating keys/values.
-/// The default implementation for String-raw-value types does the work.
-extension ControllerButton: CodingKeyRepresentable {}
-
 // MARK: - Action
 
-enum Action: Codable, Hashable {
+/// A plain value: the Rust core reads actions (slice 2.2) and, since slice
+/// 2.5, writes them into config.json too (`mapping/action-shape.json`).
+enum Action: Hashable {
     case none
     case pushToTalk               // hold to record, release to send transcript to Claude
     case sendPrompt(String)       // send a fixed text prompt to Claude
@@ -114,8 +110,9 @@ enum Action: Codable, Hashable {
     }
 
     /// Actions that record while the button is held and finish on release.
-    /// Everything else fires once, on the way down.
-    var isHoldAction: Bool { self == .pushToTalk || self == .pushToTalkDraft }
+    /// Everything else fires once, on the way down. The rule lives in the
+    /// Rust core (`powerup-core` `Action::is_hold`).
+    var isHoldAction: Bool { CoreBridge.isHold(self) }
 }
 
 /// The pre-v2.7 spelling of `Action`. Kept for one release so an out-of-tree
@@ -141,14 +138,11 @@ struct ControlDescriptor: Codable, Equatable, Hashable, Identifiable {
         /// A profile written before v2.7 may carry the obsolete `"hold"`
         /// value; it reads as a button rather than failing the profile, and
         /// encoding goes through the raw value, which no longer has `hold`.
+        /// The rule lives in the Rust core (`ControlKind::from_wire`).
         init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
             let raw = try container.decode(String.self)
-            if raw == "hold" {
-                self = .button
-                return
-            }
-            guard let kind = Kind(rawValue: raw) else {
+            guard let kind = CoreBridge.controlKind(wireName: raw) else {
                 throw DecodingError.dataCorruptedError(
                     in: container,
                     debugDescription: "Unknown control kind \"\(raw)\"")
@@ -168,9 +162,9 @@ struct ControlDescriptor: Codable, Equatable, Hashable, Identifiable {
     var symbolName: String
 }
 
-/// A device described as data: identity plus its controls. The DualSense
-/// ships as the first built-in profile; HID and virtual devices add theirs
-/// as data later.
+/// A device described as data: identity plus its controls. Three profiles
+/// are built in (DESIGN v2.19): the DualSense, the Xbox pad and a neutral
+/// generic gamepad; HID and virtual devices add theirs as data later.
 struct DeviceProfile: Codable, Equatable, Identifiable {
     let id: String
     var displayName: String
@@ -178,17 +172,85 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
 
     static let dualSenseID = "dualsense"
 
-    /// The built-in profile carrying today's DualSense controls. Descriptor
-    /// values mirror `ControllerButton`'s display metadata, so the serialized
-    /// profile and the Swift enum can never disagree.
-    static let dualSense = DeviceProfile(
-        id: dualSenseID,
-        displayName: "DualSense",
-        controls: ControllerButton.allCases.map {
-            ControlDescriptor(id: $0.rawValue, kind: .button,
-                              displayName: $0.displayName, symbolName: $0.symbolName)
+    /// The built-in profile carrying today's DualSense controls, from the
+    /// Rust core (`profile::dualsense_profile`). Its descriptors mirror
+    /// `ControllerButton`'s display metadata, which DeviceProfileTests pins,
+    /// so the serialized profile and the Swift enum can never disagree. A
+    /// failed core call leaves a profile with no controls, which
+    /// `testDualSenseIDMatchesTheCore` catches.
+    static let dualSense = CoreBridge.dualSenseProfile()
+        ?? DeviceProfile(id: dualSenseID, displayName: "DualSense", controls: [])
+
+    static let xboxID = "xbox"
+    static let genericGamepadID = "generic-gamepad"
+    static let keyboardID = "keyboard"
+    static let mediaKeysID = "media-keys"
+
+    /// The built-in gamepad profiles, DualSense first: what a controller in
+    /// the Controller slot can be.
+    static let gamepadIDs = [dualSenseID, xboxID, genericGamepadID]
+
+    /// Every built-in profile id: the gamepads, then the keyboard (F13–F24)
+    /// and the media keys, which sit beside the slot (DESIGN v2.21).
+    static let builtInIDs = gamepadIDs + [keyboardID, mediaKeysID]
+
+    /// The built-in profile with this id, from the Rust core
+    /// (`profile::built_in_profile`); nil for any other id. Ids are compared
+    /// exactly.
+    static func builtIn(id: String) -> DeviceProfile? {
+        CoreBridge.builtInProfile(id: id)
+    }
+
+    /// The built-in profiles, read from the core once.
+    static let xbox = builtIn(id: xboxID)
+        ?? DeviceProfile(id: xboxID, displayName: "Xbox Controller", controls: [])
+    static let genericGamepad = builtIn(id: genericGamepadID)
+        ?? DeviceProfile(id: genericGamepadID, displayName: "Gamepad", controls: [])
+
+    /// The profile the window and Settings show for `profileID`: the cached
+    /// built-in one, or the DualSense for any other id (the slot empty, a
+    /// profile this build does not know).
+    /// Profiles registered devices brought over the protocol (DESIGN v2.26),
+    /// so the window can name their controls. Kept after the device leaves:
+    /// the same script brings the same profile back.
+    static let registered = RegisteredProfiles()
+
+    static func shown(forProfileID profileID: String?) -> DeviceProfile {
+        if let profileID, let profile = registered[profileID] {
+            return profile
         }
-    )
+        switch profileID {
+        case xboxID: return xbox
+        case genericGamepadID: return genericGamepad
+        case keyboardID: return keyboard
+        case mediaKeysID: return mediaKeys
+        default: return dualSense
+        }
+    }
+
+    static let keyboard = builtIn(id: keyboardID)
+        ?? DeviceProfile(id: keyboardID, displayName: "Keyboard (F13–F24)", controls: [])
+    static let mediaKeys = builtIn(id: mediaKeysID)
+        ?? DeviceProfile(id: mediaKeysID, displayName: "Media Keys", controls: [])
+}
+
+/// The profiles registered devices brought, by id; safe from any thread.
+final class RegisteredProfiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var profiles: [String: DeviceProfile] = [:]
+
+    subscript(id: String) -> DeviceProfile? {
+        get { lock.lock(); defer { lock.unlock() }; return profiles[id] }
+        set { lock.lock(); defer { lock.unlock() }; profiles[id] = newValue }
+    }
+}
+
+extension ControlDescriptor {
+    /// False for F21–F24, which macOS has no key codes for: a keyboard that
+    /// sends them reaches PowerUp only on Windows and Linux (DESIGN v2.22).
+    var isReachableOnMac: Bool {
+        !["f21", "f22", "f23", "f24"].contains(id)
+    }
 }
 
 /// controlId → action; stored per profile id in `AppConfig.deviceMappings`.
@@ -196,14 +258,14 @@ typealias DeviceMapping = [String: Action]
 
 // MARK: - AppConfig
 
-struct AppConfig: Codable, Equatable {
+struct AppConfig: Equatable {
     var projectDir: String?               // absolute path of the coding project; nil = not chosen
     var model: String                     // "default" | "sonnet" | "opus" | "haiku" | "fable"
     var permissionMode: String            // "acceptEdits" (default) | "default" | "plan" | "bypassPermissions"
     var claudePath: String?               // manual override of the claude binary path
     var lastSessionID: String?            // for --resume across app launches
     var ttsEnabled: Bool
-    var ttsRate: Float                    // AVSpeechUtterance rate; default AVSpeechUtteranceDefaultSpeechRate
+    var ttsRate: Float                    // AVSpeechUtterance rate; default 0.5, AVSpeechUtteranceDefaultSpeechRate
     var ttsVoiceID: String?               // AVSpeechSynthesisVoice identifier; nil = best available en voice
     var maxSpokenChars: Int               // cap spoken reply length; 0 = no limit; default 1500
     var speakSummaries: Bool              // long replies: speak a model-written 1-2 sentence conclusion; default false
@@ -215,6 +277,11 @@ struct AppConfig: Codable, Equatable {
     var controllerDeviceID: String?       // Controller slot pin; nil = Automatic (DESIGN v2.7 B)
     var hapticsEnabled: Bool              // default true
     var lightEnabled: Bool                // default true
+    /// F13–F24 from any keyboard, pedal or macropad, beside the Controller
+    /// slot (DESIGN v2.21/v2.22); off by default, written only when on.
+    var keyboardKeysEnabled: Bool = false
+    /// The media keys, taken from other apps while on; off by default.
+    var mediaKeysEnabled: Bool = false
     var effort: String                    // "default" (omit the flag) | "low" | "medium" | "high" | "xhigh"
     var modelCycle: [String]              // aliases the Cycle Model button steps through
 
@@ -239,6 +306,12 @@ struct AppConfig: Codable, Equatable {
     // MARK: Multiple conversations (several folders)
 
     var recentProjectDirs: [String]       // most-recent-first, capped; Cycle Project steps through it
+    /// Registered-device profile ids the person let start the microphone
+    /// (DESIGN v2.26); sorted, written only when not empty.
+    var trustedDeviceProfiles: [String] = []
+    /// Plugins the person turned off, as `<kind>:<id>` keys (DESIGN v2.28);
+    /// pickers hide them. Sorted, written only when not empty.
+    var disabledPlugins: [String] = []
     var sessionIDsByProject: [String: String]  // project path -> resumable session id
 
     /// The mapping truth: profile id → (control id → action). The DualSense
@@ -272,15 +345,39 @@ struct AppConfig: Codable, Equatable {
     }
 
     /// The action mapped to (profile, control); `.none` when unmapped. The
-    /// single resolution point every input surface routes through.
+    /// single resolution point every input surface routes through; the rule
+    /// lives in the Rust core (`mapping::resolve_action_or_default`): an
+    /// Xbox or generic pad with nothing stored uses its built-in layout
+    /// (DESIGN v2.20).
     func action(onProfile profileID: String, control controlID: String) -> Action {
-        deviceMappings[profileID]?[controlID] ?? .none
+        CoreBridge.actionOrDefault(in: deviceMappings, profileID: profileID, controlID: controlID)
+    }
+
+    /// The mapping a profile's presses resolve against: what is stored, or —
+    /// for a built-in profile other than the DualSense with nothing stored —
+    /// its built-in layout, the same fallback `action(onProfile:control:)`
+    /// makes. What the Buttons editor shows.
+    func effectiveMapping(forProfile profileID: String) -> DeviceMapping {
+        if let stored = deviceMappings[profileID] { return stored }
+        guard profileID != DeviceProfile.dualSenseID else { return [:] }
+        return AppConfig.defaultMapping(forProfile: profileID) ?? [:]
+    }
+
+    /// Binds one control of one profile. The first edit of a profile that had
+    /// nothing stored saves its whole effective mapping first, so the other
+    /// controls keep the layout they showed instead of becoming unbound.
+    mutating func setAction(_ action: Action, onProfile profileID: String,
+                            control controlID: String) {
+        var mapping = effectiveMapping(forProfile: profileID)
+        mapping[controlID] = action
+        deviceMappings[profileID] = mapping
     }
 
     // MARK: Fixed option sets
 
-    /// Aliases a fresh config cycles through with the Cycle Model action.
-    static let defaultModelCycle: [String] = ["sonnet", "opus", "haiku", "fable"]
+    /// Aliases a fresh config cycles through with the Cycle Model action
+    /// (the core's list, DESIGN v2.12).
+    static let defaultModelCycle: [String] = CoreBridge.defaultModelCycle()
 
     /// Every value the effort setting can take (`default` = don't pass `--effort`).
     /// "max" is surfaced as **Ultra**: maximum CLI effort plus dynamic
@@ -288,49 +385,42 @@ struct AppConfig: Codable, Equatable {
     /// `claude -p --effort max` is accepted by the CLI.
     static let effortOptions: [String] = ["default", "low", "medium", "high", "xhigh", "max"]
 
-    /// Cycle order for the Cycle Effort action — "default" is not part of it.
-    static let effortCycle: [String] = ["low", "medium", "high", "xhigh", "max"]
+    /// Cycle order for the Cycle Effort action — "default" is not part of it
+    /// (HK-009). The session rules step through it in the core.
+    static let effortCycle: [String] = CoreBridge.effortCycle()
 
     /// Human name for an effort value ("max" reads as Ultra everywhere).
     static func effortDisplayName(_ effort: String) -> String {
-        switch effort {
-        case "default": return "Default"
-        case "low": return "Low"
-        case "medium": return "Medium"
-        case "high": return "High"
-        case "xhigh": return "Extra High"
-        case "max": return "Ultra"
-        default: return effort
-        }
+        CoreBridge.effortDisplayName(effort)
     }
 
     /// Cycle order for the Cycle Permission Mode action. `bypassPermissions` is
     /// deliberately excluded: a stray button press must never turn on
-    /// auto-approve-everything (it stays available in Settings).
-    static let permissionModeCycle: [String] = ["acceptEdits", "plan", "default"]
+    /// auto-approve-everything (it stays available in Settings; HK-008).
+    static let permissionModeCycle: [String] = CoreBridge.permissionModeCycle()
+
+    /// The fixed vocabularies come from the core (`config` module), so a new
+    /// value is added once; the literals are the fallback for a core that
+    /// fails, pinned equal to the core's by AppConfigTests.
+    private static let vocabulary = CoreBridge.configVocabulary()
 
     /// Where controller and voice input is delivered.
-    static let controlModeOptions: [String] = ["builtin", "remote"]
+    static let controlModeOptions: [String] = vocabulary?.controlModes ?? ["builtin", "remote"]
 
     /// Which adapter runs the built-in session.
-    static let harnessKindOptions: [String] = ["claude", "acp"]
+    static let harnessKindOptions: [String] = vocabulary?.harnessKinds ?? ["claude", "acp"]
 
     /// Preset agents the ACP adapter can spawn (plus a custom command).
-    static let acpAgentOptions: [String] = ["opencode", "claudeBridge", "codexBridge", "custom"]
+    static let acpAgentOptions: [String] = vocabulary?.acpAgents
+        ?? ["opencode", "claudeBridge", "codexBridge", "custom"]
 
     static func acpAgentDisplayName(_ agent: String) -> String {
-        switch agent {
-        case "opencode": return "opencode"
-        case "claudeBridge": return "Claude Code (ACP bridge)"
-        case "codexBridge": return "Codex (ACP bridge)"
-        case "custom": return "Custom command"
-        default: return agent
-        }
+        CoreBridge.acpAgentDisplayName(agent)
     }
 
     /// How remote mode reaches the session it drives. cmux (socket, no
     /// permission) comes first; the two keystroke-injection kinds follow.
-    static let remoteTargetKinds: [String] = ["cmux", "app", "frontmost"]
+    static let remoteTargetKinds: [String] = vocabulary?.remoteTargetKinds ?? ["cmux", "app", "frontmost"]
 
     /// Human label for a `remoteTargetKind`, used by the Settings picker.
     static func remoteTargetKindDisplayName(_ kind: String) -> String {
@@ -359,7 +449,15 @@ struct AppConfig: Codable, Equatable {
     /// Port the hook read-back listener binds on 127.0.0.1 by default.
     static let defaultListenerPort: Int = 48738
 
+    /// Every setting at its default. The defaults are the core's
+    /// (`AppConfig::default`), the same on every OS.
     static func defaultConfig() -> AppConfig {
+        CoreBridge.defaultConfig() ?? coreUnavailableDefaults
+    }
+
+    /// Today's defaults as a literal, for a core that fails (it never does
+    /// on this call); AppConfigTests pins it equal to the core's.
+    static let coreUnavailableDefaults: AppConfig = {
         AppConfig(
             projectDir: nil,
             model: "default",
@@ -367,7 +465,7 @@ struct AppConfig: Codable, Equatable {
             claudePath: nil,
             lastSessionID: nil,
             ttsEnabled: true,
-            ttsRate: AVSpeechUtteranceDefaultSpeechRate,
+            ttsRate: 0.5,
             ttsVoiceID: nil,
             maxSpokenChars: 1500,
             speakSummaries: false,
@@ -380,7 +478,7 @@ struct AppConfig: Codable, Equatable {
             hapticsEnabled: true,
             lightEnabled: true,
             effort: "default",
-            modelCycle: defaultModelCycle,
+            modelCycle: ["sonnet", "opus", "haiku", "fable"],
             harnessKind: "claude",
             acpAgent: "opencode",
             acpCustomCommand: "",
@@ -399,172 +497,54 @@ struct AppConfig: Codable, Equatable {
             sessionIDsByProject: [:],
             deviceMappings: defaultDeviceMappings()
         )
-    }
+    }()
 
-    /// The stored default: the DualSense profile carrying `defaultMapping()`
-    /// keyed by control id.
+    /// The stored default: the DualSense profile carrying the v1.3 layout
+    /// keyed by control id. The table lives in the Rust core
+    /// (`mapping::default_mapping`).
     static func defaultDeviceMappings() -> [String: DeviceMapping] {
-        [DeviceProfile.dualSenseID:
-            Dictionary(uniqueKeysWithValues: defaultMapping().map { ($0.key.rawValue, $0.value) })]
+        CoreBridge.defaultDeviceMappings()
     }
 
+    /// The default layout of the built-in profile `profileID`, every control
+    /// listed, none included (`mapping::built_in_default_mapping`); nil for
+    /// an id that is not built in.
+    static func defaultMapping(forProfile profileID: String) -> DeviceMapping? {
+        CoreBridge.builtInDefaultMapping(profileID: profileID)
+    }
+
+    /// The default DualSense layout, keyed by the enum for the Settings editor.
     static func defaultMapping() -> [ControllerButton: Action] {
-        [
-            .r2: .pushToTalk,
-            .cross: .approve,
-            .circle: .interrupt,
-            .square: .sendPrompt("Continue"),
-            .triangle: .stopSpeaking,
-            .l1: .sendDraft,
-            .r1: .toggleTTS,
-            .dpadUp: .sendPrompt("Run the tests and report the results"),
-            .dpadDown: .sendPrompt("Explain what you just did, briefly"),
-            .dpadLeft: .sendPrompt("Undo the last change you made"),
-            .dpadRight: .sendPrompt("Commit the current changes with a good message"),
-            .options: .newSession,
-            .create: .showWindow,
-            .touchpad: .cyclePermissionMode,
-            .l2: .pushToTalkDraft,
-            .l3: .cycleModel,
-            .r3: .cycleEffort,
-            .ps: .none
-        ]
-    }
-
-    /// Explicit keys so the tolerant decoder below and the synthesized encoder
-    /// agree on the on-disk shape.
-    private enum CodingKeys: String, CodingKey {
-        case projectDir, model, permissionMode, claudePath, lastSessionID
-        case ttsEnabled, ttsRate, ttsVoiceID, maxSpokenChars
-        case speakSummaries, summaryModel
-        case localeID, onDeviceRecognition, audioInputUID, audioOutputUID, controllerDeviceID
-        case hapticsEnabled, lightEnabled
-        case effort, modelCycle
-        case harnessKind, acpAgent, acpCustomCommand
-        case controlMode, remoteTargetKind, remoteCmuxWorkspace, remoteCmuxSurface
-        case remoteAppBundleID, remoteCmuxPassword, remoteAutoSubmit, listenerPort, listenerToken
-        case recentProjectDirs, sessionIDsByProject
-        case deviceMappings
-    }
-
-    /// Keys older builds wrote that the tolerant decoder still reads.
-    fileprivate enum LegacyCodingKeys: String, CodingKey {
-        case mapping    // [ControllerButton: Action], pre-ADR-0006
+        var out: [ControllerButton: Action] = [:]
+        for (controlID, action) in defaultDeviceMappings()[DeviceProfile.dualSenseID] ?? [:] {
+            if let button = ControllerButton(rawValue: controlID) { out[button] = action }
+        }
+        return out
     }
 }
 
-// MARK: - Tolerant decoding
-//
-// Declared in an extension so the struct keeps its memberwise initializer.
-// Every key is optional on the way in: a config.json written by an older build
-// (no `effort` / `modelCycle`), or one a user hand-edited into a partial state,
-// still loads with sensible defaults instead of being thrown away. Encoding
-// stays synthesized, so saving always writes the complete, current shape.
+// MARK: - Reading and writing config.json
+
+/// Why a config.json could not be read or written.
+enum ConfigFileError: Error, Equatable {
+    /// Not a config the app can read (ConfigStore moves it aside).
+    case corrupt
+    /// The core failed; never seen in practice, and never taken for a
+    /// corrupt file.
+    case coreUnavailable
+}
+
 extension AppConfig {
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let fallback = AppConfig.defaultConfig()
-
-        func optionalString(_ key: CodingKeys) -> String? {
-            ((try? container.decodeIfPresent(String.self, forKey: key)) ?? nil)
-                .flatMap { $0.isEmpty ? nil : $0 }
+    /// config.json's bytes as the app reads them: the core's reading, every
+    /// key optional and tolerant (DESIGN v2.14, `config/round-trip.json`).
+    /// The file's own decisions (moving a corrupt file aside, the
+    /// pre-profiles copy) are ConfigStore's.
+    static func decoded(from data: Data) throws -> AppConfig {
+        switch CoreBridge.loadConfig(data) {
+        case .loaded(let config, _)?: return config
+        case .corrupt?: throw ConfigFileError.corrupt
+        case nil: throw ConfigFileError.coreUnavailable
         }
-        func value<T: Decodable>(_ key: CodingKeys, _ defaultValue: T) -> T {
-            ((try? container.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? defaultValue
-        }
-        /// For the small fixed-vocabulary settings: an unrecognised value on disk
-        /// (typo, or a setting from a newer build) reads back as the default
-        /// rather than putting the app in a state no code path handles.
-        func option(_ key: CodingKeys, _ allowed: [String], _ defaultValue: String) -> String {
-            let raw = value(key, defaultValue)
-            return allowed.contains(raw) ? raw : defaultValue
-        }
-
-        let port = value(.listenerPort, fallback.listenerPort)
-
-        self.init(
-            projectDir: optionalString(.projectDir),
-            model: value(.model, fallback.model),
-            permissionMode: value(.permissionMode, fallback.permissionMode),
-            claudePath: optionalString(.claudePath),
-            lastSessionID: optionalString(.lastSessionID),
-            ttsEnabled: value(.ttsEnabled, fallback.ttsEnabled),
-            ttsRate: value(.ttsRate, fallback.ttsRate),
-            ttsVoiceID: optionalString(.ttsVoiceID),
-            maxSpokenChars: value(.maxSpokenChars, fallback.maxSpokenChars),
-            speakSummaries: value(.speakSummaries, fallback.speakSummaries),
-            summaryModel: {
-                let raw = value(.summaryModel, fallback.summaryModel)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return raw.isEmpty ? fallback.summaryModel : raw
-            }(),
-            localeID: value(.localeID, fallback.localeID),
-            onDeviceRecognition: value(.onDeviceRecognition, fallback.onDeviceRecognition),
-            audioInputUID: optionalString(.audioInputUID),
-            audioOutputUID: optionalString(.audioOutputUID),
-            controllerDeviceID: optionalString(.controllerDeviceID),
-            hapticsEnabled: value(.hapticsEnabled, fallback.hapticsEnabled),
-            lightEnabled: value(.lightEnabled, fallback.lightEnabled),
-            effort: value(.effort, fallback.effort),
-            modelCycle: value(.modelCycle, fallback.modelCycle),
-            harnessKind: option(.harnessKind, AppConfig.harnessKindOptions, fallback.harnessKind),
-            acpAgent: option(.acpAgent, AppConfig.acpAgentOptions, fallback.acpAgent),
-            acpCustomCommand: value(.acpCustomCommand, fallback.acpCustomCommand),
-            controlMode: option(.controlMode, AppConfig.controlModeOptions, fallback.controlMode),
-            remoteTargetKind: option(.remoteTargetKind, AppConfig.remoteTargetKinds, fallback.remoteTargetKind),
-            remoteCmuxWorkspace: optionalString(.remoteCmuxWorkspace),
-            remoteCmuxSurface: optionalString(.remoteCmuxSurface),
-            remoteAppBundleID: optionalString(.remoteAppBundleID),
-            remoteCmuxPassword: optionalString(.remoteCmuxPassword),
-            remoteAutoSubmit: value(.remoteAutoSubmit, fallback.remoteAutoSubmit),
-            listenerPort: (1...65535).contains(port) ? port : fallback.listenerPort,
-            listenerToken: value(.listenerToken, fallback.listenerToken),
-            recentProjectDirs: value(.recentProjectDirs, fallback.recentProjectDirs),
-            sessionIDsByProject: value(.sessionIDsByProject, fallback.sessionIDsByProject),
-            deviceMappings: {
-                // New shape wins outright when present, decoded per-entry
-                // tolerantly (house rule: unknown types are ignored) — one
-                // unrecognized action, e.g. written by a newer build, drops
-                // that one binding, never the profile or the tree.
-                // Otherwise migrate the legacy button-keyed mapping
-                // losslessly into the DualSense profile. Either way
-                // ConfigStore keeps a one-time backup before the first save
-                // rewrites a file lossily. Neither key → defaults.
-                if let raw = ((try? container.decodeIfPresent(
-                        [String: TolerantDeviceMapping].self, forKey: .deviceMappings)) ?? nil) {
-                    return raw.compactMapValues(\.value)
-                }
-                let legacy = try? decoder.container(keyedBy: AppConfig.LegacyCodingKeys.self)
-                if let old = ((try? legacy?.decodeIfPresent(
-                        [ControllerButton: Action].self, forKey: .mapping)) ?? nil) {
-                    return [DeviceProfile.dualSenseID:
-                        Dictionary(uniqueKeysWithValues: old.map { ($0.key.rawValue, $0.value) })]
-                }
-                return fallback.deviceMappings
-            }()
-        )
-    }
-}
-
-/// Per-entry tolerant wrappers for `deviceMappings`: a malformed or unknown
-/// action (written by a newer build, or hand-edited) drops that one binding —
-/// never the profile, never the whole tree.
-private struct TolerantAction: Decodable {
-    let value: Action?
-    init(from decoder: Decoder) {
-        value = try? Action(from: decoder)
-    }
-}
-
-private struct TolerantDeviceMapping: Decodable {
-    let value: DeviceMapping?
-    init(from decoder: Decoder) {
-        guard let entries = try? [String: TolerantAction](from: decoder) else {
-            value = nil // the profile's value isn't even an object — drop it
-            return
-        }
-        value = entries.compactMapValues(\.value)
     }
 }
 
@@ -590,8 +570,10 @@ enum AppStatus: Equatable {
 
 // MARK: - TranscriptEntry
 
-struct TranscriptEntry: Identifiable, Equatable, Codable {
-    enum Kind: String, Equatable, Codable { case user, assistant, tool, system, error }
+/// One transcript line. Stored as JSON Lines by `TranscriptStore`, whose
+/// line format the Rust core owns (DESIGN v2.14).
+struct TranscriptEntry: Identifiable, Equatable {
+    enum Kind: String, Equatable { case user, assistant, tool, system, error }
 
     let id: UUID
     let kind: Kind
@@ -599,10 +581,15 @@ struct TranscriptEntry: Identifiable, Equatable, Codable {
     let date: Date
 
     init(kind: Kind, text: String) {
-        self.id = UUID()
+        self.init(id: UUID(), kind: kind, text: text, date: Date())
+    }
+
+    /// An entry as it was stored: a transcript line read back from disk.
+    init(id: UUID, kind: Kind, text: String, date: Date) {
+        self.id = id
         self.kind = kind
         self.text = text
-        self.date = Date()
+        self.date = date
     }
 }
 
@@ -612,6 +599,10 @@ enum ClaudeState: Equatable { case stopped, starting, ready, working }
 
 // MARK: - ClaudeEvent
 
+/// What one line of the claude CLI's stream-json output means, as the Rust
+/// core's parser reports it (DESIGN v2.12). The parse-level conversion type:
+/// `ClaudeService` feeds these to the core's adapter, which turns them into
+/// `HarnessEvent`s; the parser tests and `HarnessEvent.from` read them too.
 enum ClaudeEvent: Equatable {
     case ready(sessionID: String, model: String)         // system/init parsed
     case textDelta(String)                               // stream_event text_delta

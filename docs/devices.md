@@ -1,0 +1,99 @@
+# Devices
+
+*[← Back to README](../README.md) · [All docs](../README.md#documentation)*
+
+PowerUp works with more than a DualSense. This guide covers how it picks the
+devices it uses, how to add one without changing any code, and how to help
+test a device the maintainer doesn't own.
+
+## The three slots
+
+PowerUp uses one device in each of three **slots**. Any other device is
+ignored, not merged.
+
+| Slot | What fills it | Where you pick it |
+|---|---|---|
+| **Controller** | The device whose controls fire actions: a gamepad, a foot pedal, a macro pad, a script | Settings → Devices → Controller (Automatic, or a pinned device) |
+| **Input** | The microphone | Settings → Devices |
+| **Output** | The speaker | Settings → Devices |
+
+Your Mac's own keyboard and mouse sit outside the slots and always work. The
+F13–F20 keys and the media keys can work alongside the Controller. See
+[Buttons & controls](controls.md#foot-pedals-and-macro-pads-f13f20).
+
+## What PowerUp knows already
+
+A **profile** describes a kind of controller: its controls, their names and
+glyphs, and its default layout. PowerUp ships five:
+
+| Profile | Covers |
+|---|---|
+| `dualsense` | PS5 DualSense (the light bar and rumble included) |
+| `xbox` | Xbox Wireless Controllers |
+| `generic-gamepad` | Any other gamepad macOS recognises |
+| `keyboard` | F13–F20 from pedals and macro pads that type keys |
+| `media-keys` | Play/pause, next, previous, volume and mute |
+
+**Settings → Plugins** lists them, together with anything you added. Each
+row says where it came from, whether it's on and, for a file that didn't
+load, why. Turning a profile off hides it from the pickers. This is a list,
+not a store: nothing is downloaded or installed from it.
+
+## Adding a device
+
+There are two ways, and neither needs a code change.
+
+### A profile file
+
+Write a JSON file describing the device and drop it in your profiles folder:
+
+| OS | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/PowerUp/Profiles/` |
+
+Windows and Linux get their folders with those apps.
+
+Then press **Rescan** in Settings → Plugins. The format, the match rules
+and a full example are in [Device profile files](profiles.md). The
+[JSON Schema](profile-schema.json) lets your editor check the file as you
+type.
+
+### A script that registers a device
+
+A script or plugin in any language can present itself as a controller over
+the local [PowerUp protocol](protocol.md#devices). It sends its profile, then
+the presses and releases of its controls.
+[`examples/fake-pedal.py`](examples/fake-pedal.py) is a complete one in about
+40 lines of standard-library Python:
+
+```sh
+python3 docs/examples/fake-pedal.py <listener token> [port]
+```
+
+The token is in **Settings → Remote → Read-back**.
+
+- **You stay in charge.** The device joins the Controller menu, but PowerUp
+  uses it only once you pick it there. It can't start the microphone until you
+  turn on **May start the microphone** for it (Settings → Devices or
+  Settings → Plugins).
+- **It hears the status back.** The device is sent a `deviceState` with the
+  status, the light a pad would show and each haptic cue, so a pedal with an
+  LED can mirror PowerUp.
+- **It goes away cleanly.** When the script quits, anything it was holding is
+  let go.
+
+## Testing a device
+
+The maintainer owns a DualSense and nothing else, so every other device is
+checked by people who have one.
+
+- **A gamepad PowerUp already supports** (an Xbox pad or another gamepad).
+  Run its checklist in [Community testing](community-testing.md) and post
+  the results.
+- **A device you'd like supported, and can test.** Open a
+  [device testing issue](https://github.com/PowerUp-ToolBox/Power_Up_UR_Coding/issues/new?template=device_testing.yml)
+  ("I have device X and will test it"). Say how it connects and what controls
+  it has. If you wrote a profile file for it, attach the file.
+- **A device you'd like but can't test.** A
+  [device request](https://github.com/PowerUp-ToolBox/Power_Up_UR_Coding/issues/new?template=device_request.yml)
+  still helps scope it.

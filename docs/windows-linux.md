@@ -1,0 +1,209 @@
+# PowerUp on Windows and Linux (preview)
+
+The Windows and Linux app is released as a Windows zip and a Linux
+AppImage and deb ([Installing a release](#installing-a-release)). To set
+one up from scratch, follow [Getting started on Windows](getting-started-windows.md)
+or [on Linux](getting-started-linux.md). This page says what works on each
+system and how to build it yourself. The
+[parity table](parity.md) matches every macOS screen with its counterpart
+here, and is the checklist to run before a release.
+
+## What works today
+
+- The transcript: your prompts, Claude's replies (streamed as they arrive),
+  tool lines, notes and errors, in the same five kinds of bubbles as the
+  macOS app. Each project folder keeps its own history, restored when you
+  come back.
+- The prompt box: Enter sends, Shift+Enter starts a new line, and Enter
+  waits while an input method (Chinese, Japanese, …) is still composing.
+- Dictation, on Windows and Linux: the mic button, the shortcuts below and
+  a controller's talk triggers.
+- Controllers on Windows: a DualSense, an Xbox pad or another gamepad, with
+  the macOS app's default buttons. The newest one you connect is used
+  (Automatic) unless you choose one in Settings → Devices. Only that one
+  lights up and rumbles.
+- Spoken replies, in a voice that fits each reply's language: Windows'
+  own voices, and speech-dispatcher on Linux.
+- Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Buttons,
+  Feedback and Remote. Buttons changes what each control of a DualSense,
+  an Xbox pad or another gamepad does; each kind keeps its own layout, and
+  **Reset to Defaults** brings back the built-in one. Pairing steps for
+  each kind of pad are there and in Devices.
+- Pressing the other talk trigger while you hold one cancels the recording:
+  nothing is sent, a short notice says so, and the pad buzzes twice. You can choose the project folder there or with **Choose…**, and
+  download a speech model from Settings → Voice.
+- The header: the mode, controller, status, model, effort, permission-mode
+  and cost chips, as in the macOS app (the cost chip hides when the agent
+  reports no cost).
+- Replies with inline formatting (bold, italics, `code`), tool lines and
+  notes. Links show their address when you hover over them; clicking one
+  doesn't open it yet.
+- The permission banner, when an agent asks: Allow becomes Confirm for a
+  destructive request, which takes a second press. Only ACP agents ask
+  this way, and they reach this app in a later step.
+- The tray icon: Start/Stop Listening (talk to Claude, sent when you stop),
+  Speak Replies, Show PowerUp and Quit PowerUp. Closing the window keeps
+  PowerUp running in the tray, so a controller still works; quit from the
+  tray.
+- Foot pedals and macro pads that send F13–F24 (Settings → Devices →
+  Pedals and Macro Keys). They are off until you turn them on, because
+  while they are on PowerUp takes those keys from every other app, even in
+  the background. They work beside the controller in use; set what each
+  key does in Settings → Buttons → Keys (F13 holds to talk by default).
+- Chinese, Japanese and Korean input: input methods compose in the prompt
+  box, and Enter picks a candidate rather than sending.
+
+Not here yet:
+- Remote Control (typing into another app).
+- ACP agents.
+- Summaries of long spoken replies.
+- Choosing a speaker: replies use the system's default one.
+- Media keys, registered devices and plugins.
+
+- Controllers on Linux: a DualSense (light bar and rumble need the udev
+  rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to
+  open a controller, Settings → Devices says so and points at the rule.
+
+## Linux: what works on which desktop
+
+On Linux the same feature can be possible, need your desktop's permission,
+or be impossible, depending on the session. **cmux works everywhere**:
+PowerUp drives it directly, with no typing into other windows, so it is the
+first choice whenever it is installed. PowerUp checks the session when it
+starts and says which of these applies (`powerup-linux-dev probe` prints the
+same).
+
+<!-- probe-matrix:begin (generated from Tests/Fixtures/linux/probe.json) -->
+| Session | Typing into other apps | F13–F24 keys | What PowerUp says |
+|---|---|---|---|
+| Ubuntu on Xorg (X11) | Yes (XTEST) | Yes (key grabs) | PowerUp can type into other apps on this X11 desktop. |
+| X11 started with startx from a console | Yes (XTEST) | Yes (key grabs) | PowerUp can type into other apps on this X11 desktop. |
+| GNOME on Wayland (GNOME 48 or later) | After your desktop's prompt (Remote Desktop portal) | Yes (Global Shortcuts portal) | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings. |
+| GNOME on Wayland, before GNOME 48 | After your desktop's prompt (Remote Desktop portal) | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop. |
+| KDE Plasma on Wayland | After your desktop's prompt (Remote Desktop portal) | Yes (Global Shortcuts portal) | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings. |
+| Sway (wlroots) | No: use cmux | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
+| Sway with cmux installed | No: use cmux | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux is installed, so PowerUp drives it directly: no typing needed. The F13–F24 keys aren't available on this desktop. |
+| Sway with the virtual keyboard allowed | After you allow the virtual keyboard (uinput) | No | PowerUp types into other apps through its virtual keyboard (uinput), as you allowed. The F13–F24 keys aren't available on this desktop. |
+| Sway with the virtual keyboard allowed but no udev rule | No: use cmux | No | PowerUp can't open /dev/uinput for its virtual keyboard. Add the udev rule from the Linux guide, then log out and back in. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
+| Hyprland with its shortcuts portal | No: use cmux | Yes (Global Shortcuts portal) | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys go through your desktop's shortcut settings. |
+| A Wayland display with no session type | No: use cmux | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
+| XWayland: a Wayland session with DISPLAY set | After your desktop's prompt (Remote Desktop portal) | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop. |
+| A text console or SSH (unknown) | No: use cmux | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
+| No session variables at all | No: use cmux | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
+<!-- probe-matrix:end -->
+
+Wayland can't match X11 by design: it has no way for an app to type into
+other windows without the desktop's say (ADR 0009).
+
+- **GNOME and KDE.** PowerUp types through the Remote Desktop portal. Your
+  desktop asks you to allow it the first time, and PowerUp keeps the
+  permission for later runs where the desktop allows. The F13–F24 keys go
+  through the Global Shortcuts portal, which shows its own dialog to
+  confirm them.
+- **Sway and other wlroots desktops.** Settings → Remote says typing is
+  unsupported here, and offers **Use cmux** in one click.
+- **The virtual keyboard (uinput).** A fallback for desktops without the
+  portal. It is off unless you install its udev rule and turn it on in
+  Settings → Remote, because while it is on any program you run could type
+  into every window. It can type only English (US) letters, digits and
+  punctuation.
+- **Bringing a window forward.** On Wayland, PowerUp can't bring another
+  app's window forward; click into it first, or use cmux.
+
+### Controller permissions (udev)
+
+Xbox and other gamepads usually work as they are. For a DualSense's light
+bar and rumble, PowerUp reads the controller's raw HID device, which needs
+a udev rule (without it the buttons still work):
+
+```sh
+sudo cp packaging/linux/70-powerup-controllers.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+Then unplug the controller and plug it in again.
+`powerup-linux-dev controller` prints every press and says if a device
+can't be opened.
+
+### Typing and the F13–F24 keys on X11
+
+On X11, PowerUp types into other apps through XTEST, the same way remote
+mode does on the other systems. It can type any character: one your layout
+lacks goes through a spare key for a moment. Try it with
+`powerup-linux-dev type --app gnome-terminal "hello"`, or leave out
+`--app` to type into whichever window has the focus after three seconds.
+The F13–F24 keys (Settings → Devices) are grabbed from the X server
+while they are on. The virtual keyboard's
+rule is `packaging/linux/71-powerup-uinput.rules`; install it the same way,
+then log out and back in.
+
+## Installing a release
+
+Each release on GitHub has:
+
+- **Windows:** `PowerUp-<version>-windows-x64.zip`. Unzip it anywhere and
+  run `powerup.exe`; it needs Windows 10 or 11 with the WebView2 runtime,
+  which both ship with.
+- **Linux, deb (Ubuntu, Debian):** `sudo apt install ./PowerUp_<version>_amd64.deb`.
+  The install prints how to add the controller rule; it never installs a
+  udev rule by itself. The rules are in `/usr/share/powerup/udev/`.
+- **Linux, AppImage (other distributions):** make it executable and run
+  it. The rules are inside it, in `usr/share/powerup/udev/`; copy them
+  from `packaging/linux/` in the repository instead if that is easier.
+
+Each file has a `.sha256` beside it. Dictation's `whisper-cli` and speech
+model are not in the packages (see [Setting up dictation](#setting-up-dictation)).
+
+## Building it
+
+You need Rust (rustup), and on Linux WebKitGTK 4.1
+(`sudo apt install libwebkit2gtk-4.1-dev`). From the repository:
+
+```sh
+cd rust
+cargo run -p powerup-app --release
+```
+
+The first time, paste the full path of your project folder into the bar at
+the top and choose **Use This Folder**. Claude Code starts there.
+
+Settings and transcripts are kept in `%APPDATA%\PowerUp` on Windows and
+`~/.config/PowerUp` on Linux.
+
+## Keyboard shortcuts
+
+These are the macOS app's shortcuts, with Ctrl in place of ⌘:
+
+| Shortcut | What it does |
+|---|---|
+| Ctrl+D | Dictate into the prompt box: press to start, press again to stop. Nothing is sent until you send it. |
+| Ctrl+Shift+D | Talk to Claude: press to start, press again to stop, and what you said is sent at once. |
+| Ctrl+Enter (or Enter) | Send the prompt box. |
+| Ctrl+N | Start a new session. |
+| Ctrl+, | Open Settings. |
+
+Clicking the mic is the same as Ctrl+D. Pressing either shortcut, or the
+mic, while a recording runs stops it.
+
+## Setting up dictation
+
+Dictation runs on your computer with [whisper.cpp](https://github.com/ggerganov/whisper.cpp);
+nothing you say leaves the machine. It needs two things:
+
+1. **whisper.cpp's `whisper-cli`.** On Windows, `whisper-cli.exe` comes
+   in a whisper.cpp release. On Linux, build it from whisper.cpp (or use
+   your distribution's package). Put it next to PowerUp or in a folder on
+   your PATH.
+2. **A speech model**, downloaded once from **Settings → Voice**. `small`
+   (about 490 MB) hears better and `base` (about 150 MB) is quicker.
+   Nothing is downloaded until you press **Download**.
+
+If either is missing, the app says which one when you press the mic. If
+nothing was heard, nothing happens: no empty prompt is sent.
+
+On Linux the microphone is recorded with `parecord` (PulseAudio and
+PipeWire both answer it), else `pw-record`, else `arecord`. Ubuntu's
+desktop has `parecord` already; elsewhere it is in `pulseaudio-utils`. The
+Input picker lists what `pactl` reports. Spoken replies use
+speech-dispatcher's `spd-say`, installed on Ubuntu's desktop; elsewhere,
+install `speech-dispatcher`.

@@ -1,0 +1,100 @@
+# Getting started on Linux
+
+*[← Back to README](../README.md) · [All docs](../README.md#documentation) · [macOS](getting-started.md) · [Windows](getting-started-windows.md)*
+
+This guide goes from a fresh Ubuntu desktop to the full hands-free loop:
+hold a trigger, speak, hear Claude answer. It takes about ten minutes,
+most of it building whisper.cpp and downloading the speech model. Other
+distributions work the same way with their own package names.
+
+## Requirements
+
+- A 64-bit desktop with glibc 2.35 or newer (Ubuntu 22.04 and later,
+  Debian 12, Fedora 36 and later), on X11 or Wayland. What works on which
+  desktop is in the [probe table](windows-linux.md#linux-what-works-on-which-desktop).
+- The `claude` CLI installed and logged in: `claude` should work in a new
+  terminal. See the [Claude Code docs](https://docs.claude.com/claude-code).
+- Optionally, a controller (see [Pairing a controller](#pairing-a-controller)).
+  Every control also works from the [keyboard and mouse](windows-linux.md#keyboard-shortcuts).
+
+## Installing
+
+From the project's GitHub **Releases** page:
+
+- **Ubuntu and Debian:** download `PowerUp_<version>_amd64.deb`, then
+  ```sh
+  sudo apt install ./PowerUp_*_amd64.deb
+  ```
+  The install prints how to add the controller rule (next section). It
+  also pulls in speech-dispatcher (spoken replies) and `pulseaudio-utils`
+  (the microphone) where they are missing.
+- **Other distributions:** download the `.AppImage`, then
+  `chmod +x PowerUp_*.AppImage` and run it. Install `speech-dispatcher`
+  and `pulseaudio-utils` (or `pipewire`'s `pw-record`) from your
+  distribution.
+
+## Controller permissions (udev)
+
+Xbox pads and most gamepads work as they are. For a DualSense's light bar
+and rumble, install PowerUp's udev rule once:
+
+```sh
+sudo cp /usr/share/powerup/udev/70-powerup-controllers.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+With the AppImage, copy the rule from `packaging/linux/` in the
+repository instead. Then unplug the controller and plug it in again.
+PowerUp's Settings → Devices says if a controller still can't be opened,
+and why.
+
+## Setting up dictation
+
+Dictation runs on your computer with whisper.cpp; nothing you say leaves
+the machine.
+
+1. Build `whisper-cli` (it takes a few minutes):
+   ```sh
+   sudo apt install build-essential cmake git
+   git clone https://github.com/ggml-org/whisper.cpp
+   cmake -S whisper.cpp -B whisper.cpp/build
+   cmake --build whisper.cpp/build -j --config Release
+   mkdir -p ~/.local/bin && cp whisper.cpp/build/bin/whisper-cli ~/.local/bin/
+   ```
+   `~/.local/bin` is on Ubuntu's PATH from your next login (or run
+   `source ~/.profile` and start PowerUp from that terminal).
+2. In PowerUp, open **Settings** (the ⚙ button, or Ctrl+,) → **Voice**,
+   and choose **Download** next to a model: `base` (about 150 MB) is
+   quicker, `small` (about 490 MB) hears better.
+
+## Pairing a controller
+
+Open **Settings → Bluetooth**, turn it on, and put the pad in pairing
+mode. The Devices tab in PowerUp's Settings shows the same steps whenever
+no controller is connected.
+
+- **DualSense (PS5):** hold **PS** and **Create** (left of the touchpad)
+  until the light bar flashes, then pick "Wireless Controller". A USB-C
+  cable works too.
+- **Xbox:** hold the small **pair** button on the pad's top edge until the
+  Xbox button flashes quickly, then pick "Xbox Wireless Controller".
+- **Any other gamepad:** put it in pairing mode as its manual says.
+
+## First run
+
+1. In the bar at the top of the window, paste the full path of your
+   project folder (for example `/home/you/code/my-app`) and choose **Use
+   This Folder**. Claude Code starts there.
+2. **The hands-free loop.** Hold **R2** (RT on an Xbox pad) and say "List
+   the files in this project". Let go: what you said is sent, and the
+   reply is read aloud. Press **Triangle** (Y) to stop the voice, and
+   **Cross** (A) to approve when Claude asks.
+3. No controller? **Ctrl+Shift+D** starts and stops the same loop from the
+   keyboard.
+
+## Next steps
+
+- [Buttons and controls](controls.md).
+- [Windows and Linux](windows-linux.md): typing into other apps on X11
+  and Wayland, the F13–F24 keys, and cmux.
+- [Troubleshooting](troubleshooting.md#linux).

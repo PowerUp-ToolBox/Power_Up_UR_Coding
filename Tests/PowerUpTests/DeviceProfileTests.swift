@@ -24,6 +24,14 @@ final class DeviceProfileTests: XCTestCase {
         }
     }
 
+    /// The profile comes from the Rust core while its id stays a Swift
+    /// literal; they must agree, and a failed bridge call (which leaves a
+    /// profile with no controls) must not go unnoticed.
+    func testDualSenseIDMatchesTheCore() {
+        XCTAssertEqual(DeviceProfile.dualSense.id, DeviceProfile.dualSenseID)
+        XCTAssertFalse(DeviceProfile.dualSense.controls.isEmpty)
+    }
+
     // MARK: v2.7 A - the control kind set is button | axis | key
 
     /// A profile written before v2.7 could carry `"kind": "hold"`. Whether an
@@ -107,7 +115,7 @@ final class DeviceProfileTests: XCTestCase {
     }
 
     func testEncodeWritesDeviceMappingsAndNoLegacyKey() throws {
-        let data = try JSONEncoder().encode(AppConfig.defaultConfig())
+        let data = try ConfigStore.encode(AppConfig.defaultConfig())
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNotNil(object["deviceMappings"], "new shape must be written")
         XCTAssertNil(object["mapping"], "legacy key must not be written")
@@ -116,7 +124,7 @@ final class DeviceProfileTests: XCTestCase {
     func testRoundTripPreservesForeignProfiles() throws {
         var config = AppConfig.defaultConfig()
         config.deviceMappings["streamdeck-test"] = ["key-1": .approve, "key-2": .interrupt]
-        let decoded = try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(config))
+        let decoded = try AppConfig.decoded(from: ConfigStore.encode(config))
         XCTAssertEqual(decoded.deviceMappings["streamdeck-test"]?["key-1"], .approve)
         XCTAssertEqual(decoded.deviceMappings["streamdeck-test"]?["key-2"], .interrupt)
         XCTAssertEqual(decoded.deviceMappings[DeviceProfile.dualSenseID],
@@ -140,7 +148,7 @@ final class DeviceProfileTests: XCTestCase {
     """.utf8)
 
     func testLegacyMappingMigratesLosslessly() throws {
-        let config = try JSONDecoder().decode(AppConfig.self, from: legacyFixture)
+        let config = try AppConfig.decoded(from: legacyFixture)
         let migrated = try XCTUnwrap(config.deviceMappings[DeviceProfile.dualSenseID])
         XCTAssertEqual(migrated["r2"], .pushToTalk)
         XCTAssertEqual(migrated["cross"], .approve)
@@ -152,8 +160,8 @@ final class DeviceProfileTests: XCTestCase {
     }
 
     func testMigratedConfigEncodesInNewShapeOnly() throws {
-        let config = try JSONDecoder().decode(AppConfig.self, from: legacyFixture)
-        let data = try JSONEncoder().encode(config)
+        let config = try AppConfig.decoded(from: legacyFixture)
+        let data = try ConfigStore.encode(config)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNotNil(object["deviceMappings"])
         XCTAssertNil(object["mapping"])
@@ -166,13 +174,13 @@ final class DeviceProfileTests: XCTestCase {
             "mapping": {"cross": {"approve": {}}}
         }
         """.utf8)
-        let config = try JSONDecoder().decode(AppConfig.self, from: both)
+        let config = try AppConfig.decoded(from: both)
         XCTAssertEqual(config.action(onProfile: DeviceProfile.dualSenseID, control: "cross"),
                        .interrupt)
     }
 
     func testNeitherKeyFallsBackToDefaults() throws {
-        let config = try JSONDecoder().decode(AppConfig.self, from: Data("{}".utf8))
+        let config = try AppConfig.decoded(from: Data("{}".utf8))
         XCTAssertEqual(config.deviceMappings, AppConfig.defaultDeviceMappings())
     }
 
@@ -220,7 +228,7 @@ final class DeviceProfileTests: XCTestCase {
             }
         }
         """.utf8)
-        let config = try JSONDecoder().decode(AppConfig.self, from: json)
+        let config = try AppConfig.decoded(from: json)
         XCTAssertEqual(config.deviceMappings[DeviceProfile.dualSenseID]?["r2"], .pushToTalk)
         XCTAssertNil(config.deviceMappings[DeviceProfile.dualSenseID]?["cross"],
                      "the unknown action drops")
@@ -237,7 +245,7 @@ final class DeviceProfileTests: XCTestCase {
             }
         }
         """.utf8)
-        let config = try JSONDecoder().decode(AppConfig.self, from: json)
+        let config = try AppConfig.decoded(from: json)
         XCTAssertEqual(config.deviceMappings[DeviceProfile.dualSenseID]?["r2"], .pushToTalk)
         XCTAssertNil(config.deviceMappings["broken"])
     }
@@ -277,10 +285,34 @@ final class DeviceProfileTests: XCTestCase {
     }
 
     func testHealthyConfigIsNotBackedUp() throws {
-        let data = try JSONEncoder().encode(AppConfig.defaultConfig())
+        let data = try ConfigStore.encode(AppConfig.defaultConfig())
         try withTempConfig(String(decoding: data, as: UTF8.self)) { url, backupURL in
             ConfigStore.backupConfigBeforeLossyLoadIfNeeded(at: url, data: try Data(contentsOf: url))
             XCTAssertFalse(FileManager.default.fileExists(atPath: backupURL.path))
+        }
+    }
+
+    /// Nesting past serde_json's default limit of 128 (here inside an action
+    /// payload the decoder ignores), up to the 512 levels JSONDecoder reads:
+    /// the bindings survive and the backup rule still holds, as before the
+    /// core. The lossy twin proves the file really reached the core.
+    func testDeeplyNestedConfigKeepsItsBindings() throws {
+        for depth in [200, 512] {
+            let arrays = depth - 5
+            let deep = #""r2":{"approve":{"note":"#
+                + String(repeating: "[", count: arrays) + String(repeating: "]", count: arrays) + "}}"
+            let json = #"{"deviceMappings":{"dualsense":{"# + deep + "}}}"
+            let config = try AppConfig.decoded(from: Data(json.utf8))
+            XCTAssertEqual(config.deviceMappings["dualsense"]?["r2"], .approve, "depth \(depth)")
+            try withTempConfig(json) { url, backupURL in
+                ConfigStore.backupConfigBeforeLossyLoadIfNeeded(at: url, data: try Data(contentsOf: url))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: backupURL.path), "depth \(depth)")
+            }
+            let lossy = #"{"deviceMappings":{"dualsense":{"cross":{"fromTheFuture":{}},"# + deep + "}}}"
+            try withTempConfig(lossy) { url, backupURL in
+                ConfigStore.backupConfigBeforeLossyLoadIfNeeded(at: url, data: try Data(contentsOf: url))
+                XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path), "depth \(depth)")
+            }
         }
     }
 }

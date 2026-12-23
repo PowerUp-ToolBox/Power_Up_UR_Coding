@@ -1,0 +1,78 @@
+{
+  "description": "The header's controller chip: its name and tooltip (HK-047).",
+  "function": "ViewLogic.controllerChipName(controllerName:isConnected:) and controllerChipHelp(controllerName:isConnected:isDualSense:pinnedAwayNote:) (Tauri: controllerChip) — input {controllerName, isConnected, isDualSense, pinnedAwayNote}, expected {name, help}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "nothing connected",
+      "input": {
+        "controllerName": null,
+        "isConnected": false,
+        "isDualSense": false,
+        "pinnedAwayNote": null
+      },
+      "expected": {
+        "name": "No controller",
+        "help": "No controller connected — see the pairing steps in the sidebar"
+      },
+      "reason": "The chip never reads as a fault: the pairing steps are where to go."
+    },
+    {
+      "name": "a DualSense",
+      "input": {
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null
+      },
+      "expected": {
+        "name": "DualSense Wireless Controller",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "A vendor name wins; a DualSense is tagged so its light and haptics are expected."
+    },
+    {
+      "name": "a pad with no name",
+      "input": {
+        "controllerName": null,
+        "isConnected": true,
+        "isDualSense": false,
+        "pinnedAwayNote": null
+      },
+      "expected": {
+        "name": "Controller",
+        "help": "Controller"
+      },
+      "reason": "Some pads report no vendor name."
+    },
+    {
+      "name": "an empty name",
+      "input": {
+        "controllerName": "",
+        "isConnected": true,
+        "isDualSense": false,
+        "pinnedAwayNote": null
+      },
+      "expected": {
+        "name": "Controller",
+        "help": "Controller"
+      },
+      "reason": "An empty vendor name is no name."
+    },
+    {
+      "name": "the pinned pad is away",
+      "input": {
+        "controllerName": null,
+        "isConnected": false,
+        "isDualSense": false,
+        "pinnedAwayNote": "DualSense isn't connected — choose Automatic in Settings → Devices to use another controller"
+      },
+      "expected": {
+        "name": "No controller",
+        "help": "DualSense isn't connected — choose Automatic in Settings → Devices to use another controller"
+      },
+      "reason": "A pin that empties the slot says so instead of the pairing steps (HK-047)."
+    }
+  ]
+}

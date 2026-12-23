@@ -1,0 +1,526 @@
+//! The typed IPC vocabulary between the web view and the app's Rust side
+//! (spec #103, DESIGN v2.37). Commands come in through one Tauri command,
+//! `command`; events go out as the `ui-event` event; `snapshot` returns the
+//! whole state for a first render. The web view has no other way in: it
+//! opens no socket (the page's CSP has no `connect-src` beyond IPC).
+//!
+//! Commands mirror the core's intent vocabulary by its Swift case names
+//! (`Intent::name`), so a front end, a protocol client and a fixture name
+//! an intent the same way. Events mirror what the session's effects change
+//! on screen.
+
+use std::collections::BTreeMap;
+
+use powerup_core::action::Action;
+use powerup_core::intent::{Intent, VoiceCaptureMode};
+use powerup_core::profile::DeviceProfile;
+use powerup_core::session::PendingPermission;
+use powerup_core::transcript::TranscriptKind;
+use serde::{Deserialize, Serialize};
+
+/// What the web view asks for.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UiCommand {
+    /// A core intent by its Swift case name (`sendPrompt`, `approve`,
+    /// `newSession` …); `text` is `sendPrompt`'s prompt.
+    Intent {
+        name: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// The permission banner's Allow (`true`) or Deny (`false`).
+    AnswerPermission { allow: bool },
+    /// Run in this project folder.
+    AdoptProject { path: String },
+    /// The mic button and Ctrl+D (`draft`: into the prompt box) or
+    /// Ctrl+Shift+D (`send`: sent when it stops): start a capture, or stop
+    /// the one running whatever its mode (macOS `toggleVoiceCapture`).
+    ToggleVoice { mode: VoiceMode },
+    /// Settings changes, applied in order and saved once (#174).
+    UpdateSettings { changes: Vec<Setting> },
+    /// Settings → Voice's Test Voice: a sample in the chosen voice.
+    TestVoice,
+    /// Settings → Voice: fetch a speech model (only ever the person's
+    /// action; the size is shown first).
+    DownloadModel { id: String },
+    /// A Send Draft press (the pad's) found the prompt box empty: the
+    /// error cue, as macOS `sendDraft` gives it.
+    NothingToSend,
+    /// Settings → Buttons: bind one control of one profile (#175).
+    SetAction {
+        profile: String,
+        control: String,
+        action: UiAction,
+    },
+    /// Settings → Buttons' Reset to Defaults for one profile.
+    ResetMapping { profile: String },
+    /// Linux: the uinput virtual keyboard, on only after its consent text
+    /// (DESIGN v2.46).
+    SetUinput { on: bool },
+    /// Settings → Plugins: turn a plugin on or off by its key
+    /// (`profile:xbox`, `harness:acp:opencode`).
+    SetPlugin { key: String, enabled: bool },
+}
+
+/// One row of Settings → Plugins: the core's inventory entry (DESIGN
+/// v2.28) as the window shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPlugin {
+    /// `profile` or `harness`.
+    pub kind: &'static str,
+    pub id: String,
+    /// What a toggle writes to `disabledPlugins`.
+    pub key: String,
+    pub display_name: String,
+    /// "Built in", "Profiles folder · <file>" or the connection.
+    pub source: String,
+    /// `on`, `off`, `unavailable` or `failed`.
+    pub state: &'static str,
+    /// Why it can't be turned on: unavailable here, or its file failed.
+    pub problem: Option<String>,
+}
+
+/// Linux: what this session allows (the capability probe) and the uinput
+/// consent, for Settings → Remote and Devices.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiLinux {
+    #[serde(flatten)]
+    pub capabilities: powerup_platform_linux::Capabilities,
+    pub uinput_consented: bool,
+    pub consent_text: &'static str,
+}
+
+/// A mapped action as the editor shows it: the config's case name
+/// (`approve`, `sendPrompt` …) and Send Prompt's text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiAction {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+impl UiAction {
+    pub fn from_core(action: &Action) -> UiAction {
+        UiAction {
+            kind: action.wire_name().to_owned(),
+            text: match action {
+                Action::SendPrompt(text) => Some(text.clone()),
+                _ => None,
+            },
+        }
+    }
+
+    /// The core's action, read as the config reads one; `None` for a case
+    /// this build doesn't know.
+    pub fn core(&self) -> Option<Action> {
+        let payload = match (&*self.kind, &self.text) {
+            ("sendPrompt", text) => serde_json::json!({ "_0": text.clone().unwrap_or_default() }),
+            _ => serde_json::json!({}),
+        };
+        Action::from_wire(&serde_json::json!({ self.kind.clone(): payload }))
+    }
+}
+
+/// One profile in Settings → Buttons: its controls and what each does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiProfile {
+    #[serde(flatten)]
+    pub profile: DeviceProfile,
+    /// Each control's action, the stored mapping or the profile's defaults.
+    pub mapping: BTreeMap<String, UiAction>,
+    /// The controller in the slot has this profile.
+    pub in_use: bool,
+    /// An input source that is turned off (the keyboard profile until its
+    /// keys are on).
+    pub off: bool,
+}
+
+/// One setting the Settings window changes, by its config key. A value
+/// outside the setting's choices is ignored, as a hand-edited config
+/// value is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "key", content = "value", rename_all = "camelCase")]
+pub enum Setting {
+    HarnessKind(String),
+    Model(String),
+    Effort(String),
+    ModelCycle(Vec<String>),
+    PermissionMode(String),
+    ClaudePath(Option<String>),
+    /// The Controller slot's pin; `None` is Automatic.
+    ControllerDeviceId(Option<String>),
+    AudioInputUid(Option<String>),
+    AudioOutputUid(Option<String>),
+    TtsEnabled(bool),
+    TtsVoiceId(Option<String>),
+    TtsRate(f32),
+    MaxSpokenChars(i64),
+    LocaleId(String),
+    HapticsEnabled(bool),
+    LightEnabled(bool),
+    /// The keyboard profile's F13–F24 keys as global shortcuts (off by
+    /// default: while on, other apps stop seeing those keys).
+    KeyboardKeysEnabled(bool),
+    ControlMode(String),
+    RemoteTargetKind(String),
+    RemoteAutoSubmit(bool),
+}
+
+/// Where a capture's words go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VoiceMode {
+    Draft,
+    Send,
+}
+
+impl VoiceMode {
+    pub fn core(self) -> VoiceCaptureMode {
+        match self {
+            VoiceMode::Draft => VoiceCaptureMode::Draft,
+            VoiceMode::Send => VoiceCaptureMode::Send,
+        }
+    }
+
+    pub fn from_core(mode: VoiceCaptureMode) -> VoiceMode {
+        match mode {
+            VoiceCaptureMode::Draft => VoiceMode::Draft,
+            VoiceCaptureMode::Send => VoiceMode::Send,
+        }
+    }
+}
+
+/// The microphone's state, for the mic button and the push-to-talk banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UiVoice {
+    /// The capture running now, if any.
+    pub mode: Option<VoiceMode>,
+    /// A finished capture is being turned into text.
+    pub transcribing: bool,
+}
+
+/// The intents a command may name: the ones the session runs, by their
+/// Swift case names. The voice, speech and window intents come with their
+/// screens (#172 onwards); until then they are not commands.
+pub fn intent_from_command(name: &str, text: Option<&str>) -> Option<Intent> {
+    Some(match name {
+        "sendPrompt" => Intent::SendPrompt(text?.to_owned()),
+        "approve" => Intent::Approve,
+        "reject" => Intent::Reject,
+        "interrupt" => Intent::Interrupt,
+        "newSession" => Intent::NewSession,
+        "cycleModel" => Intent::CycleModel,
+        "cycleEffort" => Intent::CycleEffort,
+        "cyclePermissionMode" => Intent::CyclePermissionMode,
+        _ => return None,
+    })
+}
+
+/// One transcript bubble.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UiEntry {
+    pub id: String,
+    /// `user`, `assistant`, `tool`, `system` or `error`: the five bubble
+    /// kinds.
+    pub kind: &'static str,
+    pub text: String,
+    /// Seconds since 1970.
+    pub date: f64,
+}
+
+impl UiEntry {
+    pub fn kind_of(kind: TranscriptKind) -> &'static str {
+        kind.name()
+    }
+}
+
+/// The header's state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiStatus {
+    /// The status pill (`AppStatus::name`): `noController`, `idle`,
+    /// `listening`, `thinking`, `speaking`.
+    pub status: &'static str,
+    /// `stopped`, `starting`, `ready`, `working`.
+    pub harness_state: &'static str,
+    /// The model chip (`model_chip_label`).
+    pub model: String,
+    pub effort: String,
+    pub permission_mode: String,
+    /// `builtin` or `remote`.
+    pub control_mode: String,
+    pub session_id: Option<String>,
+    /// The session's cost so far in dollars, meaningful when
+    /// `reports_cost_usd` (the cost chip, DESIGN v2.39).
+    pub cost_usd: f64,
+    /// Whether the harness reports dollars (built-in Claude does); when
+    /// not, the chip falls back to `total_tokens`, else hides.
+    pub reports_cost_usd: bool,
+    pub total_tokens: u64,
+    pub project_dir: Option<String>,
+    /// `claude` or `acp`, and the ACP agent setting (the mode chip).
+    pub harness_kind: String,
+    pub acp_agent: String,
+    /// The remote target (`cmux`, `app`, `frontmost`), its pinned cmux
+    /// workspace and its app, for the mode chip.
+    pub remote_target_kind: String,
+    pub remote_workspace: Option<String>,
+    pub remote_app: Option<String>,
+    /// The controller chip.
+    pub controller: UiController,
+}
+
+/// The controller chip's state. Until controllers reach this app (#175)
+/// the slot is always empty.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiController {
+    pub name: Option<String>,
+    pub connected: bool,
+    pub is_dual_sense: bool,
+    /// Why the slot is empty when a pinned controller is away (HK-047).
+    pub pinned_away_note: Option<String>,
+    /// The battery, 0 to 1, when the controller reports it.
+    pub battery: Option<f64>,
+    pub charging: bool,
+}
+
+/// The Settings window's state: the values it edits and the choices it
+/// offers (#174).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSettings {
+    pub values: UiSettingValues,
+    /// The Controller picker: Automatic first (the window adds it), then
+    /// each connected controller, and a pinned one that is away.
+    pub controllers: Vec<UiControllerChoice>,
+    /// The controller adapter's doctor message: a device the user may not
+    /// open (Linux, pointing at the udev rule).
+    pub controller_problem: Option<String>,
+    /// The Input picker's microphones.
+    pub inputs: Vec<UiAudioChoice>,
+    /// The Output picker's speakers; empty when the system offers no choice
+    /// (the system default is always there).
+    pub outputs: Vec<UiAudioChoice>,
+    pub voices: Vec<UiVoiceChoice>,
+    pub models: Vec<UiModel>,
+    /// A model download running now.
+    pub download: Option<UiDownload>,
+    /// The gamepad profiles Settings → Buttons edits, DualSense first.
+    pub profiles: Vec<UiProfile>,
+    /// Linux only: what this session allows.
+    pub linux: Option<UiLinux>,
+    /// Settings → Plugins, in the core's order.
+    pub plugins: Vec<UiPlugin>,
+    /// `windows`, `linux` or `macos`, for the pairing steps.
+    pub platform: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiSettingValues {
+    pub project_dir: Option<String>,
+    pub recent_project_dirs: Vec<String>,
+    pub harness_kind: String,
+    pub model: String,
+    pub effort: String,
+    pub model_cycle: Vec<String>,
+    pub permission_mode: String,
+    pub claude_path: Option<String>,
+    pub controller_device_id: Option<String>,
+    pub audio_input_uid: Option<String>,
+    pub audio_output_uid: Option<String>,
+    pub tts_enabled: bool,
+    pub tts_voice_id: Option<String>,
+    pub tts_rate: f32,
+    pub max_spoken_chars: i64,
+    pub locale_id: String,
+    pub haptics_enabled: bool,
+    pub light_enabled: bool,
+    pub keyboard_keys_enabled: bool,
+    pub control_mode: String,
+    pub remote_target_kind: String,
+    pub remote_auto_submit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiControllerChoice {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+    /// In the slot now.
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiAudioChoice {
+    pub uid: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiVoiceChoice {
+    pub id: String,
+    pub name: String,
+    pub language: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiModel {
+    pub id: String,
+    pub bytes: u64,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiDownload {
+    pub id: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// The permission banner.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPermission {
+    pub id: String,
+    pub name: String,
+    pub detail: String,
+    pub is_destructive: bool,
+    /// A first Allow came in: the button now reads Confirm.
+    pub armed: bool,
+}
+
+impl From<&PendingPermission> for UiPermission {
+    fn from(pending: &PendingPermission) -> Self {
+        UiPermission {
+            id: pending.id.clone(),
+            name: pending.name.clone(),
+            detail: pending.detail.clone(),
+            is_destructive: pending.is_destructive,
+            armed: pending.armed,
+        }
+    }
+}
+
+/// What changed, for the web view to show.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UiEvent {
+    /// A bubble was added.
+    Entry {
+        entry: UiEntry,
+    },
+    /// The scrollback was replaced (a project's history restored).
+    Transcript {
+        entries: Vec<UiEntry>,
+    },
+    /// The streamed reply so far; empty clears it.
+    Live {
+        text: String,
+    },
+    Status {
+        status: Box<UiStatus>,
+    },
+    Permission {
+        pending: Option<UiPermission>,
+    },
+    Voice {
+        voice: UiVoice,
+    },
+    /// A draft capture's words, for the prompt box (the web view merges
+    /// them after what is already typed).
+    Dictated {
+        text: String,
+    },
+    /// A Send Draft press: the web view sends what the prompt box holds.
+    SendDraft,
+    /// Something Settings shows changed: the window asks for `settings`
+    /// again.
+    SettingsChanged,
+    /// A model download's progress; `None` when it is over.
+    Download {
+        download: Option<UiDownload>,
+    },
+    /// A brief notice over the prompt box (two holds cancelled a
+    /// recording, #175).
+    Notice {
+        text: String,
+    },
+}
+
+/// Everything the window shows, for its first render.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Snapshot {
+    pub entries: Vec<UiEntry>,
+    pub live: String,
+    pub status: UiStatus,
+    pub permission: Option<UiPermission>,
+    pub voice: UiVoice,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_read_as_the_web_view_writes_them() {
+        let command: UiCommand =
+            serde_json::from_str(r#"{"type":"intent","name":"sendPrompt","text":"hi"}"#).unwrap();
+        assert_eq!(
+            command,
+            UiCommand::Intent {
+                name: String::from("sendPrompt"),
+                text: Some(String::from("hi"))
+            }
+        );
+        let command: UiCommand =
+            serde_json::from_str(r#"{"type":"answerPermission","allow":false}"#).unwrap();
+        assert_eq!(command, UiCommand::AnswerPermission { allow: false });
+        assert!(serde_json::from_str::<UiCommand>(r#"{"type":"openSocket"}"#).is_err());
+    }
+
+    #[test]
+    fn intents_are_named_as_the_core_names_them() {
+        for intent in [
+            Intent::Approve,
+            Intent::Reject,
+            Intent::Interrupt,
+            Intent::NewSession,
+            Intent::CycleModel,
+            Intent::CycleEffort,
+            Intent::CyclePermissionMode,
+        ] {
+            assert_eq!(intent_from_command(intent.name(), None), Some(intent));
+        }
+        assert_eq!(
+            intent_from_command("sendPrompt", Some("go")),
+            Some(Intent::SendPrompt(String::from("go")))
+        );
+        assert_eq!(intent_from_command("sendPrompt", None), None);
+        assert_eq!(intent_from_command("toggleControlMode", None), None);
+    }
+
+    #[test]
+    fn events_are_tagged_for_the_web_view() {
+        let event = UiEvent::Live {
+            text: String::from("Hel"),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"live","text":"Hel"}"#
+        );
+    }
+}

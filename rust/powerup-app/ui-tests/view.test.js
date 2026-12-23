@@ -1,0 +1,279 @@
+// The view rules of ui/view.js (#171), with node's own test runner:
+// `node --test "ui-tests/*.test.js"` (no dependencies).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
+  headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
+  controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+} from '../ui/view.js';
+
+const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
+
+test('events change the state as the runtime sends them', () => {
+  let state = emptyState();
+  state = reduce(state, { type: 'entry', entry: entry('a') });
+  state = reduce(state, { type: 'live', text: 'Hel' });
+  assert.equal(state.entries.length, 1);
+  assert.equal(state.live, 'Hel');
+  state = reduce(state, { type: 'live', text: '' });
+  assert.equal(state.live, '');
+  state = reduce(state, { type: 'transcript', entries: [entry('b'), entry('c')] });
+  assert.deepEqual(state.entries.map((e) => e.id), ['b', 'c']);
+  state = reduce(state, { type: 'permission', pending: { name: 'Bash', armed: false } });
+  assert.equal(state.permission.name, 'Bash');
+  state = reduce(state, { type: 'permission', pending: null });
+  assert.equal(state.permission, null);
+  assert.equal(reduce(state, { type: 'somethingNew' }), state, 'an unknown event changes nothing');
+});
+
+test('the window keeps the newest bubbles only', () => {
+  let state = fromSnapshot({ entries: Array.from({ length: MAX_ENTRIES }, (_, i) => entry(`e${i}`)) });
+  state = reduce(state, { type: 'entry', entry: entry('newest') });
+  assert.equal(state.entries.length, MAX_ENTRIES);
+  assert.equal(state.entries.at(-1).id, 'newest');
+  assert.equal(state.entries[0].id, 'e1');
+});
+
+test('labels are the macOS app\'s', () => {
+  assert.equal(statusLabel({ status: 'idle' }), 'Ready');
+  assert.equal(statusLabel({ status: 'thinking' }), 'Claude is working…');
+  assert.equal(statusLabel(null), 'No Controller');
+  assert.deepEqual(BUBBLE_KINDS, ['user', 'assistant', 'tool', 'system', 'error']);
+  assert.equal(bubbleKind('tool'), 'tool');
+  assert.equal(bubbleKind('fromTheFuture'), 'system');
+});
+
+test('the header lays out its chips around the status pill', () => {
+  const status = {
+    projectDir: 'C:\\code\\my-app', model: 'opus', effort: 'max', permissionMode: 'default',
+    controlMode: 'builtin', harnessKind: 'claude', acpAgent: 'opencode', remoteTargetKind: 'cmux',
+    costUsd: 0.25, reportsCostUsd: true, totalTokens: 0, controller: { connected: false },
+  };
+  const { lead, trail } = headerChips(status);
+  assert.deepEqual(lead.map((c) => c.label), ['my-app', 'Built-in', 'No controller']);
+  assert.deepEqual(trail.map((c) => c.label), ['opus', 'ultra', 'default', '$0.2500']);
+  const opencode = headerChips({ ...status, reportsCostUsd: false, totalTokens: 0 });
+  assert.deepEqual(opencode.trail.map((c) => c.id), ['model', 'effort', 'permission'], 'no cost, no chip');
+  assert.equal(folderName('/home/me/项目/'), '项目');
+  assert.deepEqual(headerChips(null), { lead: [], trail: [] });
+});
+
+test('printfFixed rounds the exact value, a tie to even', () => {
+  assert.equal(printfFixed(0.03125, 4), '0.0312');
+  assert.equal(printfFixed(1.005, 2), '1.00', '1.005 is just below the tie in binary');
+  assert.equal(printfFixed(0.03135, 4), '0.0314', '0.03135 is just above it');
+  assert.equal(printfFixed(2.5, 0), '2');
+  assert.equal(printfFixed(3.5, 0), '4');
+  assert.equal(printfFixed(0.1, 2), '0.10');
+  assert.equal(printfFixed(0.99999, 4), '1.0000');
+});
+
+test('send needs text and a project folder', () => {
+  const status = { projectDir: '/work' };
+  assert.equal(canSend('  hi ', status), true);
+  assert.equal(canSend('   ', status), false);
+  assert.equal(canSend('hi', { projectDir: null }), false);
+});
+
+test('Enter sends, but never while an input method composes', () => {
+  assert.equal(isSendKey({ key: 'Enter' }), true);
+  assert.equal(isSendKey({ key: 'Enter', shiftKey: true }), false);
+  assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false, 'IME candidate confirm');
+  assert.equal(isSendKey({ key: 'Enter', keyCode: 229 }), false, 'IME on older web views');
+});
+
+test('the mic stops any capture, and starts one only where input can go', async () => {
+  const { micEnabled, micHelp, voiceBanner, canAcceptInput } = await import('../ui/view.js');
+  const project = { projectDir: '/work', controlMode: 'builtin' };
+  const idle = { mode: null, transcribing: false };
+  assert.equal(micEnabled(project, idle), true);
+  assert.equal(micEnabled({ projectDir: null, controlMode: 'builtin' }, idle), false, 'no folder');
+  assert.equal(canAcceptInput({ projectDir: null, controlMode: 'remote' }), true, 'remote mode needs no folder');
+  assert.equal(micEnabled(project, { mode: null, transcribing: true }), false, 'still transcribing');
+  assert.equal(micEnabled({ projectDir: null }, { mode: 'draft', transcribing: false }), true, 'stop always works');
+  assert.match(micHelp(idle, project), /Ctrl\+D/);
+  assert.equal(micHelp({ mode: 'draft' }, project), 'Listening… your words go to the prompt box. Click again to stop.');
+  assert.equal(voiceBanner(idle, project), null, 'hidden when idle');
+  assert.equal(voiceBanner({ mode: 'send' }, project), 'Listening… speak now, stop to send.');
+  assert.match(voiceBanner({ mode: 'draft' }, { controlMode: 'remote' }), /nothing is sent/);
+  assert.match(voiceBanner({ mode: null, transcribing: true }, project), /into text/);
+});
+
+test('dictation goes after what is typed, one space between', async () => {
+  const { mergeDictation, reduce, emptyState } = await import('../ui/view.js');
+  assert.equal(mergeDictation('', 'hello'), 'hello');
+  assert.equal(mergeDictation('fix', ' the bug '), 'fix the bug');
+  assert.equal(mergeDictation('line one\n', '第二行'), 'line one\n第二行');
+  assert.equal(mergeDictation('kept', '   '), 'kept', 'nothing heard leaves the box alone');
+  const state = reduce(emptyState(), { type: 'dictated', text: 'words' });
+  assert.equal(state.dictated, 'words');
+  assert.deepEqual(reduce(state, { type: 'voice', voice: { mode: 'send', transcribing: false } }).voice.mode, 'send');
+});
+
+test('shortcuts are the macOS chords with Ctrl', async () => {
+  const { shortcutFor, isSendKey } = await import('../ui/view.js');
+  const ctrl = (key, extra = {}) => ({ key, ctrlKey: true, ...extra });
+  assert.equal(shortcutFor(ctrl('d')), 'dictateToggle');
+  assert.equal(shortcutFor(ctrl('D', { shiftKey: true })), 'talkToggle');
+  assert.equal(shortcutFor(ctrl('n')), 'newSession');
+  assert.equal(shortcutFor(ctrl('Enter')), 'sendDraft');
+  assert.equal(shortcutFor(ctrl(',')), 'openSettings');
+  assert.equal(shortcutFor(ctrl('d', { altKey: true })), null, 'Alt makes it not ours');
+  assert.equal(shortcutFor(ctrl('n', { shiftKey: true })), null);
+  assert.equal(shortcutFor({ key: 'd' }), null, 'plain typing');
+  assert.equal(shortcutFor(ctrl('c')), null, 'copy passes through');
+  assert.equal(isSendKey(ctrl('Enter')), false, 'Ctrl+Enter is the shortcut, not a second send');
+});
+
+test('inline Markdown becomes runs, never markup', () => {
+  assert.deepEqual(inlineMarkdown('Run **npm test** then `git push`.'), [
+    { type: 'text', text: 'Run ' }, { type: 'strong', text: 'npm test' },
+    { type: 'text', text: ' then ' }, { type: 'code', text: 'git push' }, { type: 'text', text: '.' },
+  ]);
+  assert.deepEqual(inlineMarkdown('<b>hi</b> & snake_case_name'), [{ type: 'text', text: '<b>hi</b> & snake_case_name' }]);
+  assert.deepEqual(inlineMarkdown('*a* _b_ ~~c~~'), [
+    { type: 'em', text: 'a' }, { type: 'text', text: ' ' }, { type: 'em', text: 'b' },
+    { type: 'text', text: ' ' }, { type: 'strike', text: 'c' },
+  ]);
+  assert.deepEqual(inlineMarkdown('see [the docs](https://example.com/x)'), [
+    { type: 'text', text: 'see ' }, { type: 'link', text: 'the docs', href: 'https://example.com/x' },
+  ]);
+  assert.deepEqual(inlineMarkdown('2 * 3 * 4 and \\*not em\\*'), [{ type: 'text', text: '2 * 3 * 4 and *not em*' }]);
+  assert.deepEqual(inlineMarkdown('line one\n\n  - kept'), [{ type: 'text', text: 'line one\n\n  - kept' }]);
+  assert.deepEqual(inlineMarkdown('``a ` b``'), [{ type: 'code', text: 'a ` b' }]);
+  assert.deepEqual(inlineMarkdown(''), []);
+});
+
+test('a tool line splits into its name and detail', () => {
+  assert.deepEqual(toolParts('Edit — src/main.py'), { name: 'Edit', detail: 'src/main.py' });
+  assert.deepEqual(toolParts('Bash: npm test'), { name: 'Bash', detail: 'npm test' });
+  assert.deepEqual(toolParts('TodoWrite'), { name: 'TodoWrite', detail: null });
+  assert.equal(timeString(0).length, 5);
+});
+
+test('the Controller picker keeps a pin that is away and marks the slot', () => {
+  const controllers = [
+    { id: 'dualsense/DualSense', name: 'DualSense', connected: true, active: true },
+    { id: 'xbox/Xbox Controller', name: 'Xbox Controller', connected: true, active: false },
+  ];
+  assert.deepEqual(controllerRows(controllers).map((row) => row.label),
+    ['Automatic', 'DualSense — in use', 'Xbox Controller']);
+  assert.equal(controllerNote(controllers, null),
+    'Automatic uses the most recently connected controller: DualSense. Other controllers are ignored.');
+  assert.equal(controllerNote(controllers, 'xbox/Xbox Controller'),
+    'Only Xbox Controller responds. Other controllers are ignored.');
+  const away = [{ id: 'dualsense/DualSense#2', name: 'DualSense 2', connected: false, active: false }];
+  assert.deepEqual(controllerRows(away).map((row) => row.label), ['Automatic', 'DualSense 2 — not connected']);
+  assert.match(controllerNote(away, 'dualsense/DualSense#2'), /^DualSense 2 is not connected, so no controller responds until it returns\. Choose Automatic to use another controller\. The keyboard and the mic button still work\.$/);
+  assert.equal(controllerNote([], null), 'No controller is connected. The keyboard and the mic button still work.');
+});
+
+test('device, voice and choice rows keep what is stored', () => {
+  assert.deepEqual(audioRows([{ uid: 'a', name: 'Mic' }], 'gone').map((row) => row.label),
+    ['System Default', 'Mic', '(Disconnected device)']);
+  assert.deepEqual(voiceRows([{ id: 'v2', name: 'Zira', language: 'en-US' }, { id: 'v1', name: 'David', language: 'en-US' }], null)
+    .map((row) => row.value), ['', 'v1', 'v2']);
+  assert.equal(withCurrent(MODEL_ROWS, 'claude-x')[0].label, 'claude-x — custom');
+  assert.equal(withCurrent(MODEL_ROWS, 'opus'), MODEL_ROWS);
+});
+
+test('settings values are sent as the config stores them', () => {
+  assert.equal(settingValue('controllerDeviceId', ''), null);
+  assert.equal(settingValue('ttsVoiceId', 'v1'), 'v1');
+  assert.deepEqual(settingValue('modelCycle', ' sonnet, opus ,, haiku'), ['sonnet', 'opus', 'haiku']);
+  assert.equal(settingValue('ttsRate', '0.55'), 0.55);
+  assert.equal(settingValue('maxSpokenChars', '-4'), 0);
+  assert.equal(settingValue('effort', 'max'), 'max');
+});
+
+test('a model row says whether it is there, coming or can be fetched', () => {
+  const model = { id: 'small', bytes: 488_000_000, installed: false };
+  assert.deepEqual(modelState(model, null), { kind: 'missing', label: '488 MB download', canDownload: true });
+  assert.equal(modelState(model, { id: 'small', done: 244, total: 488 }).label, 'Downloading… 50%');
+  assert.equal(modelState({ ...model, id: 'base' }, { id: 'small', done: 0, total: 0 }).canDownload, false, 'one download at a time');
+  assert.equal(modelState({ ...model, installed: true }, null).label, 'Installed — 488 MB');
+  assert.equal(rateLabel(0.5), 'Normal');
+});
+
+test('the Buttons editor shows the slot profile and keeps a prompt text', () => {
+  const profiles = [
+    { id: 'dualsense', displayName: 'DualSense', inUse: false, controls: [{ id: 'cross', displayName: 'Cross' }, { id: 'square', displayName: 'Square' }], mapping: { cross: { kind: 'approve' }, square: { kind: 'sendPrompt', text: 'Continue' } } },
+    { id: 'xbox', displayName: 'Xbox', inUse: true, controls: [{ id: 'a', displayName: 'A' }], mapping: {} },
+  ];
+  assert.equal(shownProfile(profiles, null).id, 'xbox', 'the slot controller’s profile');
+  assert.equal(shownProfile(profiles, 'dualsense').id, 'dualsense', 'a picked tab wins');
+  assert.equal(shownProfile([], null), null);
+  assert.deepEqual(mappingRows(profiles[0]), [
+    { id: 'cross', name: 'Cross', kind: 'approve', text: '' },
+    { id: 'square', name: 'Square', kind: 'sendPrompt', text: 'Continue' },
+  ]);
+  assert.equal(mappingRows(profiles[1])[0].kind, 'none', 'unbound reads as None');
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'sendPrompt', text: 'Continue' }), { kind: 'sendPrompt', text: 'Continue' });
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: '' });
+  assert.deepEqual(actionFor('approve', { kind: 'sendPrompt', text: 'x' }), { kind: 'approve' });
+  const kinds = ACTION_GROUPS.flatMap(([, rows]) => rows.map(([kind]) => kind));
+  assert.equal(new Set(kinds).size, 19, 'every action the config stores, once');
+});
+
+test('pairing steps fit the pad and the system', () => {
+  assert.match(pairingHint('dualsense', 'windows').steps[1], /Bluetooth & devices/);
+  assert.match(pairingHint('xbox', 'linux').steps[1], /bluetoothctl/);
+  assert.match(pairingHint('xbox', 'windows').note, /Windows overlay/);
+  assert.match(pairingHint('something-new', 'windows').note, /any controller Windows recognizes/);
+  assert.equal(pairingHint('xbox', 'windows').title, 'How to pair an Xbox controller');
+  assert.equal(pairingHint('generic-gamepad', 'linux').title, 'How to pair another gamepad');
+});
+
+test('the parity table’s CJK test string passes through whole', () => {
+  // docs/parity.md, "Text and input": every character, nothing cut.
+  const sample = '你好，世界：测试中文输入法。繁體中文：測試。日本語の入力をテストします。한국어 입력 테스트. Emoji 👍🏽 and Latin: déjà vu.';
+  assert.equal(inlineMarkdown(sample).map((run) => run.text).join(''), sample);
+  assert.equal(canSend(sample, { projectDir: '/p' }), true);
+  assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false, 'Enter picks the candidate');
+});
+
+test('Linux: unsupported typing offers cmux once, and uinput behind its switch', () => {
+  assert.equal(linuxRemote(null, 'cmux'), null, 'off Linux');
+  const sway = { typing: 'unsupported', keys: 'unavailable', preferCmux: false, offerUinput: true, uinputConsented: false, message: 'm' };
+  assert.deepEqual(linuxRemote(sway, 'frontmost'), {
+    message: 'm', unsupported: true, offerCmux: true, cmuxChosen: false, showUinput: true, uinputOn: false,
+  });
+  assert.equal(linuxRemote(sway, 'cmux').offerCmux, false, 'already cmux: no switch');
+  const gnome = { typing: 'portal', keys: 'portal', preferCmux: false, offerUinput: false, uinputConsented: false, message: 'g' };
+  assert.equal(linuxRemote(gnome, 'frontmost').offerCmux, false, 'typing works: no push to cmux');
+  assert.equal(linuxRemote({ ...gnome, preferCmux: true }, 'frontmost').offerCmux, true, 'cmux installed: offered');
+  assert.deepEqual(linuxKeys(sway), { disabled: true, note: linuxKeys(sway).note });
+  assert.match(linuxKeys(sway).note, /can’t be used here/);
+  assert.match(linuxKeys(gnome).note, /confirm the keys/);
+  assert.deepEqual(linuxKeys(null), { disabled: false, note: '' });
+});
+
+test('the Buttons tab says why the keys are unavailable on Wayland without the portal', () => {
+  const keys = { id: 'keyboard', inUse: false, off: true };
+  const sway = { keys: 'unavailable' };
+  assert.match(profileStatus(keys, sway), /^Unavailable — /);
+  assert.equal(profileStatus(keys, { keys: 'portal' }), 'Off — turn on in Settings → Devices');
+  assert.equal(profileStatus(keys, null), 'Off — turn on in Settings → Devices', 'Windows and X11');
+  assert.equal(profileStatus({ id: 'xbox', inUse: true }, sway), 'In use', 'only the keyboard profile');
+  assert.equal(profileStatus({ id: 'dualsense', inUse: false }, null), '');
+});
+
+test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () => {
+  const plugins = [
+    { kind: 'profile', id: 'dualsense', state: 'on' },
+    { kind: 'profile', id: 'xbox', state: 'off' },
+    { kind: 'profile', id: 'media-keys', state: 'unavailable', problem: 'the Windows and Linux app doesn’t read media keys yet.' },
+    { kind: 'harness', id: 'claude', state: 'on' },
+  ];
+  assert.deepEqual(pluginGroups(plugins).map(([title, rows]) => [title, rows.length]), [['Profiles', 3], ['Harnesses', 1]]);
+  assert.deepEqual(pluginGroups([{ kind: 'harness', id: 'claude', state: 'on' }]).map(([title]) => title), ['Harnesses']);
+  assert.equal(pluginProblem(plugins[2]), 'Unavailable here: the Windows and Linux app doesn’t read media keys yet.');
+  assert.equal(pluginProblem({ state: 'failed', problem: 'bad JSON' }), 'Didn’t load: bad JSON');
+  assert.equal(pluginProblem(plugins[1]), '', 'off can be switched back on');
+  const profiles = [{ id: 'dualsense' }, { id: 'xbox' }, { id: 'keyboard' }];
+  assert.deepEqual(shownProfiles(profiles, plugins, null).map((p) => p.id), ['dualsense', 'keyboard']);
+  assert.deepEqual(shownProfiles(profiles, plugins, 'xbox').map((p) => p.id), ['dualsense', 'xbox', 'keyboard'], 'picked stays');
+  assert.deepEqual(shownProfiles([{ id: 'xbox', inUse: true }], plugins, null).map((p) => p.id), ['xbox'], 'in use stays');
+});

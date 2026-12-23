@@ -12,11 +12,24 @@ PowerUp は PS5 の DualSense コントローラーを
 とハプティクスが Claude セッションの状態を映すので、いま待機中か、聞き取り中か、
 思考中か、読み上げ中かはひと目で分かります。
 
-SwiftUI 製のネイティブ macOS アプリです。ビルドに Xcode プロジェクトは
-不要——Swift Package Manager だけで完結します。
+macOS では SwiftUI 製のネイティブアプリです（ビルドに Xcode プロジェクトは
+不要——Swift Package Manager だけで完結します）。Windows と Linux では、同じ
+Rust コアの上に作った Tauri アプリです。
 
 > 注：以下のリンク先ドキュメントは現在すべて英語です。この翻訳と
 > [英語版 README](README.md) に食い違いがある場合は英語版が正です。
+
+## 対応プラットフォーム
+
+| プラットフォーム | 入手方法 | ガイド |
+|---|---|---|
+| macOS 14 以降 | ソースからビルド（`./scripts/build.sh`）、または Releases ページの zip | [はじめに](docs/getting-started.md) |
+| Windows 10 / 11 | Releases ページの `PowerUp-<version>-windows-x64.zip` | [はじめに（Windows）](docs/getting-started-windows.md) |
+| Linux（X11 / Wayland） | Releases ページの `.deb` または `.AppImage` | [はじめに（Linux）](docs/getting-started-linux.md) |
+
+Windows と Linux では、会話、音声入力、読み上げ、コントローラーが使えます。
+リモートコントロールモードはいまのところ macOS のみです。違いはすべて
+[対応表](docs/parity.md)にまとめています。
 
 ## その先にあるもの
 
@@ -41,11 +54,11 @@ open build/PowerUp.app    # 必ず .app バンドルとして起動する（macO
                           # バンドルの同一性に紐づくため）
 ```
 
-必要なもの：macOS 14 以上、ログイン済みの `claude` CLI、Xcode Command
-Line Tools。Bluetooth でペアリングした DualSense があると快適ですが、
-必須ではありません——画面上のマイクボタンとキーボードだけでも一通り
-使えます。初回起動時にマイクと音声認識の許可を与え、プロジェクト
-フォルダを選んでください。詳しくは
+必要なもの：macOS 14 以上、ログイン済みの `claude` CLI、ビルド用に
+フル版の Xcode と [Rust](https://rustup.rs)。Bluetooth でペアリングした
+DualSense があると快適ですが、必須ではありません——画面上のマイク
+ボタンとキーボードだけでも一通り使えます。初回起動時にマイクと音声認識
+の許可を与え、プロジェクトフォルダを選んでください。詳しくは
 **[はじめに](docs/getting-started.md)** をどうぞ。
 
 ## 基本の 3 ボタン
@@ -75,7 +88,10 @@ Line Tools。Bluetooth でペアリングした DualSense があると快適で�
 | ガイド | 内容 |
 |---|---|
 | [はじめに](docs/getting-started.md) | 動作要件、ビルド、初回起動、権限 |
+| [はじめに（Windows）](docs/getting-started-windows.md) · [はじめに（Linux）](docs/getting-started-linux.md) | リリース版のインストール、音声入力、ペアリング、udev、初めてのハンズフリー操作 |
+| [Windows と Linux](docs/windows-linux.md) | システムやデスクトップごとにできること、キーボードショートカット、自分でビルドする方法 |
 | [ボタンと操作](docs/controls.md) | デフォルト割り当ての全一覧、音声入力→確認→送信、モデル／思考の深さ／権限モードの切り替え、中断 |
+| [デバイス](docs/devices.md) | 3 つのスロット、プロファイルファイルやスクリプトによるコントローラーの追加、プラグイン一覧、デバイスのテスト |
 | [音声と読み上げ](docs/voice.md) | 多言語読み上げ、より良い声への切り替え、読み上げ長の上限 |
 | [ハーネス](docs/harnesses.md) | Claude Code 以外のエージェント（opencode ほか ACP エージェント）の操作、ボタンによるツール承認 |
 | [リモートコントロールモード](docs/remote-control.md) | cmux やターミナルの既存セッションの操作、hooks の設定、アクセシビリティと安定した署名 |

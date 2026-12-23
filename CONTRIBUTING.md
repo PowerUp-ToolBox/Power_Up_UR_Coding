@@ -28,11 +28,15 @@ amendment in the PR description.
 
 ## Building and testing
 
-Requirements: macOS 14+, Xcode Command Line Tools (`swift build` must work).
-A DualSense controller and the `claude` CLI are needed to *use* the app, but
+Requirements: macOS 14+, a full Xcode install (the build runs `xcodebuild`;
+the Command Line Tools alone are not enough) and Rust via
+[rustup](https://rustup.rs). Every build links the Rust core (below), so
+build it once before the first `swift build`, and again after any change
+under `rust/`. A DualSense controller and the `claude` CLI are needed to *use* the app, but
 **not** to build it or run the tests.
 
 ```sh
+./scripts/build-core.sh debug   # the Rust core's bridge → rust/build/
 swift build              # debug build
 swift test               # unit tests — fast, no hardware, no network
 ./scripts/build.sh       # release build → build/PowerUp.app (assembled + signed)
@@ -40,8 +44,160 @@ open build/PowerUp.app   # ALWAYS launch as a bundle — macOS permissions (TCC)
                          # track bundle identity; the raw binary breaks them
 ```
 
-CI runs `swift build`, `swift test`, and the full bundle pipeline on every PR —
+CI builds the Rust core, then runs `swift build` and `swift test`, the
+cargo tests on macOS, Windows and Linux, and the full bundle pipeline on every PR —
 green CI is a merge requirement.
+
+### The Rust core (`rust/`)
+
+Stage 2 of `PLAN-any-device-any-os.md` moves platform-independent logic into
+`powerup-core`, a Rust library every OS app links (ADR 0012). It lives in the
+cargo workspace `rust/`; the toolchain is pinned in `rust/rust-toolchain.toml`,
+so [rustup](https://rustup.rs) installs the right compiler on first use.
+
+```sh
+cd rust
+cargo test                                  # core tests
+cargo clippy --all-targets -- -D warnings   # lints; unwrap/expect are denied in library code
+```
+
+`cargo test` runs the scripted ACP agent (`tests/acp_mock_agent.rs`) with
+Python 3: `POWERUP_PYTHON`, else `python3`, else `python`. Without one it
+skips that test with a note; on CI (`CI` set) a missing Python fails it.
+
+The rules for core work:
+
+- **Workspace.** `rust/` holds `powerup-core` (the logic), `powerup-core-ffi`
+  (the uniffi bridge the macOS app links), `powerup-platform-windows` (the
+  Windows platform adapters and the `powerup-dev` harness; it builds on every
+  OS, its Windows code behind `cfg(windows)`), `powerup-app` (the Tauri v2
+  app for Windows and Linux) and `uniffi-bindgen` (generates the Swift side).
+  The compiler is pinned in `rust/rust-toolchain.toml`.
+- **The Tauri app.** `powerup-app` is not a default workspace member, so
+  plain `cargo build` and `cargo test` skip it. Build it with
+  `cargo build -p powerup-app` (Linux needs WebKitGTK 4.1:
+  `libwebkit2gtk-4.1-dev`). Its front end is static files in `ui/`, with no
+  build step and no npm dependencies, and it reaches the Rust side only
+  through the typed IPC in `src/ipc.rs`. `node --test "ui-tests/*.test.js"` (run from
+  `rust/powerup-app`) checks the view rules. On a Mac, build it with
+  `TAURI_CONFIG='{"identifier":"com.powerup.tauri-dev"}'` so its web view
+  data never shares the macOS app's bundle id. It keeps its files in
+  `~/Library/Application Support/PowerUp (Tauri dev)` there, never the
+  macOS app's.
+  A cross-check for Windows from another OS needs `llvm-rc` for the app's
+  Windows resource. CI's Windows job builds it natively.
+- **Platform adapters.** `powerup_core::platform` defines them as traits, with
+  mocks in `platform::mock` and the rules on top of them in `platform::drive`.
+  Logic tests use the mocks, never hardware. To check Windows code from
+  another OS: `rustup target add x86_64-pc-windows-msvc`, then
+  `cargo clippy --target x86_64-pc-windows-msvc -p powerup-platform-windows --all-targets`.
+- **What lives there.** The device layer (intents, actions, mappings,
+  profiles, the Controller slot rule and the hold rule) lives in
+  `powerup-core` since slice 2.2; the app reaches it only through
+  `CoreBridge.swift` (DESIGN v2.11). Since slice 2.3 it also holds the
+  Claude adapter's rules (`harness::claude`: the stream-json parser, the
+  stdout line splitter, the stdin lines, the launch argv and the process
+  rules, played against `Tests/Fixtures/harness/`), the session state
+  machine with remote mode (`session`, played against every
+  `Tests/Fixtures/session/` scenario), the status derivation (`status`,
+  against `Tests/Fixtures/status/`) and the destructive-action classifier
+  (`harness::destructive`), reached through `CoreBridgeHarness.swift` and
+  `CoreBridgeSession.swift` (DESIGN v2.12). The core returns effects and
+  the platform carries them out in order (CONTEXT.md, "Effect"):
+  ClaudeService owns the process and pipes, AppState the adapters,
+  config, transcript, speech and remote injector. Since slice 2.4 it also
+  holds the ACP adapter's JSON-RPC rules, the agent presets and the
+  environment scrub list (`harness::acp`, DESIGN v2.13), played against
+  `Tests/Fixtures/harness/acp-*.json` and the scripted mock agent and
+  reached through `CoreBridgeACP.swift`; ACPAdapter owns the agent
+  process, its pipes and timers, the install paths and PATH. Since slice
+  2.5 it also holds the configuration schema (`config`: the defaults, how
+  config.json's bytes read, as `JSONDecoder` reads them, and the bytes it is
+  saved as, as `JSONEncoder` writes them; `json::decoder` and
+  `json::encoder`), played against `Tests/Fixtures/config/` and reached
+  through `CoreBridgeConfig.swift` (DESIGN v2.14); ConfigStore keeps the
+  file, its path, the atomic write and the backups. It also holds the
+  transcript's JSON Lines (`transcript`: the line an entry is written as,
+  how a file's bytes load and compact, and each project's file name),
+  played against `Tests/Fixtures/transcript/` and reached through
+  `CoreBridgeTranscript.swift`; TranscriptStore keeps the folder, the
+  append, the atomic rewrite and the standardized project path. It also
+  holds the Claude Code hooks merge (`hooks`: what installing or removing
+  the hooks does to `~/.claude/settings.json`, the command, the hook
+  script's text and the install state), played against
+  `Tests/Fixtures/hooks/` and reached through `CoreBridgeHooks.swift`;
+  HookInstaller keeps the paths and their test seams, reading both files,
+  the numbered backup, the settings writer and the script's 0755 write.
+  Core tests never read or write a real settings file: they play fixture
+  text. It also holds remote mode's text safety rules (`text_safety`:
+  flattening line breaks, the escape-safe `cmux send` segments, parsing
+  `cmux list-workspaces` and its titles' activity glyphs, and the friendly
+  message for a failed cmux command), played against
+  `Tests/Fixtures/text-safety/` and reached through
+  `CoreBridgeTextSafety.swift`; RemoteControlService keeps the injector:
+  the route and target choice, running cmux (the `--` separator, the
+  pauses, the deadlines, the socket password) and the Accessibility
+  typing, and sends nothing when the core cannot make text safe. It also holds the speech text rules (`speech`: a
+  markdown reply's spoken text, with fenced code becoming a placeholder
+  before the language decision, the fixed stripping order and the cut at
+  a sentence ender; the language decision with its gates, a pure-Rust
+  detector, whatlang, standing in for NLLanguageRecognizer; the language
+  a voice is routed for; and the pure rules of spoken summaries), played
+  against `Tests/Fixtures/speech/` and reached through
+  `CoreBridgeSpeech.swift`; TTSService keeps the voices (resolution,
+  ranking, the simplified or traditional Chinese region), the synthesizer
+  and audio routing, SummaryService the summarizer process, and AppState
+  the generation counter and the fallbacks to the full reply. A text the
+  two detectors decide differently is recorded in
+  `language-agreement.json` and the ledger (HK-420 to HK-425). Since slice
+  2.6 it also holds the PowerUp protocol (`protocol`: the client and server
+  messages, the error codes and the version rule, the protocol name table,
+  the request head with its bare-LF tolerance, the WebSocket upgrade and
+  framing, and the loopback listener's connection policy as a state
+  machine, `protocol::listener`, with the spec constants
+  `docs/protocol.md` documents), played against `Tests/Fixtures/protocol/`
+  and the `Tests/Fixtures/listener/` scenarios and reached through
+  `CoreBridgeProtocol.swift` and `CoreBridgeListener.swift` (DESIGN
+  v2.15); RemoteListener keeps the sockets (NWListener and NWConnection on
+  one serial queue), the timers and the order the effects run in.
+  `ProtocolServerTests` stays the only test that opens a real loopback
+  port, a random one that is never the default.
+- **Panic rule.** Every public core function is total: it returns its
+  value, or a `Result` when it can fail, and never panics. Library code
+  never calls `unwrap`, `expect` or `panic!` (clippy denies the first two).
+  The one exception is the bridge probe `probe::panic_with`, which exists to
+  test the boundary. The bridge runs every call inside `catch_unwind`, so a
+  core panic reaches Swift as `CoreBridgeError.Panicked`, never as a crash;
+  this needs the default `panic = "unwind"`, so no Cargo profile may set
+  `panic = "abort"`.
+- **Fixture rule.** Core tests read the shared `Tests/Fixtures/` in place
+  (`rust/powerup-core/tests/support`), never a copy. A slice ports a rule by
+  making its fixtures pass in Rust and recording that in `verifiedBy`: add
+  `"rust"` to a session scenario's list, or name the Rust test in a case
+  table's `verifiedBy` sentence.
+- **Ledger rule.** `PORTING-LEDGER.md` lists the hidden knowledge the port
+  must keep. A slice's PR updates the rows it owns; CI fails if any row says
+  todo.
+- **Licenses.** `rust/deny.toml` allows permissive licenses only (MPL-2.0 for
+  the uniffi crates alone). After changing dependencies, run
+  `python3 scripts/third-party-licenses.py` and commit
+  `rust/THIRD-PARTY-LICENSES.md`; CI fails when it is stale.
+
+The macOS app reaches the core through `powerup-core-ffi`, a uniffi bridge.
+`./scripts/build-core.sh` builds it into `rust/build/` (an xcframework plus
+the generated Swift), and the app always links it:
+
+```sh
+./scripts/build-core.sh debug   # or release; scripts/build.sh runs it for you
+swift build                     # the app with the core
+swift test                      # also runs Tests/PowerUpCoreTests (the bridge)
+```
+
+Without `rust/build/`, `swift build` stops with a message telling you to run
+`./scripts/build-core.sh`. `scripts/build.sh` builds the core itself and
+fails clearly when Rust or a full Xcode is missing, and the app
+logs `Rust core linked and answering` (subsystem `com.powerup.claudepad`,
+category `core`) at launch.
 
 ### Testing rules (please read — these protect real user machines)
 
@@ -56,8 +212,15 @@ green CI is a merge requirement.
   `= nil` resets and `HookInstaller` calls without `settingsURL:`.
 - **Never** run `cmux send`/`send-key` against real workspaces. Read-only cmux
   commands are fine; live round-trips go through a disposable workspace only.
+- **Never** connect to, signal or stop a running PowerUp or its configured
+  listener port from tests. `ProtocolServerTests` is the only test that
+  opens a loopback port, and it starts its own listener on a random port
+  that is never the default.
 - Don't spawn real `claude` processes in tests. The stream parser is testable
-  directly via `ClaudeService.events(fromLine:)` — and the existing parser
+  directly via `ClaudeService.events(fromLine:)` (a wrapper over the core;
+  `cargo test` plays `Tests/Fixtures/harness/`), and an end-to-end test
+  points `config.claudePath` at a fake CLI script it writes
+  (`ClaudeFakeCLITests`) — and the existing parser
   tests pin CLI quirks that were verified live; if the CLI changes behavior,
   update the tests *and* DESIGN.md together.
 
@@ -176,8 +339,10 @@ writing a bespoke test. `SessionScenarioTests` finds every file there and
 plays it through the same seam with a `FakeHarnessAdapter`. A broken rule
 fails with the scenario's name and its first mismatched expectation. The
 format, the step vocabulary and the expectation keys are documented in
-`Tests/Fixtures/README.md`. The Rust core will later run the same files, so
-keep them plain JSON. CI fails if `Tests/Fixtures` is empty.
+`Tests/Fixtures/README.md`. The Rust core runs the same files on its
+session machine (`cargo test` in `rust/`), so keep them plain JSON, list
+`"rust"` in `verifiedBy`, and make a new scenario pass in both. CI fails if
+`Tests/Fixtures` is empty.
 
 **The rule: orchestration changes ship with a seam test.** A change to a rule
 in AppState must come with a test through `AppStateTestEnvironment`, and so

@@ -14,6 +14,18 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
+# The Rust core is part of every build (slice 2.2): it needs Rust (rustup) and
+# a full Xcode for xcodebuild.
+if ! command -v cargo >/dev/null 2>&1 && [ ! -f "$HOME/.cargo/env" ]; then
+    echo "error: PowerUp's Rust core needs Rust — install it from https://rustup.rs" >&2
+    exit 1
+fi
+if ! xcodebuild -version >/dev/null 2>&1; then
+    echo "error: PowerUp's Rust core needs a full Xcode install (xcodebuild), not only the Command Line Tools" >&2
+    exit 1
+fi
+"$ROOT_DIR/scripts/build-core.sh" release
+
 echo "==> Building $APP_NAME (release, arm64)…"
 swift build -c release --arch arm64
 

@@ -1,0 +1,634 @@
+// The window's pure view rules (#171, DESIGN v2.37): how events change
+// what is shown, and the labels it is shown with. No DOM here, so
+// `node --test` checks it (ui-tests/). The macOS app's labels are the
+// reference (AppStatus.label, the transcript views).
+
+export const BUBBLE_KINDS = ['user', 'assistant', 'tool', 'system', 'error'];
+
+export const STATUS_LABELS = {
+  noController: 'No Controller',
+  idle: 'Ready',
+  listening: 'Listening…',
+  thinking: 'Claude is working…',
+  speaking: 'Speaking',
+};
+
+/** The bubbles the window keeps (the macOS app's limit). */
+export const MAX_ENTRIES = 800;
+
+export const IDLE_VOICE = { mode: null, transcribing: false };
+
+export function emptyState() {
+  return { entries: [], live: '', status: null, permission: null, voice: IDLE_VOICE, dictated: null };
+}
+
+export function fromSnapshot(snapshot) {
+  return {
+    entries: Array.isArray(snapshot?.entries) ? snapshot.entries.slice(-MAX_ENTRIES) : [],
+    live: typeof snapshot?.live === 'string' ? snapshot.live : '',
+    status: snapshot?.status ?? null,
+    permission: snapshot?.permission ?? null,
+    voice: snapshot?.voice ?? IDLE_VOICE,
+    dictated: null,
+  };
+}
+
+/** The state after one `ui-event`; an event of an unknown type changes nothing. */
+export function reduce(state, event) {
+  switch (event?.type) {
+    case 'entry':
+      return { ...state, entries: [...state.entries, event.entry].slice(-MAX_ENTRIES) };
+    case 'transcript':
+      return { ...state, entries: (event.entries ?? []).slice(-MAX_ENTRIES) };
+    case 'live':
+      return { ...state, live: event.text ?? '' };
+    case 'status':
+      return { ...state, status: event.status };
+    case 'permission':
+      return { ...state, permission: event.pending ?? null };
+    case 'voice':
+      return { ...state, voice: event.voice ?? IDLE_VOICE };
+    case 'dictated':
+      // The words wait here until the window merges them into the prompt box.
+      return { ...state, dictated: event.text ?? '' };
+    default:
+      return state;
+  }
+}
+
+export function statusLabel(status) {
+  return STATUS_LABELS[status?.status] ?? STATUS_LABELS.noController;
+}
+
+/** The kind a bubble is drawn as; an unknown kind is a system note. */
+export function bubbleKind(kind) {
+  return BUBBLE_KINDS.includes(kind) ? kind : 'system';
+}
+
+/** "my-project" for "C:\code\my-project" or "/home/me/my-project". */
+export function folderName(path) {
+  if (!path) return '';
+  const parts = String(path).split(/[\\/]+/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : String(path);
+}
+
+/** C's `%.<digits>f`, as the macOS app's String(format:) writes it:
+ * the exact binary value rounded, an exact tie to even. (`toFixed` takes
+ * the larger of a tie, so 0.03125 would read 0.0313 where printf writes
+ * 0.0312.) */
+export function printfFixed(value, digits) {
+  const rounded = value.toFixed(digits);
+  const exact = Math.abs(value).toFixed(100);
+  const dot = exact.indexOf('.');
+  if (!/^50*$/.test(exact.slice(dot + 1 + digits))) return rounded;
+  const kept = digits === 0 ? exact.slice(0, dot) : exact.slice(0, dot + 1 + digits);
+  if (Number(kept.slice(-1)) % 2 !== 0) return rounded;
+  return (value < 0 || Object.is(value, -0) ? '-' : '') + kept;
+}
+
+/** "$0.0123" below a dollar, "$1.00" from a dollar up (ViewLogic.costString). */
+export function costString(usd) {
+  return `$${printfFixed(usd, usd >= 1 ? 2 : 4)}`;
+}
+
+/** "999 tok" below a thousand, "1.2k tok" from a thousand up. */
+export function tokenString(tokens) {
+  return tokens >= 1000 ? `${printfFixed(tokens / 1000, 1)}k tok` : `${tokens} tok`;
+}
+
+/** The cost chip (issue #12, HK-122): dollars when the harness reports
+ * them, tokens when only usage is known, null (hidden) when nothing is —
+ * never a misleading $0.00. Played from Tests/Fixtures/view/cost-chip.json. */
+export function costChip({ reportsCostUSD, totalCostUSD, totalTokens }) {
+  if (reportsCostUSD) {
+    return { label: costString(totalCostUSD ?? 0), help: 'Total cost of this session so far (CLI estimate)' };
+  }
+  if (!(totalTokens > 0)) return null;
+  return { label: tokenString(totalTokens), help: "Tokens this session — this harness doesn't report dollar cost" };
+}
+
+const ACP_AGENT_NAMES = {
+  opencode: 'opencode',
+  claudeBridge: 'Claude Code (ACP bridge)',
+  codexBridge: 'Codex (ACP bridge)',
+  custom: 'Custom command',
+};
+
+/** The first chip: the control mode, an ACP agent's name, or the remote
+ * target (ViewLogic.modeChip). Its tooltip is its label. */
+export function modeChip({ controlMode, harnessKind, acpAgent, remoteTargetKind, cmuxWorkspaceRef, appName }) {
+  if (controlMode !== 'remote') {
+    const label = harnessKind === 'acp' ? `Built-in · ${ACP_AGENT_NAMES[acpAgent] ?? acpAgent}` : 'Built-in';
+    return { label, help: label, tint: 'success' };
+  }
+  let label;
+  if (remoteTargetKind === 'cmux') {
+    const ref = cmuxWorkspaceRef ?? '';
+    const workspace = ref === '' ? '?' : ref.slice(ref.lastIndexOf(':') + 1);
+    label = `Remote · cmux ws ${workspace}`;
+  } else if (remoteTargetKind === 'app') {
+    label = appName ? `Remote · ${appName}` : 'Remote · app';
+  } else {
+    label = 'Remote · frontmost';
+  }
+  return { label, help: label, tint: 'violet' };
+}
+
+/** The effort chip: max is shown as ultra. */
+export function effortChip({ effort }) {
+  const label = effort === 'max' ? 'ultra' : effort;
+  return { label, help: `Thinking effort: ${label}`, tint: 'amber' };
+}
+
+/** The permission-mode chip: a dash in remote mode, where the mode can't
+ * be read back; bypassPermissions is red. */
+export function permissionChip({ controlMode, permissionMode }) {
+  if (controlMode === 'remote') {
+    return { label: '—', tint: 'tertiary', help: "Permission mode isn't visible in Remote Control mode" };
+  }
+  if (permissionMode === 'bypassPermissions') {
+    return { label: permissionMode, tint: 'danger', help: 'Permissions: bypassPermissions — Claude auto-approves everything' };
+  }
+  return { label: permissionMode, tint: 'violet', help: `Permissions: ${permissionMode}` };
+}
+
+/** The controller chip's name and tooltip (HK-047). */
+export function controllerChip({ controllerName, isConnected, isDualSense, pinnedAwayNote }) {
+  const name = controllerName ? controllerName : isConnected ? 'Controller' : 'No controller';
+  if (!isConnected) {
+    return { name, help: pinnedAwayNote ?? 'No controller connected — see the pairing steps in the sidebar' };
+  }
+  return { name, help: isDualSense ? `${name} (DualSense)` : name };
+}
+
+/** The header chips, in order: project, mode, controller, then (after the
+ * status pill) model, effort, permission mode and cost (when reported). */
+export function headerChips(status) {
+  if (!status) return { lead: [], trail: [] };
+  const lead = [];
+  if (status.projectDir) {
+    lead.push({ id: 'project', label: folderName(status.projectDir), help: status.projectDir, tint: 'secondary' });
+  }
+  lead.push({
+    id: 'mode',
+    ...modeChip({
+      controlMode: status.controlMode,
+      harnessKind: status.harnessKind,
+      acpAgent: status.acpAgent,
+      remoteTargetKind: status.remoteTargetKind,
+      cmuxWorkspaceRef: status.remoteWorkspace ?? null,
+      appName: status.remoteApp ?? null,
+    }),
+  });
+  const pad = status.controller ?? {};
+  const controller = controllerChip({
+    controllerName: pad.name ?? null,
+    isConnected: Boolean(pad.connected),
+    isDualSense: Boolean(pad.isDualSense),
+    pinnedAwayNote: pad.pinnedAwayNote ?? null,
+  });
+  lead.push({ id: 'controller', label: controller.name, help: controller.help, tint: pad.connected ? 'success' : 'tertiary' });
+  const model = status.model || 'default';
+  const trail = [
+    { id: 'model', label: model, help: `Model: ${model}`, tint: 'secondary' },
+    { id: 'effort', ...effortChip({ effort: status.effort }) },
+    { id: 'permission', ...permissionChip({ controlMode: status.controlMode, permissionMode: status.permissionMode }) },
+  ];
+  const cost = costChip({
+    reportsCostUSD: Boolean(status.reportsCostUsd),
+    totalCostUSD: status.costUsd ?? 0,
+    totalTokens: status.totalTokens ?? 0,
+  });
+  if (cost) trail.push({ id: 'cost', ...cost, tint: 'secondary' });
+  return { lead, trail };
+}
+
+/** The permission banner's line, button and legend (ViewLogic's banner
+ * rules, HK-099). Played from Tests/Fixtures/view/permission-banner.json. */
+export function permissionBanner({ name, detail, isDestructive, armed }) {
+  const what = detail ? `${name} — ${detail}` : name;
+  let text = `The agent wants to: ${what}`;
+  if (isDestructive) text = armed ? `DESTRUCTIVE: ${what} — press ✕ again to confirm` : `DESTRUCTIVE: ${what}`;
+  return {
+    text,
+    allow: armed ? 'Confirm' : 'Allow',
+    legend: armed ? '✕ confirm  ·  ○ deny' : '✕ allow  ·  ○ deny',
+  };
+}
+
+/** Somewhere for input to go: a project folder, or remote mode (macOS `canAcceptInput`). */
+export function canAcceptInput(status) {
+  return Boolean(status?.projectDir) || status?.controlMode === 'remote';
+}
+
+/** The mic button: it always stops a running capture; it starts one only
+ * when input has somewhere to go and the last one is no longer being
+ * transcribed. */
+export function micEnabled(status, voice) {
+  if (voice?.mode) return true;
+  return canAcceptInput(status) && !voice?.transcribing;
+}
+
+/** The mic button's tooltip (macOS `MicButton.helpText`, with Ctrl for ⌘). */
+export function micHelp(voice, status) {
+  const remote = status?.controlMode === 'remote';
+  if (voice?.mode === 'draft') {
+    return remote
+      ? 'Listening… your words will be typed into the remote session. Click again to stop.'
+      : 'Listening… your words go to the prompt box. Click again to stop.';
+  }
+  if (voice?.mode === 'send') return 'Listening… click again to stop.';
+  if (voice?.transcribing) return 'Turning what you said into text…';
+  const target = remote ? 'the remote session' : 'the prompt box';
+  return `Click to dictate into ${target} (Ctrl+D) — no controller needed`;
+}
+
+/** The push-to-talk banner above the prompt box, or null when hidden. */
+export function voiceBanner(voice, status) {
+  if (voice?.mode === 'draft') {
+    return status?.controlMode === 'remote'
+      ? 'Listening… stop to type the text into the remote session (nothing is sent).'
+      : 'Listening… stop to drop the text in the prompt box.';
+  }
+  if (voice?.mode === 'send') return 'Listening… speak now, stop to send.';
+  if (voice?.transcribing) return 'Turning what you said into text…';
+  return null;
+}
+
+/** The prompt box after dictation: the words go after what is already
+ * typed, with one space between (macOS `beginDraftCapture`). */
+export function mergeDictation(draft, heard) {
+  const words = (heard ?? '').trim();
+  if (!words) return draft ?? '';
+  if (!draft) return words;
+  return /[ \n]$/.test(draft) ? draft + words : `${draft} ${words}`;
+}
+
+/** The empty transcript's hint (macOS `emptyTranscriptPrompt`, no pad mapped). */
+export function emptyTranscriptPrompt() {
+  return 'Click the mic (or press Ctrl+D) to dictate, or type a message below — no controller needed.';
+}
+
+/** The in-window shortcuts: macOS's chords with Ctrl for ⌘ (AppState
+ * `keyboardCommand`). Alt or the Windows/Super key make a chord not ours,
+ * so text-editing combinations pass through. */
+export function shortcutFor(event) {
+  if (!event?.ctrlKey || event.altKey || event.metaKey) return null;
+  const key = (event.key ?? '').toLowerCase();
+  if (key === 'd') return event.shiftKey ? 'talkToggle' : 'dictateToggle';
+  if (event.shiftKey) return null;
+  if (key === 'n') return 'newSession';
+  if (key === ',') return 'openSettings';
+  if (key === 'enter') return 'sendDraft';
+  return null;
+}
+
+/** Whether the prompt can be sent: something to send, and a folder to work in. */
+export function canSend(text, status) {
+  return typeof text === 'string' && text.trim() !== '' && Boolean(status?.projectDir);
+}
+
+/** Enter sends unless Shift is held or an input method is composing. */
+export function isSendKey(event) {
+  return event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.isComposing && event.keyCode !== 229;
+}
+
+/** A tool line's name and detail ("Edit — src/main.py"), split at the
+ * first of " — ", " - ", ": " (macOS `ToolRow`). */
+export function toolParts(text) {
+  for (const separator of [' — ', ' - ', ': ']) {
+    const at = text.indexOf(separator);
+    if (at >= 0) {
+      const detail = text.slice(at + separator.length);
+      return { name: text.slice(0, at), detail: detail === '' ? null : detail };
+    }
+  }
+  return { name: text, detail: null };
+}
+
+/** "HH:mm" in local time, as the bubbles show it (Theme.timeString). */
+export function timeString(seconds) {
+  const date = new Date(seconds * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const INLINE = new RegExp(
+  [
+    '\\\\([\\\\`*_{}\\[\\]()#+\\-.!~])', // 1: an escaped character
+    '(`+)([^`]|[^`][\\s\\S]*?[^`])\\2(?!`)', // 2, 3: code
+    '\\*\\*(?=\\S)([\\s\\S]*?\\S)\\*\\*', // 4: strong
+    '__(?=\\S)([\\s\\S]*?\\S)__(?![\\p{L}\\p{N}])', // 5: strong
+    '~~(?=\\S)([\\s\\S]*?\\S)~~', // 6: strikethrough
+    '\\*(?=[^\\s*])([\\s\\S]*?[^\\s*])\\*', // 7: emphasis
+    '(?<![\\p{L}\\p{N}_])_(?=[^\\s_])([\\s\\S]*?[^\\s_])_(?![\\p{L}\\p{N}_])', // 8: emphasis
+    '\\[([^\\]\\n]+)\\]\\(([^()\\s]+)\\)', // 9, 10: a link
+  ].join('|'),
+  'gu',
+);
+
+/** A reply's inline Markdown as runs to draw, whitespace kept (the macOS
+ * app's `inlineOnlyPreservingWhitespace`): text, strong, em, code, strike
+ * and link. Never markup: the window sets each run as textContent. One
+ * level only; a run's own Markdown is shown as typed. */
+export function inlineMarkdown(source) {
+  const text = String(source ?? '');
+  const runs = [];
+  const push = (type, value, extra) => {
+    if (value === '') return;
+    const last = runs[runs.length - 1];
+    if (type === 'text' && last?.type === 'text') last.text += value;
+    else runs.push({ type, text: value, ...extra });
+  };
+  let at = 0;
+  for (const match of text.matchAll(INLINE)) {
+    push('text', text.slice(at, match.index));
+    const [, escaped, , code, strong1, strong2, strike, em1, em2, label, href] = match;
+    if (escaped !== undefined) push('text', escaped);
+    else if (code !== undefined) push('code', code);
+    else if (strong1 !== undefined || strong2 !== undefined) push('strong', strong1 ?? strong2);
+    else if (strike !== undefined) push('strike', strike);
+    else if (em1 !== undefined || em2 !== undefined) push('em', em1 ?? em2);
+    else push('link', label, { href });
+    at = match.index + match[0].length;
+  }
+  push('text', text.slice(at));
+  return runs;
+}
+
+// MARK: Settings (#174, DESIGN v2.40)
+
+/** The Controller picker's rows: Automatic, each connected controller (the
+ * one in the slot marked in use), and a pinned one that is away, so the
+ * picker never snaps back to Automatic on its own (macOS ControllerPicker,
+ * HK-048). `value` '' is Automatic. */
+export function controllerRows(controllers) {
+  const rows = [{ value: '', label: 'Automatic' }];
+  for (const pad of controllers ?? []) {
+    let label = pad.name;
+    if (!pad.connected) label = `${pad.name} — not connected`;
+    else if (pad.active) label = `${pad.name} — in use`;
+    rows.push({ value: pad.id, label });
+  }
+  return rows;
+}
+
+/** The line under the Controller picker: which controller responds, and
+ * why none does (macOS `ControllerPicker.note`, HK-049). */
+export function controllerNote(controllers, pinnedId) {
+  const keyboard = 'The keyboard and the mic button still work.';
+  const connected = (controllers ?? []).filter((pad) => pad.connected);
+  if (pinnedId) {
+    const pinned = connected.find((pad) => pad.id === pinnedId);
+    if (pinned) return `Only ${pinned.name} responds. Other controllers are ignored.`;
+    const away = (controllers ?? []).find((pad) => pad.id === pinnedId);
+    const name = away?.name ?? pinnedId;
+    return `${name} is not connected, so no controller responds until it returns. Choose Automatic to use another controller. ${keyboard}`;
+  }
+  const active = connected.find((pad) => pad.active);
+  if (!active) return `No controller is connected. ${keyboard}`;
+  return `Automatic uses the most recently connected controller: ${active.name}. Other controllers are ignored.`;
+}
+
+/** A microphone or speaker picker: System Default, the devices, and a
+ * chosen one that is unplugged (macOS's "(Disconnected device)"). */
+export function audioRows(devices, chosen) {
+  const rows = [{ value: '', label: 'System Default' }];
+  for (const device of devices ?? []) rows.push({ value: device.uid, label: device.name });
+  if (chosen && !(devices ?? []).some((device) => device.uid === chosen)) {
+    rows.push({ value: chosen, label: '(Disconnected device)' });
+  }
+  return rows;
+}
+
+/** The Voice picker: Automatic picks one for each reply's language. */
+export function voiceRows(voices, chosen) {
+  const rows = [{ value: '', label: 'Automatic (a voice for the reply’s language)' }];
+  const sorted = [...(voices ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  for (const voice of sorted) rows.push({ value: voice.id, label: `${voice.name} — ${voice.language}` });
+  if (chosen && !sorted.some((voice) => voice.id === chosen)) {
+    rows.push({ value: chosen, label: `${chosen} — not installed` });
+  }
+  return rows;
+}
+
+export const MODEL_ROWS = [
+  { value: 'default', label: 'Default' },
+  { value: 'sonnet', label: 'Sonnet' },
+  { value: 'opus', label: 'Opus' },
+  { value: 'haiku', label: 'Haiku' },
+  { value: 'fable', label: 'Fable' },
+];
+
+export const EFFORT_ROWS = [
+  { value: 'default', label: 'Default' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'xhigh', label: 'Extra High' },
+  { value: 'max', label: 'Ultra (dynamic workflows)' },
+];
+
+export const PERMISSION_ROWS = [
+  { value: 'acceptEdits', label: 'Accept Edits (Recommended)', help: 'Automatically accepts file edits; still asks before other risky actions.' },
+  { value: 'default', label: 'Default', help: 'Asks for your approval before edits and other risky actions.' },
+  { value: 'plan', label: 'Plan', help: "Claude plans out changes but won't apply anything until you approve." },
+  { value: 'bypassPermissions', label: 'Bypass Permissions', help: 'Auto-approves everything, including risky actions. Use with caution.' },
+];
+
+/** The languages whisper.cpp hears, by the locale the config stores. */
+export const LOCALE_ROWS = [
+  ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['zh-CN', 'Chinese, Simplified'],
+  ['zh-TW', 'Chinese, Traditional'], ['ja-JP', 'Japanese'], ['ko-KR', 'Korean'], ['fr-FR', 'French'],
+  ['de-DE', 'German'], ['es-ES', 'Spanish'], ['it-IT', 'Italian'], ['pt-BR', 'Portuguese (Brazil)'],
+  ['ru-RU', 'Russian'], ['nl-NL', 'Dutch'], ['pl-PL', 'Polish'], ['tr-TR', 'Turkish'], ['uk-UA', 'Ukrainian'],
+].map(([value, name]) => ({ value, label: `${name} — ${value}` }));
+
+/** A choice list with the stored value kept even when it isn't one of the
+ * choices (a hand-edited config is never silently changed). */
+export function withCurrent(rows, value, describe = (v) => `${v} — custom`) {
+  if (value === null || value === undefined || rows.some((row) => row.value === value)) return rows;
+  return [{ value, label: describe(value) }, ...rows];
+}
+
+/** "488 MB" for a model's size. */
+export function megabytes(bytes) {
+  return `${Math.round((bytes ?? 0) / 1_000_000)} MB`;
+}
+
+/** A model row's state: installed, downloading (with percent) or not. */
+export function modelState(model, download) {
+  if (download?.id === model.id) {
+    const percent = download.total > 0 ? Math.floor((download.done * 100) / download.total) : 0;
+    return { kind: 'downloading', label: `Downloading… ${percent}%`, percent };
+  }
+  if (model.installed) return { kind: 'installed', label: `Installed — ${megabytes(model.bytes)}` };
+  return { kind: 'missing', label: `${megabytes(model.bytes)} download`, canDownload: !download };
+}
+
+/** The value a field sends: '' is "none" for an optional id. */
+export function settingValue(key, raw) {
+  const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath'];
+  if (optional.includes(key)) return raw === '' || raw === null ? null : raw;
+  if (key === 'modelCycle') return String(raw).split(',').map((part) => part.trim()).filter(Boolean);
+  if (key === 'ttsRate') return Number(raw);
+  if (key === 'maxSpokenChars') return Math.max(0, Math.round(Number(raw) || 0));
+  return raw;
+}
+
+/** The speaking rate as words: Slower, Normal, Faster around 0.5. */
+export function rateLabel(rate) {
+  if (rate < 0.45) return 'Slower';
+  if (rate > 0.55) return 'Faster';
+  return 'Normal';
+}
+
+// MARK: Buttons (#175)
+
+/** The action menu, grouped as the macOS mapping editor groups it. */
+export const ACTION_GROUPS = [
+  ['Conversation', [['approve', 'Approve (Yes)'], ['reject', 'Reject (No)'], ['sendPrompt', 'Send Prompt…'], ['sendDraft', 'Send Prompt Box']]],
+  ['Voice', [['pushToTalk', 'Push to Talk'], ['pushToTalkDraft', 'Dictate to Prompt Box'], ['stopSpeaking', 'Stop Speaking'], ['replayLastReply', 'Replay Last Reply'], ['toggleTTS', 'Toggle Speech']]],
+  ['Session', [['interrupt', 'Interrupt'], ['newSession', 'New Session'], ['cycleModel', 'Cycle Model'], ['cycleEffort', 'Cycle Effort'], ['cyclePermissionMode', 'Cycle Permission Mode'], ['cycleProject', 'Cycle Project'], ['cycleFocus', 'Cycle Session Focus'], ['toggleControlMode', 'Toggle Built-in / Remote']]],
+  ['App', [['showWindow', 'Show Window'], ['none', 'None']]],
+];
+
+export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys' };
+
+/** The editor's tab: the one picked, else the slot's controller's profile,
+ * else the DualSense (macOS `MappingView.profile`). */
+export function shownProfile(profiles, picked) {
+  const list = profiles ?? [];
+  return list.find((p) => p.id === picked) ?? list.find((p) => p.inUse) ?? list.find((p) => p.id === 'dualsense') ?? list[0] ?? null;
+}
+
+/** Each control's row: its name and what it does now (None when unbound). */
+export function mappingRows(profile) {
+  if (!profile) return [];
+  return profile.controls.map((control) => {
+    const action = profile.mapping?.[control.id] ?? { kind: 'none' };
+    return { id: control.id, name: control.displayName, kind: action.kind, text: action.text ?? '' };
+  });
+}
+
+/** The action a menu choice makes. Choosing Send Prompt keeps the text it
+ * had (macOS `ActionKind.makeAction(preserving:)`). */
+export function actionFor(kind, previous) {
+  if (kind === 'sendPrompt') return { kind, text: previous?.kind === 'sendPrompt' ? previous.text ?? '' : '' };
+  return { kind };
+}
+
+const BLUETOOTH = {
+  windows: 'Open Settings → Bluetooth & devices → Add device → Bluetooth on your PC.',
+  linux: 'Open your desktop’s Bluetooth settings (or run bluetoothctl and scan).',
+  macos: 'Open System Settings → Bluetooth on your Mac.',
+};
+
+/** The pairing steps and footnote for one kind of pad on this system
+ * (macOS `pairingHint`, DESIGN v2.20); an unknown id reads as the generic
+ * one. */
+export function pairingHint(profileId, platform) {
+  const bluetooth = BLUETOOTH[platform] ?? BLUETOOTH.windows;
+  const system = platform === 'linux' ? 'Linux' : platform === 'macos' ? 'macOS' : 'Windows';
+  if (profileId === 'dualsense') {
+    return {
+      title: 'How to pair a DualSense',
+      steps: [
+        'On the controller, hold the PS button and the Create button (left of the touchpad) until the light bar flashes.',
+        bluetooth,
+        'Connect to “Wireless Controller” (or “DualSense Wireless Controller”).',
+      ],
+      note: 'A USB-C cable works too — plug it in and it connects instantly.',
+    };
+  }
+  if (profileId === 'xbox') {
+    return {
+      title: 'How to pair an Xbox controller',
+      steps: [
+        'Turn the controller on with the Xbox button, then hold the small pair button on its top edge until the Xbox button flashes quickly.',
+        bluetooth,
+        'Connect to “Xbox Wireless Controller”.',
+      ],
+      note: `A USB cable or an Xbox Wireless Adapter works too. The Xbox button may open a ${system} overlay, so PowerUp leaves it unmapped.`,
+    };
+  }
+  return {
+    title: 'How to pair another gamepad',
+    steps: [
+      'Put the controller in Bluetooth pairing mode — its manual says how (often a held pair or home button until a light flashes).',
+      bluetooth,
+      'Connect to the controller’s name.',
+    ],
+    note: `PowerUp works with any controller ${system} recognizes as a game controller. Its buttons show as numbered buttons, since PowerUp cannot know how they are labelled.`,
+  };
+}
+
+// MARK: Linux sessions (#180)
+
+/** Settings → Remote's Linux block: the probe's message, the one-click
+ * switch to cmux where typing is unsupported (or cmux is installed), and
+ * the uinput consent where it may be offered. `null` off Linux. */
+export function linuxRemote(linux, remoteTargetKind) {
+  if (!linux) return null;
+  const unsupported = linux.typing === 'unsupported';
+  return {
+    message: linux.message,
+    unsupported,
+    offerCmux: (unsupported || linux.preferCmux) && remoteTargetKind !== 'cmux',
+    cmuxChosen: remoteTargetKind === 'cmux',
+    showUinput: Boolean(linux.offerUinput),
+    uinputOn: Boolean(linux.uinputConsented),
+  };
+}
+
+/** Settings → Devices' F13–F24 switch on Linux: unavailable without X11
+ * or the Global Shortcuts portal, and a word on the portal's dialog. */
+export function linuxKeys(linux) {
+  if (!linux) return { disabled: false, note: '' };
+  if (linux.keys === 'unavailable') {
+    return { disabled: true, note: 'This desktop doesn’t let apps hear the F13–F24 keys from the background, so they can’t be used here.' };
+  }
+  if (linux.keys === 'portal') {
+    return { disabled: false, note: 'When you turn this on, your desktop asks you to confirm the keys.' };
+  }
+  return { disabled: false, note: '' };
+}
+
+/** The Buttons tab's word beside the profile tabs: in use, off, or (the
+ * keyboard profile on a desktop that can't deliver the keys, #191)
+ * unavailable, with the reason. */
+export function profileStatus(profile, linux) {
+  if (!profile) return '';
+  if (profile.id === 'keyboard' && linuxKeys(linux).disabled) {
+    return 'Unavailable — this desktop doesn’t let apps hear the F13–F24 keys from the background';
+  }
+  if (profile.inUse) return 'In use';
+  if (profile.off) return 'Off — turn on in Settings → Devices';
+  return '';
+}
+
+// MARK: Settings → Plugins (#198)
+
+/** The inventory in groups, "Profiles" then "Harnesses", leaving out an
+ * empty group (DESIGN v2.29). */
+export function pluginGroups(plugins) {
+  const groups = [['Profiles', 'profile'], ['Harnesses', 'harness']]
+    .map(([title, kind]) => [title, (plugins ?? []).filter((plugin) => plugin.kind === kind)]);
+  return groups.filter(([, rows]) => rows.length > 0);
+}
+
+/** Why a plugin's switch is disabled, or '' when it can be switched. */
+export function pluginProblem(plugin) {
+  if (plugin.state === 'unavailable') return `Unavailable here: ${plugin.problem ?? ''}`.trim();
+  if (plugin.state === 'failed') return `Didn’t load: ${plugin.problem ?? ''}`.trim();
+  return '';
+}
+
+/** The Buttons tabs: a profile that is off is hidden, except the one in
+ * use or picked (DESIGN v2.28 D). */
+export function shownProfiles(profiles, plugins, pickedId) {
+  const off = new Set((plugins ?? [])
+    .filter((plugin) => plugin.kind === 'profile' && plugin.state === 'off')
+    .map((plugin) => plugin.id));
+  return (profiles ?? []).filter((profile) => !off.has(profile.id) || profile.inUse || profile.id === pickedId);
+}

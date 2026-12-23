@@ -1,0 +1,152 @@
+{
+  "description": "Write-through of the plugin list's toggles and trust switches into the configuration (DESIGN v2.28): disabledPlugins and trustedDeviceProfiles stay sorted without repeats; an empty key or id changes nothing.",
+  "function": "inventory::set_plugin_enabled (edit {enable: key, on}) and inventory::set_device_trusted (edit {trust: profile id, on}) over a default configuration with the input's lists (Swift: CoreBridge.settingPlugin / settingDeviceTrust) — expected both lists afterwards",
+  "verifiedBy": "rust/powerup-core/tests/inventory.rs and Tests/PowerUpTests/PluginInventoryTests.swift",
+  "capturedAgainst": "DESIGN v2.28",
+  "cases": [
+    {
+      "name": "turning a plugin off adds its key",
+      "input": {
+        "disabled": [
+          "profile:xbox"
+        ],
+        "trusted": [],
+        "edit": {
+          "enable": "harness:acp:custom",
+          "on": false
+        }
+      },
+      "expected": {
+        "disabled": [
+          "harness:acp:custom",
+          "profile:xbox"
+        ],
+        "trusted": []
+      },
+      "reason": "Story 3: a toggle writes through to disabledPlugins, kept sorted."
+    },
+    {
+      "name": "turning it back on removes the key",
+      "input": {
+        "disabled": [
+          "harness:acp:custom",
+          "profile:xbox"
+        ],
+        "trusted": [],
+        "edit": {
+          "enable": "profile:xbox",
+          "on": true
+        }
+      },
+      "expected": {
+        "disabled": [
+          "harness:acp:custom"
+        ],
+        "trusted": []
+      },
+      "reason": "On is the absence of the key."
+    },
+    {
+      "name": "turning off what is off changes nothing",
+      "input": {
+        "disabled": [
+          "profile:xbox"
+        ],
+        "trusted": [],
+        "edit": {
+          "enable": "profile:xbox",
+          "on": false
+        }
+      },
+      "expected": {
+        "disabled": [
+          "profile:xbox"
+        ],
+        "trusted": []
+      },
+      "reason": "No repeats."
+    },
+    {
+      "name": "an empty key changes nothing",
+      "input": {
+        "disabled": [
+          "profile:xbox"
+        ],
+        "trusted": [],
+        "edit": {
+          "enable": "",
+          "on": false
+        }
+      },
+      "expected": {
+        "disabled": [
+          "profile:xbox"
+        ],
+        "trusted": []
+      },
+      "reason": "A row without a key never writes junk into the configuration."
+    },
+    {
+      "name": "trusting a device adds its profile id",
+      "input": {
+        "disabled": [],
+        "trusted": [
+          "zeta"
+        ],
+        "edit": {
+          "trust": "fake-pedal",
+          "on": true
+        }
+      },
+      "expected": {
+        "disabled": [],
+        "trusted": [
+          "fake-pedal",
+          "zeta"
+        ]
+      },
+      "reason": "Story 6: the trust switch writes through to trustedDeviceProfiles, keyed by profile id, never by token or connection."
+    },
+    {
+      "name": "revoking trust removes it",
+      "input": {
+        "disabled": [],
+        "trusted": [
+          "fake-pedal",
+          "zeta"
+        ],
+        "edit": {
+          "trust": "fake-pedal",
+          "on": false
+        }
+      },
+      "expected": {
+        "disabled": [],
+        "trusted": [
+          "zeta"
+        ]
+      },
+      "reason": "Revoking is one click in Settings."
+    },
+    {
+      "name": "an empty profile id changes nothing",
+      "input": {
+        "disabled": [],
+        "trusted": [
+          "zeta"
+        ],
+        "edit": {
+          "trust": "",
+          "on": true
+        }
+      },
+      "expected": {
+        "disabled": [],
+        "trusted": [
+          "zeta"
+        ]
+      },
+      "reason": "Nothing to trust."
+    }
+  ]
+}

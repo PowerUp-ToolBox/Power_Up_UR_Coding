@@ -178,42 +178,22 @@ private struct ModeChip: View {
     private var isRemote: Bool { configStore.config.controlMode == "remote" }
 
     var body: some View {
+        let config = configStore.config
+        let chip = ViewLogic.modeChip(controlMode: config.controlMode, harnessKind: config.harnessKind,
+                                      acpAgent: config.acpAgent, remoteTargetKind: config.remoteTargetKind,
+                                      cmuxWorkspaceRef: config.remoteCmuxWorkspace
+                                        ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref,
+                                      appName: appLabel)
         SessionChip(symbol: isRemote ? "antenna.radiowaves.left.and.right" : "desktopcomputer",
-                    label: label,
-                    tint: isRemote ? Theme.violet : Theme.success,
-                    help: label)
+                    label: chip.label,
+                    tint: chip.tint.color,
+                    help: chip.help)
     }
 
-    private var label: String {
-        guard isRemote else {
-            if configStore.config.harnessKind == "acp" {
-                return "Built-in · \(AppConfig.acpAgentDisplayName(configStore.config.acpAgent))"
-            }
-            return "Built-in"
-        }
-        switch configStore.config.remoteTargetKind {
-        case "cmux": return "Remote · cmux ws \(cmuxWorkspaceLabel)"
-        case "app": return "Remote · \(appLabel)"
-        default: return "Remote · frontmost"
-        }
-    }
-
-    /// The explicit workspace if one is pinned, else whichever workspace cmux
-    /// currently reports as `[selected]` — mirrors the "Auto" resolution
-    /// `RemoteControlService.sendText` performs at send time.
-    private var cmuxWorkspaceLabel: String {
-        let ref = configStore.config.remoteCmuxWorkspace
-            ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref
-        guard let ref, !ref.isEmpty else { return "?" }
-        if let colon = ref.lastIndex(of: ":") {
-            return String(ref[ref.index(after: colon)...])
-        }
-        return ref
-    }
-
-    private var appLabel: String {
+    /// The target app's running name, else its bundle id; nil when none is chosen.
+    private var appLabel: String? {
         guard let bundleID = configStore.config.remoteAppBundleID, !bundleID.isEmpty else {
-            return "app"
+            return nil
         }
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
            let name = running.localizedName, !name.isEmpty {
@@ -252,12 +232,8 @@ private struct EffortChip: View {
     @EnvironmentObject private var configStore: ConfigStore
 
     var body: some View {
-        let raw = configStore.config.effort
-        let effort = (raw == "max") ? "ultra" : raw
-        SessionChip(symbol: "gauge",
-                    label: effort,
-                    tint: Theme.amber,
-                    help: "Thinking effort: \(effort)")
+        let chip = ViewLogic.effortChip(effort: configStore.config.effort)
+        SessionChip(symbol: "gauge", label: chip.label, tint: chip.tint.color, help: chip.help)
     }
 }
 
@@ -270,20 +246,9 @@ private struct PermissionChip: View {
     @EnvironmentObject private var configStore: ConfigStore
 
     var body: some View {
-        if configStore.config.controlMode == "remote" {
-            SessionChip(symbol: "hand.raised.fill",
-                        label: "—",
-                        tint: Theme.textTertiary,
-                        help: "Permission mode isn't visible in Remote Control mode")
-        } else {
-            let mode = configStore.config.permissionMode
-            SessionChip(symbol: "hand.raised.fill",
-                        label: mode,
-                        tint: mode == "bypassPermissions" ? Theme.danger : Theme.violet,
-                        help: mode == "bypassPermissions"
-                            ? "Permissions: bypassPermissions — Claude auto-approves everything"
-                            : "Permissions: \(mode)")
-        }
+        let chip = ViewLogic.permissionChip(controlMode: configStore.config.controlMode,
+                                            permissionMode: configStore.config.permissionMode)
+        SessionChip(symbol: "hand.raised.fill", label: chip.label, tint: chip.tint.color, help: chip.help)
     }
 }
 
@@ -522,7 +487,7 @@ private struct SidebarPane: View {
 /// The six "core controls", derived live from the mapping by reverse lookup.
 private struct ControlHint: Identifiable {
     let label: String
-    let buttons: [ControllerButton]
+    let controls: [ControlDescriptor]
     var id: String { label }
 }
 
@@ -532,6 +497,7 @@ private struct ControlHint: Identifiable {
 @MainActor
 private struct ControlsCard: View {
     @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var controller: ControllerService
     @Binding var showsAllButtons: Bool
 
     /// Order is fixed and meaningful: dictate → send → talk, then the three
@@ -557,7 +523,7 @@ private struct ControlsCard: View {
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(hints) { hint in
-                        ControlHintRow(buttons: hint.buttons, label: hint.label)
+                        ControlHintRow(controls: hint.controls, profileID: profile.id, label: hint.label)
                     }
                 }
             }
@@ -601,14 +567,18 @@ private struct ControlsCard: View {
         .help("See every controller button and what it does")
     }
 
-    /// Reverse lookup: several buttons may share one action, and their glyphs
-    /// are joined into a single row.
+    /// The controller in the slot's profile; the DualSense when it is empty.
+    private var profile: DeviceProfile { DeviceProfile.shown(forProfileID: controller.active?.profileID) }
+
+    /// Reverse lookup over the profile's controls, against the mapping its
+    /// presses resolve to: several controls may share one action, and their
+    /// glyphs are joined into a single row.
     private var hints: [ControlHint] {
-        let mapping = configStore.config.mapping
+        let mapping = configStore.config.effectiveMapping(forProfile: profile.id)
         return Self.order.compactMap { entry in
-            let buttons = ControllerButton.allCases.filter { mapping[$0] == entry.action }
-            guard !buttons.isEmpty else { return nil }
-            return ControlHint(label: entry.label, buttons: buttons)
+            let controls = profile.controls.filter { mapping[$0.id] == entry.action }
+            guard !controls.isEmpty else { return nil }
+            return ControlHint(label: entry.label, controls: controls)
         }
     }
 }
@@ -686,6 +656,7 @@ private struct ConversationPane: View {
 private struct TranscriptScrollView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var controller: ControllerService
     @EnvironmentObject private var claude: ClaudeService
 
     private static let bottomAnchor = "powerup.transcript.bottom"
@@ -695,7 +666,8 @@ private struct TranscriptScrollView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if appState.transcript.isEmpty && !showsLiveReply {
-                        EmptyTranscriptCard(pushToTalkHint: ViewLogic.pushToTalkButtonName(in: configStore.config.mapping))
+                        EmptyTranscriptCard(pushToTalkHint: ViewLogic.pushToTalkHint(config: configStore.config,
+                                                                                     activeProfileID: controller.active?.profileID))
                             .frame(maxWidth: .infinity)
                             .padding(.top, 48)
                     }
@@ -750,6 +722,7 @@ private struct TranscriptScrollView: View {
 private struct ComposerBar: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var controller: ControllerService
     @EnvironmentObject private var speech: SpeechService
 
     @FocusState private var isFocused: Bool
@@ -799,7 +772,8 @@ private struct ComposerBar: View {
                          isRemoteDraft: appState.draftDictationTargetsRemote,
                          isRemoteMode: isRemote,
                          partialTranscript: speech.partialTranscript,
-                         hint: ViewLogic.pushToTalkButtonName(in: configStore.config.mapping))
+                         hint: ViewLogic.pushToTalkHint(config: configStore.config,
+                                                        activeProfileID: controller.active?.profileID))
         }
         .buttonStyle(.plain)
         // The gate must never block the STOP half of the toggle: a capture can
@@ -878,5 +852,18 @@ private struct ComposerBar: View {
     private func send() {
         guard canCompose else { return }
         appState.sendDraft()
+    }
+}
+
+private extension ViewLogic.ChipTint {
+    var color: Color {
+        switch self {
+        case .success: return Theme.success
+        case .violet: return Theme.violet
+        case .amber: return Theme.amber
+        case .danger: return Theme.danger
+        case .tertiary: return Theme.textTertiary
+        case .secondary: return Theme.textSecondary
+        }
     }
 }

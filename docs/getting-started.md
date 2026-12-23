@@ -2,19 +2,52 @@
 
 *[← Back to README](../README.md) · [All docs](../README.md#documentation)*
 
+On Windows or Linux? See [Getting started on Windows](getting-started-windows.md)
+or [Getting started on Linux](getting-started-linux.md).
+
 ## Requirements
 
 - macOS 14 (Sonoma) or later.
 - The `claude` CLI installed and logged in (`claude` should work from your
   Terminal). See the [Claude Code docs](https://docs.claude.com/claude-code)
   if you haven't set it up yet.
-- Optionally, a PS5 DualSense controller, paired over Bluetooth (System
-  Settings → Bluetooth → pair as usual — hold the PS button + Create button
-  together to put the controller into pairing mode). The controller is the
-  best way to drive PowerUp, but not a requirement — dictation and every
-  other control also work from the
+- Optionally, a game controller (see [Pairing a controller](#pairing-a-controller)).
+  The DualSense (PS5) is what PowerUp is built and tested on; Xbox pads and
+  other gamepads work too, with their own button names and layout. A
+  controller is the best way to drive PowerUp, but not a requirement —
+  dictation and every other control also work from the
   [keyboard and mouse](controls.md#no-controller-keyboard-and-mouse-cover-everything).
-- Xcode Command Line Tools (for `swift build`), or a full Xcode install.
+- A full Xcode install (the Command Line Tools alone are not enough: the
+  build uses `xcodebuild`).
+- [Rust](https://rustup.rs), installed with rustup. Part of PowerUp's logic
+  lives in a Rust core that every build compiles; rustup fetches the exact
+  compiler version on first use.
+
+## Pairing a controller
+
+Pair the controller in **System Settings → Bluetooth** like any Bluetooth
+device. PowerUp's sidebar shows the same steps (with a picker for your kind
+of pad) whenever no controller is connected.
+
+- **DualSense (PS5):** hold the **PS** button and the **Create** button
+  (left of the touchpad) until the light bar flashes, then click
+  **Connect** next to "DualSense Wireless Controller". A USB-C cable works
+  too. A PS4 DualShock 4 pairs the same way (PS + Share) and uses the same
+  layout.
+- **Xbox:** turn the pad on with the **Xbox** button, then hold the small
+  **pair** button on its top edge until the Xbox button flashes quickly, and
+  click **Connect** next to "Xbox Wireless Controller". Only Bluetooth Xbox
+  pads work with a Mac: the Xbox Series X|S controller and the later Xbox
+  One controller. The original Xbox One controller (its Xbox button sits in
+  the top plastic beside the bumpers) has no Bluetooth.
+- **Any other gamepad:** put it in Bluetooth pairing mode as its manual
+  says, then connect it. PowerUp works with any controller macOS recognizes
+  as a game controller and shows its buttons as numbered buttons.
+
+Each kind of controller has its own default layout
+([Buttons & controls](controls.md#default-button-mapping)). Xbox pads and
+other gamepads are checked by people who own them: the
+[community testing checklist](community-testing.md) is how to help.
 
 ## Building
 
@@ -24,7 +57,8 @@ From the repository root:
 ./scripts/build.sh
 ```
 
-This runs `swift build -c release`, assembles `build/PowerUp.app`, writes its
+This builds the Rust core (`./scripts/build-core.sh`), runs
+`swift build -c release`, assembles `build/PowerUp.app`, writes its
 `Info.plist`, and ad-hoc code-signs the bundle. It also renders the app icon:
 `scripts/IconGen.swift` is compiled with `swiftc` and produces
 `build/AppIcon.icns`, which is copied into the bundle's `Resources`. The
@@ -34,6 +68,10 @@ force a re-render with:
 ```sh
 REGEN_ICON=1 ./scripts/build.sh
 ```
+
+Working on the code? `swift build` and `swift test` need the Rust core built
+first: run `./scripts/build-core.sh debug` once, and again after any change
+under `rust/`. Without it the build stops with a message saying so.
 
 When it finishes, launch the app **as a bundle**, not as a raw binary — this
 matters because macOS ties microphone and speech-recognition permissions to

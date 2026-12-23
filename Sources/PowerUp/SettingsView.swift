@@ -29,6 +29,9 @@ struct SettingsView: View {
             DevicesSettingsTab()
                 .tabItem { Label("Devices", systemImage: "headphones") }
 
+            PluginsSettingsTab()
+                .tabItem { Label("Plugins", systemImage: "puzzlepiece.extension") }
+
             VoiceSettingsTab()
                 .tabItem { Label("Voice", systemImage: "waveform") }
 
@@ -157,15 +160,16 @@ private struct GeneralSettingsTab: View {
                 SettingsSection(title: "Harness") {
                     VStack(alignment: .leading, spacing: 10) {
                         Picker("Harness", selection: $configStore.config.harnessKind) {
-                            Text("Claude Code (built-in)").tag("claude")
-                            Text("ACP agent").tag("acp")
+                            ForEach(ViewLogic.shownHarnessKinds(config: configStore.config), id: \.self) { kind in
+                                Text(kind == "acp" ? "ACP agent" : "Claude Code (built-in)").tag(kind)
+                            }
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
 
                         if configStore.config.harnessKind == "acp" {
                             Picker("Agent", selection: $configStore.config.acpAgent) {
-                                ForEach(AppConfig.acpAgentOptions, id: \.self) { agent in
+                                ForEach(ViewLogic.shownACPAgents(config: configStore.config), id: \.self) { agent in
                                     Text(AppConfig.acpAgentDisplayName(agent)).tag(agent)
                                 }
                             }
@@ -365,6 +369,7 @@ private struct PermissionModeRow: View {
 /// `ControllerPicker`; the Input and Output pickers are v2.5's, moved here
 /// unchanged.
 private struct DevicesSettingsTab: View {
+    @EnvironmentObject var appState: AppState
     @EnvironmentObject var configStore: ConfigStore
     @EnvironmentObject var controller: ControllerService
     @EnvironmentObject var audioDevices: AudioDeviceStore
@@ -381,7 +386,9 @@ private struct DevicesSettingsTab: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         Picker("Controller", selection: $configStore.config.controllerDeviceID) {
-                            ForEach(ControllerPicker.rows(connected: controller.connected,
+                            ForEach(ControllerPicker.rows(connected: ViewLogic.pickableControllers(
+                                                              controller.connected, pinnedID: pinnedID,
+                                                              config: configStore.config),
                                                           active: controller.active,
                                                           pinnedID: pinnedID)) { row in
                                 Text(row.title)
@@ -432,6 +439,18 @@ private struct DevicesSettingsTab: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+
+                SettingsSection(title: "Registered Devices") {
+                    RegisteredDevicesSection()
+                }
+
+                SettingsSection(title: "Pedals and Macro Keys") {
+                    KeyboardKeysSection()
+                }
+
+                SettingsSection(title: "Media Keys") {
+                    MediaKeysSection(source: appState.mediaKeySource)
+                }
             }
             .padding(20)
         }
@@ -439,7 +458,280 @@ private struct DevicesSettingsTab: View {
     }
 }
 
+/// Devices scripts and plugins registered over the PowerUp protocol (DESIGN
+/// v2.26): each is inert until picked in the Controller menu, and may start
+/// the microphone only once allowed here.
+private struct RegisteredDevicesSection: View {
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var controller: ControllerService
+
+    /// Connected registered devices by profile id, then trusted ones that
+    /// are not connected, so a grant can always be taken back.
+    private var rows: [(profileID: String, name: String, connected: Bool)] {
+        var seen = Set<String>()
+        var rows: [(String, String, Bool)] = []
+        for device in controller.connected
+        where device.id.hasPrefix(ControllerService.registeredKind + "/") && seen.insert(device.profileID).inserted {
+            rows.append((device.profileID, device.displayName, true))
+        }
+        for id in configStore.config.trustedDeviceProfiles where seen.insert(id).inserted {
+            rows.append((id, DeviceProfile.registered[id]?.displayName ?? id, false))
+        }
+        return rows
+    }
+
+    private func trust(_ profileID: String) -> Binding<Bool> {
+        Binding {
+            configStore.config.trustedDeviceProfiles.contains(profileID)
+        } set: { allowed in
+            configStore.config.setDeviceTrust(profileID, trusted: allowed)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("A script or plugin can present itself as a controller over the PowerUp protocol. It does nothing until you pick it in the Controller menu above, and it can't start the microphone until you allow it here.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if rows.isEmpty {
+                Text("No device is registered right now.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(rows, id: \.profileID) { row in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name)
+                        Text(row.connected ? row.profileID : "\(row.profileID) — not connected")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("May start the microphone", isOn: trust(row.profileID))
+                }
+            }
+        }
+    }
+}
+
+/// The keyboard profile's switch (DESIGN v2.22): F13–F24 from a pedal or
+/// macropad, working beside the controller whatever app is in front. Off by
+/// default; Input Monitoring is explained here before macOS asks.
+private struct KeyboardKeysSection: View {
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var keySource: KeySourceService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Use F13–F20 keys (pedals and macro pads)", isOn: $configStore.config.keyboardKeysEnabled)
+
+            Text("Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them in Settings → Buttons → Keys. They work alongside the controller.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            switch keySource.status {
+            case .off:
+                EmptyView()
+            case .listening:
+                Label("Listening for F13–F20", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            case .needsPermission:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("To see these keys while another app is in front, macOS needs to allow PowerUp under Input Monitoring. PowerUp only reacts to F13–F20; it does not record or store anything you type.")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Allow Input Monitoring…") { keySource.requestPermission() }
+                        Button("Check Again") { keySource.refreshPermission() }
+                    }
+                    Text("macOS may ask you to quit and reopen PowerUp after you allow it. The permission sticks across rebuilds only when the app is stably signed — run scripts/setup-signing.sh once (details in the README).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .unavailable:
+                Text("macOS would not let PowerUp listen for these keys. Turn the switch off and on again, or check System Settings → Privacy & Security → Input Monitoring.")
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { keySource.refreshPermission() }
+    }
+}
+
+/// The media-keys profile's switch (DESIGN v2.23): play/pause, next,
+/// previous, volume and mute as PowerUp buttons. Off by default, and blunt
+/// about what it takes from other apps. The tap that takes the keys needs
+/// Accessibility, asked for through Remote Control's own Grant Access flow.
+private struct MediaKeysSection: View {
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var remote: RemoteControlService
+    @ObservedObject var source: KeySourceService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Use the media keys as PowerUp buttons", isOn: $configStore.config.mediaKeysEnabled)
+
+            Text("While this is on, a media key you give an action in Settings → Buttons → Media Keys is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            switch source.status {
+            case .off:
+                EmptyView()
+            case .listening:
+                Label("Media keys with an action go to PowerUp", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            case .needsPermission:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Taking a key from other apps needs Accessibility access — the same access Remote Control uses to type into other apps.")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        AvailabilityDot(isGood: false)
+                        Text("Access needed").foregroundStyle(SettingsPalette.danger)
+                        Spacer()
+                        Button("Grant Access") { source.requestPermission() }
+                    }
+                    Text("A grant sticks across rebuilds only when the app is stably signed — run scripts/setup-signing.sh once (details in the README).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .unavailable:
+                Text("macOS would not let PowerUp take the media keys. Turn the switch off and on again, or check System Settings → Privacy & Security → Accessibility.")
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        // The trust flow re-checks for a while after prompting; when it flips
+        // AppState's sync picks it up, and opening the tab checks too.
+        .onAppear { source.refreshPermission() }
+        .onChange(of: remote.axTrusted) { _ in source.refreshPermission() }
+    }
+}
+
 // MARK: - Voice tab
+
+// MARK: - Plugins tab (DESIGN v2.29)
+
+/// Every profile and harness PowerUp knows, from the core's plugin list:
+/// where each came from, whether it is on, why it can't be used, and for a
+/// device a script registered, whether it may start the microphone.
+private struct PluginsSettingsTab: View {
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        PluginsList(appState: appState, library: appState.profileLibrary)
+    }
+}
+
+private struct PluginsList: View {
+    @ObservedObject var appState: AppState
+    @ObservedObject var library: ProfileLibrary
+    @EnvironmentObject var configStore: ConfigStore
+
+    private func enabled(_ entry: CoreBridge.PluginEntry) -> Binding<Bool> {
+        Binding {
+            ViewLogic.pluginIsOn(entry)
+        } set: { on in
+            configStore.config.setPlugin(entry.key, enabled: on)
+        }
+    }
+
+    private func trusted(_ entry: CoreBridge.PluginEntry) -> Binding<Bool> {
+        Binding {
+            entry.trusted ?? false
+        } set: { allowed in
+            configStore.config.setDeviceTrust(entry.id, trusted: allowed)
+        }
+    }
+
+    var body: some View {
+        // Reading the config here makes the list follow each toggle.
+        let _ = configStore.config.disabledPlugins
+        let entries = appState.pluginInventory
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("A plugin adds a profile or a harness to PowerUp. Turning one off hides it from the pickers; anything in use right now keeps working. This is a list, not a store: new profiles come from files you add or scripts you run.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ForEach(ViewLogic.pluginGroups(entries), id: \.title) { group in
+                    SettingsSection(title: group.title) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if group.title == "Profiles" {
+                                HStack {
+                                    Text(library.directory.path)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .help(library.directory.path)
+                                    Spacer()
+                                    Button("Show Folder") {
+                                        try? FileManager.default.createDirectory(at: library.directory,
+                                                                                 withIntermediateDirectories: true)
+                                        NSWorkspace.shared.open(library.directory)
+                                    }
+                                    Button("Rescan") { library.rescan() }
+                                }
+                            }
+                            ForEach(group.entries, id: \.rowID) { entry in
+                                PluginRow(entry: entry, enabled: enabled(entry), trusted: trusted(entry))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+}
+
+private struct PluginRow: View {
+    let entry: CoreBridge.PluginEntry
+    let enabled: Binding<Bool>
+    let trusted: Binding<Bool>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.displayName)
+                    Text(ViewLogic.pluginSource(entry))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("On", isOn: enabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(ViewLogic.pluginProblem(entry) != nil)
+                    .help(ViewLogic.pluginIsOn(entry) ? "Shown in the pickers" : "Hidden from the pickers")
+            }
+            if let problem = ViewLogic.pluginProblem(entry) {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            if entry.trusted != nil {
+                Toggle("May start the microphone", isOn: trusted)
+                    .font(.caption)
+            }
+        }
+    }
+}
 
 private struct VoiceSettingsTab: View {
     @EnvironmentObject var configStore: ConfigStore

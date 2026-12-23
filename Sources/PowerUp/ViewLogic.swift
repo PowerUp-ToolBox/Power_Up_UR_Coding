@@ -17,13 +17,57 @@ enum ViewLogic {
     /// `.pushToTalkDraft` still gets a hint instead of none at all. Ties are
     /// broken by `ControllerButton.allCases` order. Nil when neither is mapped.
     static func pushToTalkButtonName(in mapping: [ControllerButton: Action]) -> String? {
-        for button in ControllerButton.allCases where mapping[button] == .pushToTalk {
-            return button.displayName
+        pushToTalkControlName(in: Dictionary(uniqueKeysWithValues: mapping.map { ($0.key.rawValue, $0.value) }),
+                              controls: ControllerButton.allCases.map {
+                                  ControlDescriptor(id: $0.rawValue, kind: .button,
+                                                    displayName: $0.displayName, symbolName: $0.symbolName)
+                              })
+    }
+
+    /// `pushToTalkButtonName` for any profile (DESIGN v2.20): the name of the
+    /// first control, in the profile's order, mapped to push-to-talk, else to
+    /// dictate-to-draft; nil when neither is.
+    static func pushToTalkControlName(in mapping: DeviceMapping,
+                                      controls: [ControlDescriptor]) -> String? {
+        for control in controls where mapping[control.id] == .pushToTalk {
+            return control.displayName
         }
-        for button in ControllerButton.allCases where mapping[button] == .pushToTalkDraft {
-            return button.displayName
+        for control in controls where mapping[control.id] == .pushToTalkDraft {
+            return control.displayName
         }
         return nil
+    }
+
+    /// The push-to-talk hint for the controller in the slot (the DualSense
+    /// when the slot is empty), against the mapping its presses resolve to.
+    static func pushToTalkHint(config: AppConfig, activeProfileID: String?) -> String? {
+        let profile = DeviceProfile.shown(forProfileID: activeProfileID)
+        return pushToTalkControlName(in: config.effectiveMapping(forProfile: profile.id),
+                                     controls: profile.controls)
+    }
+
+    // MARK: - Pairing hint
+
+    /// The pairing steps and footnote the "Pair your controller" card shows for
+    /// one kind of pad (DESIGN v2.20); an unknown id reads as the generic one.
+    static func pairingHint(forProfileID profileID: String) -> (steps: [String], note: String) {
+        switch profileID {
+        case DeviceProfile.dualSenseID:
+            return (["On the controller, hold the PS button and the Create button (left of the touchpad) until the light bar flashes.",
+                     "Open System Settings → Bluetooth on your Mac.",
+                     "Click Connect next to “DualSense Wireless Controller”."],
+                    "A USB-C cable works too — plug it in and it connects instantly.")
+        case DeviceProfile.xboxID:
+            return (["Turn the controller on with the Xbox button, then hold the small pair button on its top edge until the Xbox button flashes quickly.",
+                     "Open System Settings → Bluetooth on your Mac.",
+                     "Click Connect next to “Xbox Wireless Controller”."],
+                    "Only Bluetooth Xbox controllers pair with a Mac: the Xbox Series X|S controller and the later Xbox One controller. The original Xbox One controller, whose Xbox button sits in the top plastic beside the bumpers, has no Bluetooth. The Xbox button itself may open a system overlay, so PowerUp leaves it unmapped.")
+        default:
+            return (["Put the controller in Bluetooth pairing mode — its manual says how (often a held pair or home button until a light flashes).",
+                     "Open System Settings → Bluetooth on your Mac.",
+                     "Click Connect next to the controller's name."],
+                    "PowerUp works with any controller macOS recognizes as a game controller. Its buttons show as numbered buttons, since PowerUp cannot know how they are labelled.")
+        }
     }
 
     // MARK: - Empty transcript
@@ -135,4 +179,149 @@ enum ViewLogic {
         if tokens >= 1000 { return String(format: "%.1fk tok", Double(tokens) / 1000) }
         return "\(tokens) tok"
     }
+
+    // MARK: - Session chips (DESIGN v2.39)
+
+    /// A chip's colour by role; the view maps it to a Theme colour, so these
+    /// rules stay free of SwiftUI (HK-382).
+    enum ChipTint: String, Equatable {
+        case success, violet, amber, danger, tertiary, secondary
+    }
+
+    /// What a header chip shows: its label, tooltip and colour.
+    struct SessionChipText: Equatable {
+        let label: String
+        let help: String
+        let tint: ChipTint
+    }
+
+    /// The first chip: the control mode, and in built-in mode an ACP agent's
+    /// name, in remote mode the target. `cmuxWorkspaceRef` is the pinned
+    /// workspace, else the one cmux reports selected (the "Auto" resolution
+    /// sendText performs); `appName` is the target app's running name, else
+    /// its bundle id. Its tooltip is its label.
+    static func modeChip(controlMode: String, harnessKind: String, acpAgent: String,
+                         remoteTargetKind: String, cmuxWorkspaceRef: String?,
+                         appName: String?) -> SessionChipText {
+        guard controlMode == "remote" else {
+            let label = harnessKind == "acp"
+                ? "Built-in · \(AppConfig.acpAgentDisplayName(acpAgent))"
+                : "Built-in"
+            return SessionChipText(label: label, help: label, tint: .success)
+        }
+        let label: String
+        switch remoteTargetKind {
+        case "cmux":
+            var workspace = "?"
+            if let ref = cmuxWorkspaceRef, !ref.isEmpty {
+                if let colon = ref.lastIndex(of: ":") {
+                    workspace = String(ref[ref.index(after: colon)...])
+                } else {
+                    workspace = ref
+                }
+            }
+            label = "Remote · cmux ws \(workspace)"
+        case "app":
+            if let appName, !appName.isEmpty {
+                label = "Remote · \(appName)"
+            } else {
+                label = "Remote · app"
+            }
+        default:
+            label = "Remote · frontmost"
+        }
+        return SessionChipText(label: label, help: label, tint: .violet)
+    }
+
+    /// The effort chip: the stored value, with max shown as ultra.
+    static func effortChip(effort raw: String) -> SessionChipText {
+        let effort = raw == "max" ? "ultra" : raw
+        return SessionChipText(label: effort, help: "Thinking effort: \(effort)", tint: .amber)
+    }
+
+    /// The permission-mode chip. In remote mode Shift+Tab goes into the
+    /// target and PowerUp can't read the mode back, so the chip shows a dash
+    /// rather than a stale guess; bypassPermissions is red.
+    static func permissionChip(controlMode: String, permissionMode mode: String) -> SessionChipText {
+        if controlMode == "remote" {
+            return SessionChipText(label: "—",
+                                   help: "Permission mode isn't visible in Remote Control mode",
+                                   tint: .tertiary)
+        }
+        if mode == "bypassPermissions" {
+            return SessionChipText(label: mode,
+                                   help: "Permissions: bypassPermissions — Claude auto-approves everything",
+                                   tint: .danger)
+        }
+        return SessionChipText(label: mode, help: "Permissions: \(mode)", tint: .violet)
+    }
+
+    // MARK: - Pickers read the plugin list (DESIGN v2.28)
+
+    /// The connected controllers the Controller menu lists: every one whose
+    /// profile is on, and the pinned one whatever its profile, so a pin is
+    /// never hidden from the person who made it.
+    static func pickableControllers(_ connected: [ConnectedController], pinnedID: String?,
+                                    config: AppConfig) -> [ConnectedController] {
+        connected.filter { config.isProfileEnabled($0.profileID) || $0.id == pinnedID }
+    }
+
+    /// The mapping window's profile tabs: the built-in ones that are on, and
+    /// the one in use or picked even when off.
+    static func shownMappingProfiles(_ ids: [String], keep: [String?], config: AppConfig) -> [String] {
+        ids.filter { id in config.isProfileEnabled(id) || keep.contains(id) }
+    }
+
+    /// The harness kinds Settings offers: `claude` when its adapter is on,
+    /// `acp` while any ACP agent is on, and the selected kind always.
+    static func shownHarnessKinds(config: AppConfig) -> [String] {
+        AppConfig.harnessKindOptions.filter { kind in
+            if kind == config.harnessKind { return true }
+            if kind == "acp" {
+                return AppConfig.acpAgentOptions.contains { config.isHarnessEnabled("acp:\($0)") }
+            }
+            return config.isHarnessEnabled(kind)
+        }
+    }
+
+    /// The ACP agents Settings offers: the ones that are on, and the
+    /// selected one always.
+    static func shownACPAgents(config: AppConfig) -> [String] {
+        AppConfig.acpAgentOptions.filter { $0 == config.acpAgent || config.isHarnessEnabled("acp:\($0)") }
+    }
+
+    // MARK: - Settings → Plugins (DESIGN v2.29)
+
+    /// The list's groups, in order: profiles, then harnesses. A group with
+    /// nothing in it is left out.
+    static func pluginGroups(_ entries: [CoreBridge.PluginEntry]) -> [(title: String, entries: [CoreBridge.PluginEntry])] {
+        [("Profiles", entries.filter { $0.kind == .profile }),
+         ("Harnesses", entries.filter { $0.kind == .harness })]
+            .filter { !$0.entries.isEmpty }
+    }
+
+    /// Where a plugin came from, in the glossary's words.
+    static func pluginSource(_ entry: CoreBridge.PluginEntry) -> String {
+        switch entry.source {
+        case .builtIn: return "Built in"
+        case .userFile(let fileName): return "Profiles folder · \(fileName)"
+        case .connection(let connection): return "Registered by a connected script · connection \(connection)"
+        }
+    }
+
+    /// Why a plugin can't be used, or nil when it can be turned on or off.
+    static func pluginProblem(_ entry: CoreBridge.PluginEntry) -> String? {
+        switch entry.state {
+        case .on, .off: return nil
+        case .unavailable(let reason): return "Unavailable on this Mac: \(reason)"
+        case .failed(let error): return "Didn't load: \(error)"
+        }
+    }
+
+    /// Whether the row's switch is on; false for a plugin that can't be used.
+    static func pluginIsOn(_ entry: CoreBridge.PluginEntry) -> Bool {
+        if case .on = entry.state { return true }
+        return false
+    }
 }
+

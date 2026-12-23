@@ -4,6 +4,21 @@
 
 ## Default button mapping
 
+PowerUp knows three kinds of controller and picks one by itself when a pad
+connects (Settings → Buttons has a tab for each, and every kind keeps its own
+mapping):
+
+- **DualSense** — the PS5 controller (a PS4 DualShock 4 uses the same
+  layout).
+- **Xbox Controller** — Xbox Series X|S and Bluetooth Xbox One pads.
+- **Gamepad** — any other controller macOS recognizes. Its buttons are
+  numbered, because PowerUp can't know how they are labelled.
+
+The three layouts put the same actions in the same places. The tables
+below are the defaults.
+
+### DualSense
+
 | Button | Action |
 |---|---|
 | R2 (trigger) | Push to Talk (hold to record, release to send) |
@@ -25,12 +40,57 @@
 | L2 (trigger) | Dictate to Prompt Box (hold to dictate; nothing is sent) |
 | PS | None (unmapped by default — free for you to use) |
 
+### Xbox controller
+
+| Button | Action |
+|---|---|
+| RT (trigger) | Push to Talk (hold to record, release to send) |
+| A | Approve (sends "Yes") |
+| B | Interrupt (stops Claude's current turn) |
+| X | Send prompt: "Continue" |
+| Y | Stop Speaking |
+| LB | Send Prompt Box |
+| RB | Toggle Speech (TTS on/off) |
+| D-Pad Up / Down / Left / Right | The same four prompts as on the DualSense |
+| Menu | New Session |
+| View | Show Window |
+| Left Stick Click | Cycle Model |
+| Right Stick Click | Cycle Effort |
+| LT (trigger) | Dictate to Prompt Box (hold to dictate; nothing is sent) |
+| Xbox button | None (macOS may take it for itself) |
+
+The Xbox pad has no touchpad, so **Cycle Permission Mode** has no button by
+default; map it to any button you like.
+
+### Other gamepads
+
+| Button | Action |
+|---|---|
+| Right Trigger | Push to Talk (hold to record, release to send) |
+| Button 1 (bottom face button) | Approve (sends "Yes") |
+| Button 2 (right face button) | Interrupt (stops Claude's current turn) |
+| Button 3 (left face button) | Send prompt: "Continue" |
+| Button 4 (top face button) | Stop Speaking |
+| Button 5 (left shoulder) | Send Prompt Box |
+| Button 6 (right shoulder) | Toggle Speech (TTS on/off) |
+| D-Pad Up / Down / Left / Right | The same four prompts as on the DualSense |
+| Start | New Session |
+| Select | Show Window |
+| Left Stick Click | Cycle Model |
+| Right Stick Click | Cycle Effort |
+| Left Trigger | Dictate to Prompt Box (hold to dictate; nothing is sent) |
+| Home | None (macOS may take it for itself) |
+
+Own an Xbox pad or another controller? The
+[community testing checklist](community-testing.md) takes ten minutes and
+is how these layouts get checked on real hardware.
+
 Every mapping is fully customizable from **Settings → Buttons**, including
 retargeting the built-in actions or attaching your own custom prompts.
-"Reset to Defaults" restores the table above at any time. The **All
-Buttons…** button under the Controls card (left sidebar) opens a full
-cheat-sheet sheet listing all 18 controller buttons and whatever each one is
-currently mapped to — handy when you've customized things and forgotten
+"Reset to Defaults" restores that tab's table at any time and leaves the
+other kinds of controller alone. The **All Buttons…** button under the
+Controls card (left sidebar) opens a full cheat-sheet sheet listing every
+button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
 what's where.
 
 > **A note on the PS button.** It ships unmapped by default, so this mostly
@@ -195,6 +255,65 @@ the same rules as ✕/○, including the two-click confirm on destructive
 requests. In [Remote Control mode](remote-control.md), clicking the mic (or
 ⌘D) dictates into the **remote session's** input box, exactly like an L2
 hold there.
+
+## Foot pedals and macro pads (F13–F20)
+
+A foot pedal, macro pad or spare keyboard that sends **F13–F20** can work
+alongside the controller. Turn it on in **Settings → Devices → Pedals and
+Macro Keys**. It is off by default.
+
+| Key | Default action |
+|---|---|
+| F13 | Talk to Claude: hold to record, release to send (like R2) |
+| F14 | Dictate to the prompt box (like L2) |
+| F15 | Send the prompt box |
+| F16 | Approve (like ✕) |
+| F17 | Interrupt (like ○) |
+| F18 | Stop speaking |
+| F19, F20 | nothing |
+
+Change these in **Settings → Buttons → Keys**. Most pedal makers' apps can
+be set to send F13–F20.
+
+- **It works while any app is in front.** PowerUp only *listens* for these
+  keys; they still reach the app in front. Your ⌘ shortcuts are unchanged,
+  and an F-key pressed with ⌘, ⌃ or ⌥ is left alone.
+- **macOS asks for Input Monitoring.** Settings explains why before macOS
+  shows its prompt. PowerUp reacts only to F13–F20 and never records or
+  stores what you type. macOS may ask you to quit and reopen PowerUp after
+  you allow it.
+- **The pedal and the controller share one hold.** Holding F13 while you also
+  hold R2 cancels both, just as two triggers do. The controller turning off
+  doesn't end a recording you're holding with the pedal.
+- **F21–F24** are not available on macOS, which has no key codes for them.
+
+## Media keys
+
+The keyboard's media keys can be PowerUp buttons too:
+
+- play/pause
+- next track
+- previous track
+- volume up
+- volume down
+- mute
+
+Turn them on in **Settings → Devices → Media Keys**. They are off by
+default. Give a key an action in **Settings → Buttons → Media Keys**: every
+key starts at *Nothing*.
+
+**A media key you give an action is taken from every other app.** If
+play/pause starts a recording, it no longer plays or pauses your music.
+Keys left at *Nothing* keep working as usual, and so does any media key
+pressed with ⌘, ⌃ or ⌥. Turn the switch off to give the keys back.
+
+Taking a key from other apps needs **Accessibility** access. It is the same
+access Remote Control uses, asked for with the same **Grant Access** button.
+
+## Your own devices
+
+A device PowerUp doesn't know can get its own names, glyphs and default
+layout from a profile file you write. See [Device profile files](profiles.md).
 
 ## Session control actions
 

@@ -88,8 +88,8 @@ final class AppStateSeamTests: XCTestCase {
         let listener = RemoteListener()
         _ = env.makeAppState(controller: controller, tts: tts, claude: claude, listener: listener)
 
-        XCTAssertNotNil(controller.onButtonDown)
-        XCTAssertNotNil(controller.onButtonUp)
+        XCTAssertNotNil(controller.onControlDown)
+        XCTAssertNotNil(controller.onControlUp)
         XCTAssertNotNil(controller.onDisconnect)
         XCTAssertNotNil(controller.onLowBattery)
         XCTAssertNotNil(claude.onHarnessEvent)
@@ -115,8 +115,48 @@ final class AppStateSeamTests: XCTestCase {
 
         // The listener holds AppState weakly, so keep it alive for the call.
         let snapshot = try withExtendedLifetime(app) { try XCTUnwrap(listener.welcomeSnapshot?()) }
-        XCTAssertEqual(snapshot.first?["type"] as? String, "status")
-        XCTAssertEqual(snapshot.first?["status"] as? String, "noController")
+        XCTAssertEqual(snapshot.first, .status(.noController))
+        guard case .session(let session)? = snapshot.last, snapshot.count == 2 else {
+            return XCTFail("the snapshot is the status, then the session: \(snapshot)")
+        }
+        XCTAssertEqual(session.model, app.configStore.config.model)
+        XCTAssertEqual(session.costUSD, 0)
+        XCTAssertEqual(session.tokens, 0)
+    }
+
+    /// The core's name table never yields voice capture (HK-226); AppState
+    /// drops it again if one ever arrives, while every other intent from a
+    /// protocol client reaches the same dispatcher a button does.
+    func testAVoiceIntentFromAProtocolClientIsDroppedAgain() throws {
+        let listener = RemoteListener()
+        let app = env.makeAppState(listener: listener)
+        let onIntent = try XCTUnwrap(listener.onIntent)
+
+        withExtendedLifetime(app) {
+            onIntent(.beginVoiceCapture(.send))
+            XCTAssertFalse(app.isPTTActive, "a protocol client can never open the microphone")
+            onIntent(.beginVoiceCapture(.draft))
+            XCTAssertFalse(app.isPTTActive)
+            XCTAssertFalse(app.isDraftDictation)
+            onIntent(.endVoiceCapture)
+            XCTAssertTrue(app.transcript.isEmpty, "a dropped intent leaves no trace")
+
+            let spoken = app.configStore.config.ttsEnabled
+            onIntent(.toggleTTS)
+            XCTAssertEqual(app.configStore.config.ttsEnabled, !spoken, "other intents are handled")
+        }
+    }
+
+    /// The port AppState binds (HK-245): a usable port as it is, anything
+    /// below 1024 or above 65535 the default, never a port that needs root.
+    func testSanitizedPortKeepsUsablePortsAndDefaultsTheRest() {
+        let fallback = UInt16(AppConfig.defaultListenerPort)
+        XCTAssertEqual(AppState.sanitizedPort(1024), 1024)
+        XCTAssertEqual(AppState.sanitizedPort(48738), 48738)
+        XCTAssertEqual(AppState.sanitizedPort(65535), 65535)
+        for unusable in [Int.min, -1, 0, 80, 1023, 65536, Int.max] {
+            XCTAssertEqual(AppState.sanitizedPort(unusable), fallback, "port \(unusable)")
+        }
     }
 
     // MARK: Hermetic storage
@@ -127,7 +167,7 @@ final class AppStateSeamTests: XCTestCase {
 
         XCTAssertFalse(store.config.listenerToken.isEmpty)
         let data = try Data(contentsOf: env.configURL)
-        let onDisk = try JSONDecoder().decode(AppConfig.self, from: data)
+        let onDisk = try AppConfig.decoded(from: data)
         XCTAssertEqual(onDisk.listenerToken, store.config.listenerToken)
     }
 
@@ -143,6 +183,29 @@ final class AppStateSeamTests: XCTestCase {
         XCTAssertTrue(app.isRemoteMode)
         // Adopting the stored mode runs none of the mode-switch side effects.
         XCTAssertTrue(app.transcript.isEmpty)
+    }
+
+    /// A config from before several folders were remembered (HK-164): the
+    /// folder joins the recents and the single lastSessionID becomes its
+    /// session, and the store is saved with both.
+    func testInitSeedsTheProjectBookkeeping() throws {
+        env.tearDown()
+        var config = AppConfig.defaultConfig()
+        config.projectDir = "/tmp/powerup-seed-project"
+        config.lastSessionID = "3f2b1a4c-1111-2222-3333-444455556666"
+        config.recentProjectDirs = ["/tmp/other"]
+        config.listenerToken = "test-token"
+        env = try AppStateTestEnvironment(config: config)
+
+        let app = env.makeAppState()
+
+        XCTAssertEqual(app.configStore.config.recentProjectDirs,
+                       ["/tmp/powerup-seed-project", "/tmp/other"])
+        XCTAssertEqual(app.configStore.config.sessionIDsByProject,
+                       ["/tmp/powerup-seed-project": "3f2b1a4c-1111-2222-3333-444455556666"])
+        app.configStore.save()
+        let onDisk = try AppConfig.decoded(from: Data(contentsOf: env.configURL))
+        XCTAssertEqual(onDisk.recentProjectDirs, app.configStore.config.recentProjectDirs)
     }
 
     func testInitRestoresTheProjectTranscriptFromTheSandbox() throws {
@@ -161,5 +224,46 @@ final class AppStateSeamTests: XCTestCase {
 
         XCTAssertEqual(app.transcript.map(\.text),
                        ["hello from before", "Earlier conversation restored — New Session starts clean."])
+    }
+
+    /// HK-177: the window keeps the newest 800 entries, while the file keeps
+    /// every one (the core compacts it past 2000 on the next load).
+    func testTheWindowKeepsTheNewest800EntriesAndTheFileKeepsAll() throws {
+        env.tearDown()
+        let project = "/tmp/powerup-seam-cap-project"
+        var config = AppConfig.defaultConfig()
+        config.projectDir = project
+        config.listenerToken = "test-token"
+        env = try AppStateTestEnvironment(config: config)
+        let app = env.makeAppState()
+
+        for _ in 0..<805 { app.handle(.toggleTTS) }
+
+        XCTAssertEqual(app.transcript.count, 800)
+        // Spoken replies start on, so the notes alternate off, on, …; with
+        // the five oldest dropped the window starts at the sixth, an "on".
+        XCTAssertEqual(app.transcript.first?.text, "Spoken replies on.")
+        XCTAssertEqual(app.transcript.last?.text, "Spoken replies off.")
+        let file = try XCTUnwrap(TranscriptStore.fileURL(forProjectDir: project))
+        XCTAssertEqual(try Data(contentsOf: file).split(separator: 0x0A).count, 805)
+    }
+
+    // MARK: Wiring checks that must agree with the core
+
+    /// AppState still reads two settings itself: the control mode (views and
+    /// capture ask `isRemoteMode`) and the harness kind (which adapter an
+    /// effect goes to). The session rules read the same settings in the core,
+    /// so the two readings must never drift apart.
+    func testRuntimeNormalizationAgreesWithTheCore() {
+        for raw in ["acp", "claude", "ACP", "", "remote", "builtin", "x"] {
+            XCTAssertEqual(AppState.normalizedControlMode(raw) == "remote",
+                           CoreBridge.isRemoteMode(controlMode: raw), "control mode \(raw)")
+            let core: String
+            switch CoreBridge.harnessKind(fromSetting: raw) {
+            case .claude: core = "claude"
+            case .acp: core = "acp"
+            }
+            XCTAssertEqual(AppState.normalizedHarnessKind(raw), core, "harness kind \(raw)")
+        }
     }
 }

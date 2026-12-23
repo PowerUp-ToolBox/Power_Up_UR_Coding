@@ -1,0 +1,512 @@
+{
+  "description": "Which control of a built-in profile a standard gamepad element is (spec #106, DESIGN v2.20). Elements are named by position, as every OS's controller API reports them: south/east/west/north face buttons, the D-pad, shoulders, triggers, stick clicks, back (left of centre), start (right of centre), guide (the logo button) and touchpad. Input is {\"profileID\", \"element\"}; expected is the control id, or null when the profile has no such control or the profile or element is unknown. Every control of every built-in profile is reached by exactly one element.",
+  "function": "CoreBridge.control(forElement:profileID:) — input {profileID, element}, expected the control id or null",
+  "verifiedBy": "DESIGN v2.20; Tests/PowerUpTests/DeviceFixtureTests.swift testElementControlTable plays it through the bridge, which ControllerService uses to wire a pad's buttons. Rust: rust/powerup-core/tests/device.rs element_control_cases compares profile::control_for_element.",
+  "capturedAgainst": "PowerUp core at the #186 branch (stage-4.1.2-macos-profile-selection); written by hand from DESIGN v2.20 and checked against the core",
+  "cases": [
+    {
+      "name": "DualSense south",
+      "input": {
+        "profileID": "dualsense",
+        "element": "south"
+      },
+      "expected": "cross",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense east",
+      "input": {
+        "profileID": "dualsense",
+        "element": "east"
+      },
+      "expected": "circle",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense west",
+      "input": {
+        "profileID": "dualsense",
+        "element": "west"
+      },
+      "expected": "square",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense north",
+      "input": {
+        "profileID": "dualsense",
+        "element": "north"
+      },
+      "expected": "triangle",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense dpad-up",
+      "input": {
+        "profileID": "dualsense",
+        "element": "dpad-up"
+      },
+      "expected": "dpadUp",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense dpad-down",
+      "input": {
+        "profileID": "dualsense",
+        "element": "dpad-down"
+      },
+      "expected": "dpadDown",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense dpad-left",
+      "input": {
+        "profileID": "dualsense",
+        "element": "dpad-left"
+      },
+      "expected": "dpadLeft",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense dpad-right",
+      "input": {
+        "profileID": "dualsense",
+        "element": "dpad-right"
+      },
+      "expected": "dpadRight",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense left-shoulder",
+      "input": {
+        "profileID": "dualsense",
+        "element": "left-shoulder"
+      },
+      "expected": "l1",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense right-shoulder",
+      "input": {
+        "profileID": "dualsense",
+        "element": "right-shoulder"
+      },
+      "expected": "r1",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense left-trigger",
+      "input": {
+        "profileID": "dualsense",
+        "element": "left-trigger"
+      },
+      "expected": "l2",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense right-trigger",
+      "input": {
+        "profileID": "dualsense",
+        "element": "right-trigger"
+      },
+      "expected": "r2",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense left-stick",
+      "input": {
+        "profileID": "dualsense",
+        "element": "left-stick"
+      },
+      "expected": "l3",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense right-stick",
+      "input": {
+        "profileID": "dualsense",
+        "element": "right-stick"
+      },
+      "expected": "r3",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "DualSense back",
+      "input": {
+        "profileID": "dualsense",
+        "element": "back"
+      },
+      "expected": "create",
+      "reason": "The small button left of centre (Create, View, Select)."
+    },
+    {
+      "name": "DualSense start",
+      "input": {
+        "profileID": "dualsense",
+        "element": "start"
+      },
+      "expected": "options",
+      "reason": "The small button right of centre (Options, Menu, Start)."
+    },
+    {
+      "name": "DualSense guide",
+      "input": {
+        "profileID": "dualsense",
+        "element": "guide"
+      },
+      "expected": "ps",
+      "reason": "The logo button (PS, Xbox, Home), which defaults to none."
+    },
+    {
+      "name": "DualSense touchpad",
+      "input": {
+        "profileID": "dualsense",
+        "element": "touchpad"
+      },
+      "expected": "touchpad",
+      "reason": "The DualSense touchpad click is its own control."
+    },
+    {
+      "name": "Xbox south",
+      "input": {
+        "profileID": "xbox",
+        "element": "south"
+      },
+      "expected": "a",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox east",
+      "input": {
+        "profileID": "xbox",
+        "element": "east"
+      },
+      "expected": "b",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox west",
+      "input": {
+        "profileID": "xbox",
+        "element": "west"
+      },
+      "expected": "x",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox north",
+      "input": {
+        "profileID": "xbox",
+        "element": "north"
+      },
+      "expected": "y",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox dpad-up",
+      "input": {
+        "profileID": "xbox",
+        "element": "dpad-up"
+      },
+      "expected": "dpad-up",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox dpad-down",
+      "input": {
+        "profileID": "xbox",
+        "element": "dpad-down"
+      },
+      "expected": "dpad-down",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox dpad-left",
+      "input": {
+        "profileID": "xbox",
+        "element": "dpad-left"
+      },
+      "expected": "dpad-left",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox dpad-right",
+      "input": {
+        "profileID": "xbox",
+        "element": "dpad-right"
+      },
+      "expected": "dpad-right",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox left-shoulder",
+      "input": {
+        "profileID": "xbox",
+        "element": "left-shoulder"
+      },
+      "expected": "lb",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox right-shoulder",
+      "input": {
+        "profileID": "xbox",
+        "element": "right-shoulder"
+      },
+      "expected": "rb",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox left-trigger",
+      "input": {
+        "profileID": "xbox",
+        "element": "left-trigger"
+      },
+      "expected": "lt",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox right-trigger",
+      "input": {
+        "profileID": "xbox",
+        "element": "right-trigger"
+      },
+      "expected": "rt",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox left-stick",
+      "input": {
+        "profileID": "xbox",
+        "element": "left-stick"
+      },
+      "expected": "ls",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox right-stick",
+      "input": {
+        "profileID": "xbox",
+        "element": "right-stick"
+      },
+      "expected": "rs",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "Xbox back",
+      "input": {
+        "profileID": "xbox",
+        "element": "back"
+      },
+      "expected": "view",
+      "reason": "The small button left of centre (Create, View, Select)."
+    },
+    {
+      "name": "Xbox start",
+      "input": {
+        "profileID": "xbox",
+        "element": "start"
+      },
+      "expected": "menu",
+      "reason": "The small button right of centre (Options, Menu, Start)."
+    },
+    {
+      "name": "Xbox guide",
+      "input": {
+        "profileID": "xbox",
+        "element": "guide"
+      },
+      "expected": "guide",
+      "reason": "The logo button (PS, Xbox, Home), which defaults to none."
+    },
+    {
+      "name": "Xbox touchpad",
+      "input": {
+        "profileID": "xbox",
+        "element": "touchpad"
+      },
+      "expected": null,
+      "reason": "Only the DualSense has a touchpad; another profile has no control for it, so the press is ignored."
+    },
+    {
+      "name": "generic gamepad south",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "south"
+      },
+      "expected": "button-1",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad east",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "east"
+      },
+      "expected": "button-2",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad west",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "west"
+      },
+      "expected": "button-3",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad north",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "north"
+      },
+      "expected": "button-4",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad dpad-up",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "dpad-up"
+      },
+      "expected": "dpad-up",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad dpad-down",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "dpad-down"
+      },
+      "expected": "dpad-down",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad dpad-left",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "dpad-left"
+      },
+      "expected": "dpad-left",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad dpad-right",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "dpad-right"
+      },
+      "expected": "dpad-right",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad left-shoulder",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "left-shoulder"
+      },
+      "expected": "button-5",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad right-shoulder",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "right-shoulder"
+      },
+      "expected": "button-6",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad left-trigger",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "left-trigger"
+      },
+      "expected": "left-trigger",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad right-trigger",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "right-trigger"
+      },
+      "expected": "right-trigger",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad left-stick",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "left-stick"
+      },
+      "expected": "left-stick",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad right-stick",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "right-stick"
+      },
+      "expected": "right-stick",
+      "reason": "The same physical button is the same control on every OS (spec #106 story 7)."
+    },
+    {
+      "name": "generic gamepad back",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "back"
+      },
+      "expected": "select",
+      "reason": "The small button left of centre (Create, View, Select)."
+    },
+    {
+      "name": "generic gamepad start",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "start"
+      },
+      "expected": "start",
+      "reason": "The small button right of centre (Options, Menu, Start)."
+    },
+    {
+      "name": "generic gamepad guide",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "guide"
+      },
+      "expected": "home",
+      "reason": "The logo button (PS, Xbox, Home), which defaults to none."
+    },
+    {
+      "name": "generic gamepad touchpad",
+      "input": {
+        "profileID": "generic-gamepad",
+        "element": "touchpad"
+      },
+      "expected": null,
+      "reason": "Only the DualSense has a touchpad; another profile has no control for it, so the press is ignored."
+    },
+    {
+      "name": "an unknown profile has no controls",
+      "input": {
+        "profileID": "pedal",
+        "element": "south"
+      },
+      "expected": null,
+      "reason": "Only built-in profiles have an element table; a community profile names its controls itself (spec #108)."
+    },
+    {
+      "name": "an unknown element is no control",
+      "input": {
+        "profileID": "xbox",
+        "element": "paddle-1"
+      },
+      "expected": null,
+      "reason": "An element outside the standard set (an Elite paddle) is ignored rather than guessed."
+    }
+  ]
+}

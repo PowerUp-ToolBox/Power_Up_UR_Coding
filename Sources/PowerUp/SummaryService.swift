@@ -8,6 +8,11 @@ import Foundation
 /// timeout, empty output, a "summary" longer than the reply) resolves the
 /// completion with nil and the caller speaks the full reply as it always did.
 /// Only the newest request matters — starting a new one abandons the old.
+///
+/// The prompt and the check of the model's answer are the Rust core's
+/// speech rules since slice 2.5 (DESIGN v2.14, `CoreBridgeSpeech.swift`);
+/// this type keeps the one-shot process: its arguments, the binary lookup,
+/// the timeout and the latest-wins generation.
 @MainActor
 final class SummaryService: ObservableObject {
 
@@ -26,18 +31,6 @@ final class SummaryService: ObservableObject {
         ["-p", "--model", model, "--output-format", "text", "--permission-mode", "default"]
     }
 
-    nonisolated static func prompt(for reply: String) -> String {
-        """
-        Summarize the following coding-assistant reply in one or two short \
-        sentences meant to be READ ALOUD: what was done or found, and anything \
-        the listener must do next. Plain prose only — no markdown, no lists, \
-        no preamble. Answer in the same language as the reply.
-
-        Reply to summarize:
-        \(reply)
-        """
-    }
-
     /// Requests a summary. `completion` is invoked exactly once, on the main
     /// actor: the summary text, or nil when the caller should fall back to
     /// the full reply. A newer `summarize` call silently supersedes this one
@@ -50,24 +43,21 @@ final class SummaryService: ObservableObject {
         generation += 1
         let generation = self.generation
 
-        let prompt = SummaryService.prompt(for: reply)
         let arguments = SummaryService.arguments(model: model)
 
         Task.detached(priority: .utility) { [weak self] in
-            let binary = ClaudeService.resolveClaudeBinary(override: claudePathOverride)
-            let summary = binary.flatMap {
-                SummaryService.run(binary: $0, arguments: arguments, stdin: prompt)
+            // A prompt the core could not write runs no process: the
+            // completion still comes, on the main actor like any failure,
+            // with nil.
+            let summary = CoreBridge.summaryPrompt(for: reply).flatMap { prompt in
+                ClaudeService.resolveClaudeBinary(override: claudePathOverride).flatMap {
+                    SummaryService.run(binary: $0, arguments: arguments, stdin: prompt)
+                }
             }
 
-            // A summary that is empty or not meaningfully shorter than the
-            // reply is worse than the reply — treat it as a failure.
-            let trimmed = summary?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let usable: String?
-            if let trimmed, !trimmed.isEmpty, trimmed.count < max(200, reply.count / 2) {
-                usable = trimmed
-            } else {
-                usable = nil
-            }
+            // Empty, or not meaningfully shorter than the reply: nil, and the
+            // caller speaks the full reply (HK-170).
+            let usable = CoreBridge.usableSummary(summary, for: reply)
 
             guard let service = self else { return }
             await MainActor.run {
@@ -102,13 +92,17 @@ final class SummaryService: ObservableObject {
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
 
+        SummaryService.ignoreSIGPIPE()
         do {
             try process.run()
         } catch {
             return nil
         }
 
-        inPipe.fileHandleForWriting.write(Data(stdin.utf8))
+        // A summarizer that stops reading makes the write fail: quietly, so
+        // the empty answer falls back to the full reply. The legacy
+        // `write(_:)` would raise an uncatchable exception instead (#213).
+        try? inPipe.fileHandleForWriting.write(contentsOf: Data(stdin.utf8))
         try? inPipe.fileHandleForWriting.close()
 
         // Drain stdout concurrently so a chatty process can't fill the pipe
@@ -132,5 +126,12 @@ final class SummaryService: ObservableObject {
         guard process.terminationStatus == 0 else { return nil }
 
         return String(decoding: box.data, as: UTF8.self)
+    }
+
+    /// SIGPIPE would otherwise kill the app when the prompt reaches a
+    /// summarizer that stopped reading. Set on every run: it is idempotent,
+    /// and in remote mode no adapter may have spawned to set it (#213).
+    private nonisolated static func ignoreSIGPIPE() {
+        signal(SIGPIPE, SIG_IGN)
     }
 }

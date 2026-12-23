@@ -45,6 +45,29 @@ connected in). An id that matches no connected controller leaves the
 Controller slot empty until that controller connects; delete the key, or
 pick **Automatic**, to go back to the default. An empty string is read as absent.
 
+`keyboardKeysEnabled` turns on the [F13–F20 pedal and macro keys](controls.md#foot-pedals-and-macro-pads-f13f20).
+It is `false` by default and written only when it is `true`. The keys'
+mappings live under `deviceMappings.keyboard`.
+
+`mediaKeysEnabled` turns on the [media keys](controls.md#media-keys). It
+works the same way: it is `false` by default and written only when it is
+`true`. Their mappings live under `deviceMappings["media-keys"]`, and every
+key starts at `none`.
+
+`trustedDeviceProfiles` lists the ids of the
+[registered devices](profiles.md#registered-devices) you let start the
+microphone (Settings → Devices → Registered Devices). It is sorted, holds no
+repeats, and is written only when it isn't empty. A list holding anything but
+strings is read as empty, which trusts no device.
+
+`disabledPlugins` lists the profiles and harness adapters you turned off, as
+`profile:<id>` and `harness:<id>` keys (`harness:claude`,
+`harness:acp:opencode`, …). A turned-off entry is hidden from the pickers:
+the Controller menu, the mapping window's tabs and the harness choice. It
+stays in the plugin list, so it can be turned back on, and whatever is in use
+right now is never hidden. The list is sorted, holds no repeats, and is
+written only when it isn't empty.
+
 ## How sessions & resume work
 
 PowerUp keeps a single long-lived `claude` subprocess running per project,

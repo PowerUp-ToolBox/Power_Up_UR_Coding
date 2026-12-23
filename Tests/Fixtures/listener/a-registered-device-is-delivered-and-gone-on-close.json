@@ -1,0 +1,338 @@
+{
+  "formatVersion": 1,
+  "name": "a-registered-device-is-delivered-and-gone-on-close",
+  "description": "A protocol client registers a device (DESIGN v2.26): its registration and its control events reach the app with its connection; a control for a profile it did not register is unknown_device; the app's refusal of an untrusted hold is sent as untrusted_device; a bad registration leaves the earlier one; closing the connection or stopping the listener reports the device gone before the connection is cancelled.",
+  "reason": "A registered device is an instance per connection, reaches only what the app allows, and never lingers once its script is gone (spec #108 stories 6 to 8).",
+  "source": "rust/powerup-core/src/protocol/listener.rs",
+  "verifiedBy": "DESIGN.md v1.4, v1.7, v2.15; docs/protocol.md spec v0. Rust: rust/powerup-core/tests/listener.rs listener_scenarios plays every step through protocol::listener::Listener. Swift: Tests/PowerUpTests/ListenerScenarioTests.swift testEveryListenerScenario plays every step through the bridge (CoreBridge.ListenerPolicy), and ProtocolServerTests drives the same policy over a real loopback socket.",
+  "steps": [
+    {
+      "start": {
+        "port": 48738,
+        "token": "secret"
+      },
+      "reason": "Settings start the listener (generation 2).",
+      "effects": [
+        {
+          "effect": "listen",
+          "generation": 2,
+          "port": 48738
+        }
+      ]
+    },
+    {
+      "bindReady": 2,
+      "reason": "The bind is ready.",
+      "effects": [
+        {
+          "effect": "publish",
+          "running": true,
+          "problem": null
+        }
+      ]
+    },
+    {
+      "accept": 2,
+      "reason": "A script connects: connection 1.",
+      "effects": [
+        {
+          "effect": "admit",
+          "connection": 1
+        },
+        {
+          "effect": "armIdleDeadline",
+          "connection": 1,
+          "seconds": 15
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "text": "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:48738\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+          },
+          {
+            "hex": "81ae00000000"
+          },
+          {
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
+          }
+        ]
+      },
+      "reason": "It upgrades and says hello.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "http": "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+        },
+        {
+          "effect": "welcome",
+          "connection": 1
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81cb00000000"
+          },
+          {
+            "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"began\"}"
+          }
+        ]
+      },
+      "reason": "A control event before any registration names no device of this connection: unknown_device, and the connection stays open.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "message": {
+            "type": "error",
+            "code": "unknown_device",
+            "message": "Send registerDevice with this profile before its controls."
+          }
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81fe00e900000000"
+          },
+          {
+            "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"fake-pedal\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+          }
+        ]
+      },
+      "reason": "The registration reaches the app with its connection, which is the device's instance (spec #108).",
+      "effects": [
+        {
+          "effect": "deliverRegistration",
+          "generation": 2,
+          "connection": 1,
+          "profileID": "fake-pedal"
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81cb00000000"
+          },
+          {
+            "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"began\"}"
+          }
+        ]
+      },
+      "reason": "A press of the registered device's control reaches the app; the app decides whether the device is in the slot and allowed.",
+      "effects": [
+        {
+          "effect": "deliverControl",
+          "generation": 2,
+          "connection": 1,
+          "profile": "fake-pedal",
+          "control": "pedal",
+          "phase": "began"
+        }
+      ]
+    },
+    {
+      "untrustedHold": 1,
+      "reason": "The app refused the hold (the person has not let this device start the microphone): the device is told, and stays connected.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "message": {
+            "type": "error",
+            "code": "untrusted_device",
+            "message": "This device may not start the microphone — allow it in Settings → Devices."
+          }
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81cb00000000"
+          },
+          {
+            "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"ended\"}"
+          }
+        ]
+      },
+      "reason": "Its release reaches the app too.",
+      "effects": [
+        {
+          "effect": "deliverControl",
+          "generation": 2,
+          "connection": 1,
+          "profile": "fake-pedal",
+          "control": "pedal",
+          "phase": "ended"
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81cc00000000"
+          },
+          {
+            "text": "{\"type\":\"control\",\"profile\":\"other-pedal\",\"control\":\"pedal\",\"phase\":\"began\"}"
+          }
+        ]
+      },
+      "reason": "A control for a profile this connection did not register is refused: a script drives only the device it registered.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "message": {
+            "type": "error",
+            "code": "unknown_device",
+            "message": "Send registerDevice with this profile before its controls."
+          }
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 1,
+        "bytes": [
+          {
+            "hex": "81fe00e300000000"
+          },
+          {
+            "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"xbox\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+          }
+        ]
+      },
+      "reason": "A registration with a built-in id is malformed_profile; the connection, and its earlier registration, stay.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 1,
+          "message": {
+            "type": "error",
+            "code": "malformed_profile",
+            "message": "The profile can't be used: Its id \"xbox\" belongs to a built-in profile."
+          }
+        }
+      ]
+    },
+    {
+      "closed": 1,
+      "reason": "The script's connection closes: the device is reported gone before the connection is cancelled, so the app releases any hold it owned (spec #108 story 8).",
+      "effects": [
+        {
+          "effect": "deviceGone",
+          "connection": 1
+        },
+        {
+          "effect": "cancel",
+          "connection": 1
+        }
+      ],
+      "state": {
+        "connections": 0,
+        "authenticated": 0
+      }
+    },
+    {
+      "untrustedHold": 1,
+      "reason": "An untrusted hold for a connection that is gone sends nothing.",
+      "effects": []
+    },
+    {
+      "accept": 2,
+      "reason": "Another script connects: connection 2.",
+      "effects": [
+        {
+          "effect": "admit",
+          "connection": 2
+        },
+        {
+          "effect": "armIdleDeadline",
+          "connection": 2,
+          "seconds": 15
+        }
+      ]
+    },
+    {
+      "receive": {
+        "connection": 2,
+        "bytes": [
+          {
+            "text": "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:48738\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+          },
+          {
+            "hex": "81ae00000000"
+          },
+          {
+            "text": "{\"type\":\"hello\",\"token\":\"secret\",\"protocol\":1}"
+          },
+          {
+            "hex": "81fe00e900000000"
+          },
+          {
+            "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"fake-pedal\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+          }
+        ]
+      },
+      "reason": "It upgrades, says hello and registers in one burst.",
+      "effects": [
+        {
+          "effect": "send",
+          "connection": 2,
+          "http": "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+        },
+        {
+          "effect": "welcome",
+          "connection": 2
+        },
+        {
+          "effect": "deliverRegistration",
+          "generation": 2,
+          "connection": 2,
+          "profileID": "fake-pedal"
+        }
+      ]
+    },
+    {
+      "stop": {},
+      "reason": "Settings stop the listener: the registered device is reported gone too, whatever the generation, then its connection is cancelled.",
+      "effects": [
+        {
+          "effect": "publish",
+          "running": false,
+          "problem": null
+        },
+        {
+          "effect": "stopListening"
+        },
+        {
+          "effect": "deviceGone",
+          "connection": 2
+        },
+        {
+          "effect": "cancel",
+          "connection": 2
+        }
+      ]
+    }
+  ]
+}

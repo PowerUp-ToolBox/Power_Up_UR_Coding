@@ -1,0 +1,67 @@
+name: Device testing — "I have device X and will test it"
+description: Offer to test PowerUp with a device you own (a pad, pedal, macro pad, or a profile file you wrote).
+title: "Device testing: "
+labels: ["ws:device"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! The maintainer owns only a DualSense, so testers are how other devices get supported. The [devices guide](../blob/main/docs/devices.md) explains the slots, profile files and the fake pedal script. For an Xbox pad or another gamepad PowerUp already supports, the [community testing checklist](../blob/main/docs/community-testing.md) is the quickest report.
+  - type: input
+    id: device
+    attributes:
+      label: Device make and model
+      placeholder: e.g. Elgato Stream Deck MK.2, iKKEGOL USB foot pedal, 8BitDo Ultimate
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How does it connect?
+      options:
+        - USB
+        - Bluetooth
+        - Both / either
+        - A script over the PowerUp protocol
+        - Other / not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: shows-up-as
+    attributes:
+      label: What does PowerUp see today?
+      description: Open Settings → Devices and Settings → Plugins with the device connected.
+      options:
+        - It's in the Controller menu as a gamepad
+        - It types F13–F20 or media keys
+        - Nothing — PowerUp doesn't notice it
+        - Not tried yet
+    validations:
+      required: true
+  - type: textarea
+    id: controls
+    attributes:
+      label: Controls and feedback
+      description: Buttons, pedals, dials, and any LEDs, screen or vibration it has.
+    validations:
+      required: true
+  - type: textarea
+    id: profile
+    attributes:
+      label: Profile file (optional)
+      description: If you wrote a profile file for it (see docs/profiles.md), paste it here, and any error Settings → Plugins showed.
+      render: json
+  - type: input
+    id: environment
+    attributes:
+      label: macOS version and PowerUp version (or commit)
+      placeholder: e.g. macOS 15.2, PowerUp 1.4.0
+    validations:
+      required: true
+  - type: checkboxes
+    id: commitment
+    attributes:
+      label: Testing
+      options:
+        - label: I can try test builds with this device and report back.
+          required: true

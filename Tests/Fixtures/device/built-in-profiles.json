@@ -1,0 +1,509 @@
+{
+  "description": "The built-in device profiles by id (ADR 0006, specs #106 and #107, DESIGN v2.19 and v2.21): the gamepads dualsense, xbox and generic-gamepad, and the keyboard (F13–F24) and media-keys profiles, whose controls are keys, each with its own control ids, display names and SF Symbol names in profile order. Input is {\"profileID\": <id>}; expected is the profile object as it serializes, or null for an id that is not built in. Ids are compared exactly. No Xbox control id is a DualSense id. A built-in profile round-trips: reading the expected object back as a profile and writing it again gives the same object.",
+  "function": "DeviceProfile.builtIn(id:) — input {profileID}, expected the profile object or null",
+  "verifiedBy": "DESIGN v2.19; Tests/PowerUpTests/DeviceFixtureTests.swift testBuiltInProfileTable encodes DeviceProfile.builtIn(id:) (built by the core and read through the bridge) and decodes the expected object back. Rust: rust/powerup-core/tests/device.rs built_in_profile_cases serializes profile::built_in_profile and round-trips the expected object.",
+  "capturedAgainst": "PowerUp core at the #185 branch (stage-4.1.1-xbox-generic-profiles); written by hand from DESIGN v2.19 and checked against the core",
+  "cases": [
+    {
+      "name": "the DualSense",
+      "input": {
+        "profileID": "dualsense"
+      },
+      "expected": {
+        "id": "dualsense",
+        "displayName": "DualSense",
+        "controls": [
+          {
+            "id": "cross",
+            "kind": "button",
+            "displayName": "Cross (✕)",
+            "symbolName": "xmark.circle"
+          },
+          {
+            "id": "circle",
+            "kind": "button",
+            "displayName": "Circle (○)",
+            "symbolName": "circle.circle"
+          },
+          {
+            "id": "square",
+            "kind": "button",
+            "displayName": "Square (□)",
+            "symbolName": "square.circle"
+          },
+          {
+            "id": "triangle",
+            "kind": "button",
+            "displayName": "Triangle (△)",
+            "symbolName": "triangle.circle"
+          },
+          {
+            "id": "dpadUp",
+            "kind": "button",
+            "displayName": "D-Pad Up",
+            "symbolName": "dpad.up.filled"
+          },
+          {
+            "id": "dpadDown",
+            "kind": "button",
+            "displayName": "D-Pad Down",
+            "symbolName": "dpad.down.filled"
+          },
+          {
+            "id": "dpadLeft",
+            "kind": "button",
+            "displayName": "D-Pad Left",
+            "symbolName": "dpad.left.filled"
+          },
+          {
+            "id": "dpadRight",
+            "kind": "button",
+            "displayName": "D-Pad Right",
+            "symbolName": "dpad.right.filled"
+          },
+          {
+            "id": "l1",
+            "kind": "button",
+            "displayName": "L1 Bumper",
+            "symbolName": "l1.button.roundedbottom.horizontal"
+          },
+          {
+            "id": "r1",
+            "kind": "button",
+            "displayName": "R1 Bumper",
+            "symbolName": "r1.button.roundedbottom.horizontal"
+          },
+          {
+            "id": "l2",
+            "kind": "button",
+            "displayName": "L2 Trigger",
+            "symbolName": "l2.button.roundedtop.horizontal"
+          },
+          {
+            "id": "r2",
+            "kind": "button",
+            "displayName": "R2 Trigger",
+            "symbolName": "r2.button.roundedtop.horizontal"
+          },
+          {
+            "id": "l3",
+            "kind": "button",
+            "displayName": "L3 (Left Stick Click)",
+            "symbolName": "l3.button.horizontal"
+          },
+          {
+            "id": "r3",
+            "kind": "button",
+            "displayName": "R3 (Right Stick Click)",
+            "symbolName": "r3.button.horizontal"
+          },
+          {
+            "id": "create",
+            "kind": "button",
+            "displayName": "Create",
+            "symbolName": "plus.rectangle"
+          },
+          {
+            "id": "options",
+            "kind": "button",
+            "displayName": "Options",
+            "symbolName": "line.3.horizontal"
+          },
+          {
+            "id": "touchpad",
+            "kind": "button",
+            "displayName": "Touchpad",
+            "symbolName": "rectangle.and.hand.point.up.left"
+          },
+          {
+            "id": "ps",
+            "kind": "button",
+            "displayName": "PS Button",
+            "symbolName": "playstation.logo"
+          }
+        ]
+      },
+      "reason": "The DualSense is the first built-in profile and is unchanged by the new ones (spec #106, out of scope)."
+    },
+    {
+      "name": "the Xbox pad",
+      "input": {
+        "profileID": "xbox"
+      },
+      "expected": {
+        "id": "xbox",
+        "displayName": "Xbox Controller",
+        "controls": [
+          {
+            "id": "a",
+            "kind": "button",
+            "displayName": "A",
+            "symbolName": "a.circle"
+          },
+          {
+            "id": "b",
+            "kind": "button",
+            "displayName": "B",
+            "symbolName": "b.circle"
+          },
+          {
+            "id": "x",
+            "kind": "button",
+            "displayName": "X",
+            "symbolName": "x.circle"
+          },
+          {
+            "id": "y",
+            "kind": "button",
+            "displayName": "Y",
+            "symbolName": "y.circle"
+          },
+          {
+            "id": "dpad-up",
+            "kind": "button",
+            "displayName": "D-Pad Up",
+            "symbolName": "dpad.up.filled"
+          },
+          {
+            "id": "dpad-down",
+            "kind": "button",
+            "displayName": "D-Pad Down",
+            "symbolName": "dpad.down.filled"
+          },
+          {
+            "id": "dpad-left",
+            "kind": "button",
+            "displayName": "D-Pad Left",
+            "symbolName": "dpad.left.filled"
+          },
+          {
+            "id": "dpad-right",
+            "kind": "button",
+            "displayName": "D-Pad Right",
+            "symbolName": "dpad.right.filled"
+          },
+          {
+            "id": "lb",
+            "kind": "button",
+            "displayName": "LB Bumper",
+            "symbolName": "lb.rectangle.roundedbottom"
+          },
+          {
+            "id": "rb",
+            "kind": "button",
+            "displayName": "RB Bumper",
+            "symbolName": "rb.rectangle.roundedbottom"
+          },
+          {
+            "id": "lt",
+            "kind": "button",
+            "displayName": "LT Trigger",
+            "symbolName": "lt.rectangle.roundedtop"
+          },
+          {
+            "id": "rt",
+            "kind": "button",
+            "displayName": "RT Trigger",
+            "symbolName": "rt.rectangle.roundedtop"
+          },
+          {
+            "id": "ls",
+            "kind": "button",
+            "displayName": "Left Stick Click",
+            "symbolName": "l.joystick.press.down"
+          },
+          {
+            "id": "rs",
+            "kind": "button",
+            "displayName": "Right Stick Click",
+            "symbolName": "r.joystick.press.down"
+          },
+          {
+            "id": "view",
+            "kind": "button",
+            "displayName": "View",
+            "symbolName": "rectangle.fill.on.rectangle.fill.circle"
+          },
+          {
+            "id": "menu",
+            "kind": "button",
+            "displayName": "Menu",
+            "symbolName": "line.3.horizontal.circle"
+          },
+          {
+            "id": "guide",
+            "kind": "button",
+            "displayName": "Xbox Button",
+            "symbolName": "xbox.logo"
+          }
+        ]
+      },
+      "reason": "An Xbox pad is named as one and shows A, B, X and Y and the Xbox glyphs GameController gives its buttons, never PlayStation glyphs (spec #106 stories 1 and 10); its ids are its own names (ADR 0006)."
+    },
+    {
+      "name": "a generic gamepad",
+      "input": {
+        "profileID": "generic-gamepad"
+      },
+      "expected": {
+        "id": "generic-gamepad",
+        "displayName": "Gamepad",
+        "controls": [
+          {
+            "id": "button-1",
+            "kind": "button",
+            "displayName": "Button 1 (bottom)",
+            "symbolName": "1.circle"
+          },
+          {
+            "id": "button-2",
+            "kind": "button",
+            "displayName": "Button 2 (right)",
+            "symbolName": "2.circle"
+          },
+          {
+            "id": "button-3",
+            "kind": "button",
+            "displayName": "Button 3 (left)",
+            "symbolName": "3.circle"
+          },
+          {
+            "id": "button-4",
+            "kind": "button",
+            "displayName": "Button 4 (top)",
+            "symbolName": "4.circle"
+          },
+          {
+            "id": "dpad-up",
+            "kind": "button",
+            "displayName": "D-Pad Up",
+            "symbolName": "dpad.up.filled"
+          },
+          {
+            "id": "dpad-down",
+            "kind": "button",
+            "displayName": "D-Pad Down",
+            "symbolName": "dpad.down.filled"
+          },
+          {
+            "id": "dpad-left",
+            "kind": "button",
+            "displayName": "D-Pad Left",
+            "symbolName": "dpad.left.filled"
+          },
+          {
+            "id": "dpad-right",
+            "kind": "button",
+            "displayName": "D-Pad Right",
+            "symbolName": "dpad.right.filled"
+          },
+          {
+            "id": "button-5",
+            "kind": "button",
+            "displayName": "Button 5 (left shoulder)",
+            "symbolName": "5.circle"
+          },
+          {
+            "id": "button-6",
+            "kind": "button",
+            "displayName": "Button 6 (right shoulder)",
+            "symbolName": "6.circle"
+          },
+          {
+            "id": "left-trigger",
+            "kind": "button",
+            "displayName": "Left Trigger",
+            "symbolName": "l.circle"
+          },
+          {
+            "id": "right-trigger",
+            "kind": "button",
+            "displayName": "Right Trigger",
+            "symbolName": "r.circle"
+          },
+          {
+            "id": "left-stick",
+            "kind": "button",
+            "displayName": "Left Stick Click",
+            "symbolName": "l.joystick.press.down"
+          },
+          {
+            "id": "right-stick",
+            "kind": "button",
+            "displayName": "Right Stick Click",
+            "symbolName": "r.joystick.press.down"
+          },
+          {
+            "id": "select",
+            "kind": "button",
+            "displayName": "Select",
+            "symbolName": "ellipsis.circle"
+          },
+          {
+            "id": "start",
+            "kind": "button",
+            "displayName": "Start",
+            "symbolName": "line.3.horizontal.circle"
+          },
+          {
+            "id": "home",
+            "kind": "button",
+            "displayName": "Home",
+            "symbolName": "house.circle"
+          }
+        ]
+      },
+      "reason": "A pad that is neither a DualSense nor an Xbox pad gets neutral, numbered names and glyphs, because a wrong glyph is worse than a plain one (spec #106 story 4)."
+    },
+    {
+      "name": "the keyboard (F13–F24)",
+      "input": {
+        "profileID": "keyboard"
+      },
+      "expected": {
+        "id": "keyboard",
+        "displayName": "Keyboard (F13–F24)",
+        "controls": [
+          {
+            "id": "f13",
+            "kind": "key",
+            "displayName": "F13",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f14",
+            "kind": "key",
+            "displayName": "F14",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f15",
+            "kind": "key",
+            "displayName": "F15",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f16",
+            "kind": "key",
+            "displayName": "F16",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f17",
+            "kind": "key",
+            "displayName": "F17",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f18",
+            "kind": "key",
+            "displayName": "F18",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f19",
+            "kind": "key",
+            "displayName": "F19",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f20",
+            "kind": "key",
+            "displayName": "F20",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f21",
+            "kind": "key",
+            "displayName": "F21",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f22",
+            "kind": "key",
+            "displayName": "F22",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f23",
+            "kind": "key",
+            "displayName": "F23",
+            "symbolName": "keyboard"
+          },
+          {
+            "id": "f24",
+            "kind": "key",
+            "displayName": "F24",
+            "symbolName": "keyboard"
+          }
+        ]
+      },
+      "reason": "A macropad or foot pedal sends F13 to F24; each is a key with a press and a release, so any of them can hold (spec #107 story 1)."
+    },
+    {
+      "name": "the media keys",
+      "input": {
+        "profileID": "media-keys"
+      },
+      "expected": {
+        "id": "media-keys",
+        "displayName": "Media Keys",
+        "controls": [
+          {
+            "id": "play-pause",
+            "kind": "key",
+            "displayName": "Play/Pause",
+            "symbolName": "playpause"
+          },
+          {
+            "id": "next-track",
+            "kind": "key",
+            "displayName": "Next Track",
+            "symbolName": "forward"
+          },
+          {
+            "id": "previous-track",
+            "kind": "key",
+            "displayName": "Previous Track",
+            "symbolName": "backward"
+          },
+          {
+            "id": "volume-up",
+            "kind": "key",
+            "displayName": "Volume Up",
+            "symbolName": "speaker.plus"
+          },
+          {
+            "id": "volume-down",
+            "kind": "key",
+            "displayName": "Volume Down",
+            "symbolName": "speaker.minus"
+          },
+          {
+            "id": "mute",
+            "kind": "key",
+            "displayName": "Mute",
+            "symbolName": "speaker.slash"
+          }
+        ]
+      },
+      "reason": "A headset button sends a media key; the profile lets it be mapped (spec #107 story 2)."
+    },
+    {
+      "name": "an id that is not built in",
+      "input": {
+        "profileID": "pedal"
+      },
+      "expected": null,
+      "reason": "A community profile or a typo is not a built-in profile."
+    },
+    {
+      "name": "ids are compared exactly",
+      "input": {
+        "profileID": "Xbox"
+      },
+      "expected": null,
+      "reason": "Profile ids are stable identities stored as config keys, so a different spelling is a different id."
+    }
+  ]
+}

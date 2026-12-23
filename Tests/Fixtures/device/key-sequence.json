@@ -1,0 +1,402 @@
+{
+  "description": "How a sequence of key events from the keyboard (F13–F24) or media-keys profile becomes control phases (spec #107, DESIGN v2.21). Only the first down of a hold is a press; autorepeats, a second down of a held key, a down with ⌘/⌃/⌥ held and an up of a key that is not held do nothing; an up of a held key is a release whatever modifiers are down. Input is {profileID, events: [{key, down, isRepeat, hasCommandModifier}], releaseAll}; when releaseAll is true the source then stops, releasing every held key in press order. Expected is the list of phases [{control, phase: began|ended}] in order.",
+  "function": "CoreBridge.keyStep / keyReleaseAll — input {profileID, events, releaseAll}, expected the phases",
+  "verifiedBy": "DESIGN v2.21; Tests/PowerUpTests/DeviceFixtureTests.swift testKeySequenceTable folds the events through CoreBridge.keyStep and CoreBridge.keyReleaseAll. Rust: rust/powerup-core/tests/device.rs key_sequence_cases folds them through keys::KeyState.",
+  "capturedAgainst": "PowerUp core at the #188 branch (stage-4.2.1-keyboard-profiles); written by hand from DESIGN v2.21 and checked against the core",
+  "cases": [
+    {
+      "name": "one hold of F13 is one press and one release",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [
+        {
+          "control": "f13",
+          "phase": "began"
+        },
+        {
+          "control": "f13",
+          "phase": "ended"
+        }
+      ],
+      "reason": "A pedal held down records once and sends on release (spec #107 story 1)."
+    },
+    {
+      "name": "autorepeat is ignored",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": true,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": true,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": true,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [
+        {
+          "control": "f13",
+          "phase": "began"
+        },
+        {
+          "control": "f13",
+          "phase": "ended"
+        }
+      ],
+      "reason": "Key repeat while F13 is held never starts a second capture (spec #107 story 8)."
+    },
+    {
+      "name": "a second down of a held key is ignored",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [
+        {
+          "control": "f13",
+          "phase": "began"
+        },
+        {
+          "control": "f13",
+          "phase": "ended"
+        }
+      ],
+      "reason": "A duplicate down that is not flagged as a repeat (a second tap delivering the same event) is still one press."
+    },
+    {
+      "name": "an up of a key that is not held is ignored",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f14",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [],
+      "reason": "A release whose press PowerUp never saw (the profile was turned on mid-hold) does nothing."
+    },
+    {
+      "name": "two held keys are two holds, released in any order",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f14",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f14",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [
+        {
+          "control": "f13",
+          "phase": "began"
+        },
+        {
+          "control": "f14",
+          "phase": "began"
+        },
+        {
+          "control": "f13",
+          "phase": "ended"
+        },
+        {
+          "control": "f14",
+          "phase": "ended"
+        }
+      ],
+      "reason": "Each key reports its own phases; the hold rule decides that a second hold cancels both (DESIGN v2.7 C)."
+    },
+    {
+      "name": "a key with a command modifier is someone's shortcut",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": true
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": true
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [],
+      "reason": "⌘F13, ⌃F13 or ⌥F13 belongs to another app's shortcut, so it is not a press, and its up then has no press to end."
+    },
+    {
+      "name": "a release keeps its key even with a modifier down",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": true
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [
+        {
+          "control": "f13",
+          "phase": "began"
+        },
+        {
+          "control": "f13",
+          "phase": "ended"
+        }
+      ],
+      "reason": "Pressing ⌘ mid-hold must not strand the capture: the release is honoured."
+    },
+    {
+      "name": "a key the profile does not have is ignored",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "play-pause",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "play-pause",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f12",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [],
+      "reason": "Only the profile's keys count; F12 and the media keys are not keyboard-profile keys."
+    },
+    {
+      "name": "media keys report their own phases",
+      "input": {
+        "profileID": "media-keys",
+        "events": [
+          {
+            "key": "play-pause",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "play-pause",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "volume-up",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "volume-up",
+            "down": true,
+            "isRepeat": true,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "volume-up",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [
+        {
+          "control": "play-pause",
+          "phase": "began"
+        },
+        {
+          "control": "play-pause",
+          "phase": "ended"
+        },
+        {
+          "control": "volume-up",
+          "phase": "began"
+        },
+        {
+          "control": "volume-up",
+          "phase": "ended"
+        }
+      ],
+      "reason": "A headset button is a key like any other, repeat included."
+    },
+    {
+      "name": "stopping the source releases every held key in press order",
+      "input": {
+        "profileID": "keyboard",
+        "events": [
+          {
+            "key": "f14",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": true
+      },
+      "expected": [
+        {
+          "control": "f14",
+          "phase": "began"
+        },
+        {
+          "control": "f13",
+          "phase": "began"
+        },
+        {
+          "control": "f14",
+          "phase": "ended"
+        },
+        {
+          "control": "f13",
+          "phase": "ended"
+        }
+      ],
+      "reason": "Turning the profile off or the event tap being disabled mid-hold releases what was held, so a capture is never stranded (spec #107 story 7)."
+    },
+    {
+      "name": "an unknown profile has no keys",
+      "input": {
+        "profileID": "pedal",
+        "events": [
+          {
+            "key": "f13",
+            "down": true,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          },
+          {
+            "key": "f13",
+            "down": false,
+            "isRepeat": false,
+            "hasCommandModifier": false
+          }
+        ],
+        "releaseAll": false
+      },
+      "expected": [],
+      "reason": "Only the built-in keyboard and media-keys profiles are key sources."
+    }
+  ]
+}

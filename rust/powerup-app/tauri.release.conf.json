@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "DeveloperTool",
+    "shortDescription": "A controller and voice remote for Claude Code",
+    "license": "Apache-2.0",
+    "linux": {
+      "deb": {
+        "recommends": ["speech-dispatcher", "pulseaudio-utils"],
+        "files": {
+          "/usr/share/powerup/udev/70-powerup-controllers.rules": "../../packaging/linux/70-powerup-controllers.rules",
+          "/usr/share/powerup/udev/71-powerup-uinput.rules": "../../packaging/linux/71-powerup-uinput.rules",
+          "/usr/share/doc/powerup/THIRD-PARTY-LICENSES.md": "../THIRD-PARTY-LICENSES.md"
+        },
+        "postInstallScript": "../../packaging/linux/postinst.sh"
+      },
+      "appimage": {
+        "files": {
+          "/usr/share/powerup/udev/70-powerup-controllers.rules": "../../packaging/linux/70-powerup-controllers.rules",
+          "/usr/share/powerup/udev/71-powerup-uinput.rules": "../../packaging/linux/71-powerup-uinput.rules"
+        }
+      }
+    }
+  }
+}

@@ -30,7 +30,7 @@ etc.) all work the same way.
      this never goes through the OS's keyboard, macOS doesn't ask for
      Accessibility at all. Pick a workspace from the list, or leave it on
      **Auto (selected workspace)** to always target whichever workspace cmux
-     currently shows as `[selected]`.
+     currently shows as `[selected]` (the first one listed when none is).
    - **Terminal / specific app** — PowerUp types into a chosen *running* app
      using **keystroke injection** (simulated key presses), which is why this
      kind **requires Accessibility permission**. To save you hunting through a
@@ -67,10 +67,10 @@ etc.) all work the same way.
    Remote**. This will:
    - Create a numbered backup of your `settings.json` (e.g.
      `settings.json.powerup-backup-1`) in case you need to undo it.
-   - Add hook definitions for the `Stop`, `UserPromptSubmit`, and
-     `Notification` events — these fire for **every Claude Code session** you
-     run (including sessions in cmux, Terminal, VS Code, or anything else),
-     not just PowerUp. PowerUp only listens to the sessions working in your
+   - Add hook definitions for the `Stop`, `UserPromptSubmit`,
+     `Notification`, `SessionEnd` and `PostToolUse` events — these fire for
+     **every Claude Code session** you run (including sessions in cmux,
+     Terminal, VS Code, or anything else), not just PowerUp. PowerUp only listens to the sessions working in your
      chosen project folder (or a folder inside it) and ignores the rest; with
      no folder chosen it hears every session.
    - **Automatically start a local listener** on your machine (port 48738 by
@@ -82,6 +82,9 @@ etc.) all work the same way.
    - You can **uninstall the hooks** from the same tab at any time — it will
      remove only entries it added and preserve your other hook definitions
      verbatim.
+   - A `settings.json` PowerUp can't read as UTF-8 JSON (a syntax error, or
+     a file saved as UTF-16) is never touched: install and uninstall stop
+     with a message instead.
 
 3. **Toggle mode**: Use the **Control Mode** picker in **Settings → Remote**
    (Built-in / Remote), or map the **Toggle Built-in / Remote** action to a
@@ -99,6 +102,19 @@ etc.) all work the same way.
   - **Terminal/specific app or Frontmost app** — simulated keystrokes
     (keystroke injection) posted directly to that app, which is why these two
     kinds require Accessibility permission.
+- **Multi-line text arrives as one line.** In a terminal a line break is
+  Enter, so PowerUp turns every line break in your text (including a pasted
+  or dictated paragraph break) into a space before it types anything, on
+  every target; the prompt is sent only when Enter is pressed on purpose.
+  For cmux, text holding a backslash followed by n, r or t (`\n`, `\r`,
+  `\t`, as in a regex or a Windows path) is sent in pieces, so cmux types
+  those two characters as written instead of pressing Enter or Tab. PowerUp
+  makes at most 12 such cuts, though: in a text with more than a dozen of
+  these sequences, cmux still reads the later ones as Enter or Tab, so send
+  that kind of text in smaller parts. If
+  PowerUp ever can't prepare the text this way, it sends nothing and says
+  so ("PowerUp couldn't make that text safe to type…"), rather than typing
+  something that might submit early.
 - **Dictate to Prompt Box** (L2 by default) adapts to remote mode: releasing
   the hold **types your words into the target's input box without pressing
   Enter** — review and edit them right in cmux/the terminal, then send with
@@ -199,7 +215,11 @@ switch back to PowerUp and try again.
 **You're sending text but not hearing voice replies.** Check:
 1. Look at the status dot in **Settings → Remote → Read-back** — does it say
    "Listener running"? If not, the listener isn't bound; click **Install
-   Claude Code Hooks** again to restart it.
+   Claude Code Hooks** again to restart it. If Settings says the port is
+   already in use, another program holds it: PowerUp tries again three
+   times (after 2, 4 and 6 seconds) and then stays stopped, so pick a
+   different port in **Settings → Remote**; PowerUp points the installed
+   hook script at the new port itself.
 2. Are the hooks actually installed? The status line next to the buttons
    should say "Hooks installed". If it says "Hooks not installed", click
    **Install Claude Code Hooks**; if it says "out of date — reinstall", the

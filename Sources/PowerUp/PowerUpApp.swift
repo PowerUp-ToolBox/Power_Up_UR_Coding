@@ -5,6 +5,10 @@ struct PowerUpApp: App {
 
     @StateObject private var appState = AppState()
 
+    init() {
+        CoreBridge.logStatus()
+    }
+
     var body: some Scene {
         WindowGroup("PowerUp") {
             MainView()
@@ -72,6 +76,7 @@ private extension View {
             .environmentObject(appState)
             .environmentObject(appState.configStore)
             .environmentObject(appState.controller)
+            .environmentObject(appState.keySource)
             .environmentObject(appState.speech)
             .environmentObject(appState.tts)
             .environmentObject(appState.claude)

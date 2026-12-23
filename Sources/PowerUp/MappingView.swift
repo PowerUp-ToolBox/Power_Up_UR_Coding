@@ -4,12 +4,61 @@ import SwiftUI
 
 struct MappingView: View {
     @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var controller: ControllerService
+
+    /// The profile being edited; nil follows the controller in the slot (the
+    /// DualSense when it is empty). Each profile keeps its own mapping, so
+    /// editing one never touches another (DESIGN v2.20).
+    @State private var pickedProfileID: String?
+
+    /// The built-in profiles' tabs, in order.
+    private static let tabs: [(id: String, title: String)] = [
+        (DeviceProfile.dualSenseID, "DualSense"), (DeviceProfile.xboxID, "Xbox"),
+        (DeviceProfile.genericGamepadID, "Other gamepad"), (DeviceProfile.keyboardID, "Keys"),
+        (DeviceProfile.mediaKeysID, "Media Keys"),
+    ]
+
+    private var profile: DeviceProfile {
+        DeviceProfile.shown(forProfileID: pickedProfileID ?? controller.active?.profileID)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("Controller", selection: profileSelection) {
+                    // The tabs read the plugin list: a profile turned off in
+                    // Settings → Plugins is hidden unless it's in use (DESIGN v2.28).
+                    ForEach(ViewLogic.shownMappingProfiles(
+                        Self.tabs.map(\.id), keep: [controller.active?.profileID, pickedProfileID],
+                        config: configStore.config), id: \.self) { id in
+                        Text(Self.tabs.first { $0.id == id }?.title ?? id).tag(id)
+                    }
+                    if let registered = controller.active?.profileID,
+                       !Self.tabs.contains(where: { $0.id == registered }) {
+                        Text(DeviceProfile.shown(forProfileID: registered).displayName).tag(registered)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 520)
+                Spacer()
+                if controller.active?.profileID == profile.id {
+                    Text("In use")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if (profile.id == DeviceProfile.keyboardID && !configStore.config.keyboardKeysEnabled)
+                            || (profile.id == DeviceProfile.mediaKeysID && !configStore.config.mediaKeysEnabled) {
+                    Text("Off — turn on in Settings → Devices")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(12)
+            .background(SettingsPalette.background)
+
             List {
-                ForEach(ControllerButton.allCases) { button in
-                    MappingRow(button: button, configStore: configStore)
+                ForEach(profile.id == DeviceProfile.keyboardID
+                        ? profile.controls.filter(\.isReachableOnMac) : profile.controls) { control in
+                    MappingRow(control: control, profileID: profile.id, configStore: configStore)
                         .listRowBackground(SettingsPalette.card)
                         .listRowSeparatorTint(SettingsPalette.border)
                 }
@@ -25,7 +74,7 @@ struct MappingView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(role: .destructive) {
-                    configStore.resetMappingToDefault()
+                    configStore.resetMapping(forProfile: profile.id)
                 } label: {
                     Label("Reset to Defaults", systemImage: "arrow.counterclockwise")
                 }
@@ -35,18 +84,23 @@ struct MappingView: View {
         }
         .background(SettingsPalette.background)
     }
+
+    private var profileSelection: Binding<String> {
+        Binding(get: { profile.id }, set: { pickedProfileID = $0 })
+    }
 }
 
 // MARK: - Row
 
 private struct MappingRow: View {
-    let button: ControllerButton
+    let control: ControlDescriptor
+    let profileID: String
     @ObservedObject var configStore: ConfigStore
 
     private var actionBinding: Binding<Action> {
         Binding(
-            get: { configStore.config.mapping[button] ?? .none },
-            set: { configStore.config.mapping[button] = $0 }
+            get: { configStore.config.effectiveMapping(forProfile: profileID)[control.id] ?? .none },
+            set: { configStore.config.setAction($0, onProfile: profileID, control: control.id) }
         )
     }
 
@@ -72,12 +126,12 @@ private struct MappingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Image(systemName: Theme.symbol(for: button))
+                Image(systemName: Theme.symbol(for: control, profileID: profileID))
                     .font(.title3)
                     .foregroundStyle(SettingsPalette.accent)
                     .frame(width: 28)
 
-                Text(button.displayName)
+                Text(control.displayName)
                     .fontWeight(.medium)
 
                 Spacer()

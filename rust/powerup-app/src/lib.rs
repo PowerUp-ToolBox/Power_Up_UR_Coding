@@ -1,0 +1,11 @@
+//! PowerUp for Windows and Linux: the Tauri v2 app's Rust side (spec #103,
+//! ADR 0007, DESIGN v2.37). The window is a web view that reaches the core
+//! only through the typed IPC of [`ipc`]; [`runtime`] carries out the
+//! core's session effects over the host OS's platform adapters; [`store`]
+//! keeps the config and transcripts in the macOS app's formats.
+
+pub mod devices;
+pub mod ipc;
+pub mod runtime;
+pub mod store;
+pub mod voice;

@@ -1,0 +1,15 @@
+# PowerUp's virtual keyboard (uinput), for Wayland desktops without the
+# Remote Desktop portal. OPTIONAL, and off unless you install this file and
+# turn the virtual keyboard on in PowerUp.
+#
+# What it grants: any program you run can create a virtual keyboard and
+# type into every window of your session, without asking. That is why
+# PowerUp never uses it unless you turn it on yourself. cmux needs none of
+# this.
+#
+# Install:
+#   sudo cp 71-powerup-uinput.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+# then log out and back in.
+
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

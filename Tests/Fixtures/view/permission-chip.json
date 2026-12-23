@@ -1,0 +1,60 @@
+{
+  "description": "The header's permission-mode chip: the mode in built-in mode, red for bypassPermissions, and an honest dash in remote mode, where PowerUp cannot read the mode back.",
+  "function": "ViewLogic.permissionChip(controlMode:permissionMode:) (Tauri: permissionChip) — input {controlMode, permissionMode}, expected {label, tint, help}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "default in built-in mode",
+      "input": {
+        "controlMode": "builtin",
+        "permissionMode": "default"
+      },
+      "expected": {
+        "label": "default",
+        "tint": "violet",
+        "help": "Permissions: default"
+      },
+      "reason": "The mode PowerUp started the session with."
+    },
+    {
+      "name": "plan mode",
+      "input": {
+        "controlMode": "builtin",
+        "permissionMode": "plan"
+      },
+      "expected": {
+        "label": "plan",
+        "tint": "violet",
+        "help": "Permissions: plan"
+      },
+      "reason": "Any mode but bypass is violet."
+    },
+    {
+      "name": "bypass is red and says why",
+      "input": {
+        "controlMode": "builtin",
+        "permissionMode": "bypassPermissions"
+      },
+      "expected": {
+        "label": "bypassPermissions",
+        "tint": "danger",
+        "help": "Permissions: bypassPermissions — Claude auto-approves everything"
+      },
+      "reason": "The one mode that approves everything must stand out."
+    },
+    {
+      "name": "remote mode shows a dash",
+      "input": {
+        "controlMode": "remote",
+        "permissionMode": "acceptEdits"
+      },
+      "expected": {
+        "label": "—",
+        "tint": "tertiary",
+        "help": "Permission mode isn't visible in Remote Control mode"
+      },
+      "reason": "Shift+Tab into the target leaves a mode PowerUp can't read; a stale guess would lie."
+    }
+  ]
+}

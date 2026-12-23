@@ -41,7 +41,7 @@ final class AppStateSessionTests: XCTestCase {
         XCTAssertEqual(app.pendingPermission?.id, "perm-1")
         XCTAssertEqual(app.pendingPermission?.isDestructive, false)
 
-        controller.onButtonDown?(.cross)
+        controller.onControlDown?("cross")
 
         XCTAssertEqual(harness.calls, [.respondToPermission(id: "perm-1", allow: true)])
         XCTAssertNil(app.pendingPermission)
@@ -55,7 +55,7 @@ final class AppStateSessionTests: XCTestCase {
 
         harness.emit(.permissionRequest(id: "perm-2", name: "Bash",
                                         kind: "execute", detail: "swift test"))
-        controller.onButtonDown?(.circle)
+        controller.onControlDown?("circle")
 
         XCTAssertEqual(harness.calls, [.respondToPermission(id: "perm-2", allow: false)])
         XCTAssertNil(app.pendingPermission)
@@ -71,11 +71,11 @@ final class AppStateSessionTests: XCTestCase {
                                         kind: "execute", detail: "git reset --hard HEAD~3"))
         XCTAssertEqual(app.pendingPermission?.isDestructive, true)
 
-        controller.onButtonDown?(.cross)
+        controller.onControlDown?("cross")
         XCTAssertTrue(harness.calls.isEmpty, "the first press only arms a destructive request")
         XCTAssertEqual(app.pendingPermission?.armed, true)
 
-        controller.onButtonDown?(.cross)
+        controller.onControlDown?("cross")
         XCTAssertEqual(harness.calls, [.respondToPermission(id: "perm-3", allow: true)])
         XCTAssertNil(app.pendingPermission)
     }
@@ -140,5 +140,28 @@ final class AppStateSessionTests: XCTestCase {
             .setPermissionMode("plan"), .interrupt,
             .respondToPermission(id: "p", allow: true), .stop,
         ])
+    }
+
+    // MARK: The executor checks a send again when it runs
+
+    /// The session models a start as "starting" and queues the send behind
+    /// it; an adapter whose launch failed at once is stopped by the time the
+    /// send runs, so AppState asks the session again and the person hears the
+    /// same refusal as before the rules moved into the core (DESIGN v2.12 C).
+    func testASendToAnAdapterWhoseStartFailedAtOnceIsRefused() {
+        let harness = FakeHarnessAdapter()
+        harness.startFailsAtOnce = true
+        let store = env.makeConfigStore()
+        store.config.projectDir = "/work/app"
+        let app = env.makeAppState(configStore: store, harness: harness)
+
+        app.sendUserText("Hi")
+
+        XCTAssertEqual(harness.calls.count, 1)
+        guard case .start? = harness.calls.first else {
+            return XCTFail("expected a start, got \(harness.calls)")
+        }
+        XCTAssertEqual(app.transcript.map(\.kind), [.user, .error])
+        XCTAssertEqual(app.transcript.last?.text, "No Claude session is running. Choose a project folder to start one.")
     }
 }

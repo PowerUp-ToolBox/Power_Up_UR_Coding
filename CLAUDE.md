@@ -37,12 +37,28 @@ together if the CLI genuinely changes.
 ## Commands
 
 ```sh
+./scripts/build-core.sh debug  # Rust core bridge; once, and after any rust/ change
 swift build            # debug build
 swift test             # unit tests, no hardware needed
 ./scripts/build.sh     # release build → build/PowerUp.app (assembled + signed)
 open build/PowerUp.app # ALWAYS launch as a bundle — TCC permissions track
                        # bundle identity; running the raw binary breaks them
 ```
+
+The Rust core (stage 2, `rust/`): `(cd rust && cargo test)`. Every Swift
+build links it, so Rust (rustup) and a full Xcode are build requirements;
+`swift test` also runs the bridge tests. Since slice 2.3 the core also runs
+the Claude adapter's rules and AppState's session rules (DESIGN v2.12),
+since slice 2.4 the ACP adapter's rules (DESIGN v2.13), and since slice
+2.5 the config schema, the transcript's JSON Lines, the hooks merge,
+remote mode's text safety rules and the speech text rules (DESIGN v2.14),
+and since slice 2.6 the PowerUp protocol, the WebSocket framing and the
+listener's connection policy (DESIGN v2.15; RemoteListener keeps only the
+sockets and timers); `cargo test` plays `Tests/Fixtures/harness/`,
+`session/`, `status/`, `config/`, `transcript/`, `hooks/`, `text-safety/`,
+`speech/`, `protocol/` and `listener/`, and needs Python 3 for the mock ACP agent test (skipped without it, except on CI).
+Rules (panic, fixtures, ledger, licenses) are in AGENTS.md, "The Rust
+core".
 
 ## Hard constraints
 
@@ -70,6 +86,10 @@ open build/PowerUp.app # ALWAYS launch as a bundle — TCC permissions track
   takes an injectable `settingsURL` and has a `supportDirectoryOverride` test
   seam — use both (see `HookInstallerTests`), so a live PowerUp installation
   is never touched.
+- **Never** connect to, signal or stop the user's running PowerUp or its
+  configured listener port. `ProtocolServerTests` starts its own listener
+  on a random port that is never the default; a live plugin check does the
+  same.
 - Orchestration (AppState) tests go through
   `AppStateTestEnvironment.makeAppState(...)` in
   `Tests/PowerUpTests/AppStateTestSupport.swift`: sandboxed config and
@@ -77,11 +97,14 @@ open build/PowerUp.app # ALWAYS launch as a bundle — TCC permissions track
   Orchestration changes ship with a test through it (CONTRIBUTING.md,
   "Testing AppState"). Shared JSON fixtures live in `Tests/Fixtures/`.
 - Don't spawn real `claude` sessions from tests; the stream parser is
-  testable via `ClaudeService.events(fromLine:)`.
+  testable via `ClaudeService.events(fromLine:)` (a wrapper over the core;
+  `cargo test` plays `Tests/Fixtures/harness/`). An end-to-end test points
+  `config.claudePath` at a fake CLI script it writes (`ClaudeFakeCLITests`).
 - Don't spawn real ACP agents or npx bridges (opencode, `claude-agent-acp`,
   `codex-acp`) from tests or ad-hoc verification — they hit the network and
   run under the user's real agent logins. ACPAdapter is tested against the
-  scripted mock agent (see `ACPAdapterTests`).
+  scripted mock agent (`Tests/Fixtures/harness/acp-mock-agent.py`, run by
+  `ACPAdapterTests`; `cargo test` runs it too, `tests/acp_mock_agent.rs`).
 
 ## Agent skills
 

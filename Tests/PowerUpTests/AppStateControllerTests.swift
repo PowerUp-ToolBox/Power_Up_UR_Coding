@@ -102,7 +102,7 @@ final class AppStateControllerTests: XCTestCase {
         let harness = FakeHarnessAdapter()
         let app = env.makeAppState(controller: controller, speech: speech, harness: harness)
 
-        controller.onButtonDown?(.r2)
+        controller.onControlDown?("r2")
         await settle(until: speech.isListening)
 
         controller.onDisconnect?()
@@ -112,7 +112,7 @@ final class AppStateControllerTests: XCTestCase {
         XCTAssertEqual(harness.calls.last, .send("Ship it."))
 
         let callsAfterDrop = harness.calls
-        controller.onButtonUp?(.r2)
+        controller.onControlUp?("r2")
         XCTAssertEqual(harness.calls, callsAfterDrop, "the late release changes nothing")
     }
 

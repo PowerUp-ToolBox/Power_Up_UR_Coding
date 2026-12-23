@@ -38,19 +38,30 @@ final class ConfigStore: ObservableObject {
         }
     }
 
+    /// The config the file holds, or the defaults. The reading is the
+    /// core's (DESIGN v2.14); the file decisions are made here: a file that
+    /// cannot be read or is corrupt is moved aside to config.json.bak
+    /// (HK-160), and one the next save would rewrite lossily is copied once
+    /// to config.pre-profiles.json first (HK-014). A core failure is never
+    /// taken for corruption: the file stays, copied once, and the app runs on
+    /// the defaults.
     private static func loadOrDefault(from url: URL) -> AppConfig {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return AppConfig.defaultConfig()
         }
-        do {
-            let data = try Data(contentsOf: url)
-            backupConfigBeforeLossyLoadIfNeeded(at: url, data: data)
-            let decoder = JSONDecoder()
-            let decoded = try decoder.decode(AppConfig.self, from: data)
-            return decoded
-        } catch {
-            // Corrupt config: back it up and start fresh rather than crashing.
+        guard let data = try? Data(contentsOf: url) else {
             backupCorruptFile(at: url)
+            return AppConfig.defaultConfig()
+        }
+        switch CoreBridge.loadConfig(data) {
+        case .loaded(let config, let backupBeforeSave)?:
+            if backupBeforeSave { copyOnceToPreProfiles(url) }
+            return config
+        case .corrupt?:
+            backupCorruptFile(at: url)
+            return AppConfig.defaultConfig()
+        case nil:
+            copyOnceToPreProfiles(url)
             return AppConfig.defaultConfig()
         }
     }
@@ -60,28 +71,26 @@ final class ConfigStore: ObservableObject {
     /// (1) a pre-ADR-0006 file whose button-keyed `mapping` is about to be
     /// migrated into `deviceMappings`; (2) a `deviceMappings` containing
     /// entries this build cannot represent (a newer build's action, a
-    /// hand-edit) that the tolerant decoder will drop. Internal, URL-injected,
-    /// so tests can exercise it against a temp directory.
+    /// hand-edit) that the tolerant decoder will drop. The decision is the
+    /// Rust core's (`config::load_config`, from the mapping layer since
+    /// slice 2.2); the copy, its `config.pre-profiles.json` name and its
+    /// once-only rule stay here. A core that fails counts as lossy too: the
+    /// app then runs on the defaults, and the save would bury the file.
+    /// Internal, URL-injected, so tests can exercise it against a temp
+    /// directory.
     nonisolated static func backupConfigBeforeLossyLoadIfNeeded(at url: URL, data: Data) {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        let lossy: Bool
-        if let subtree = object["deviceMappings"] {
-            lossy = !deviceMappingsDecodeStrictly(subtree)
-        } else {
-            lossy = object["mapping"] != nil    // legacy shape → migration
+        switch CoreBridge.loadConfig(data) {
+        case .loaded(_, true)?, nil: copyOnceToPreProfiles(url)
+        case .loaded(_, false)?, .corrupt?: break
         }
-        guard lossy else { return }
+    }
+
+    /// Copies config.json to config.pre-profiles.json unless a copy is
+    /// already there: the first copy is the one worth keeping.
+    nonisolated private static func copyOnceToPreProfiles(_ url: URL) {
         let backupURL = url.deletingPathExtension().appendingPathExtension("pre-profiles.json")
         guard !FileManager.default.fileExists(atPath: backupURL.path) else { return }
         try? FileManager.default.copyItem(at: url, to: backupURL)
-    }
-
-    /// True when every profile and action in the subtree decodes exactly —
-    /// i.e. the tolerant decoder would drop nothing.
-    private nonisolated static func deviceMappingsDecodeStrictly(_ subtree: Any) -> Bool {
-        guard JSONSerialization.isValidJSONObject(subtree),
-              let data = try? JSONSerialization.data(withJSONObject: subtree) else { return false }
-        return (try? JSONDecoder().decode([String: DeviceMapping].self, from: data)) != nil
     }
 
     private static func backupCorruptFile(at url: URL) {
@@ -107,12 +116,12 @@ final class ConfigStore: ObservableObject {
     }
 
     /// The exact bytes `save()` writes — pretty-printed, key-sorted, escaped
-    /// slashes and all. Kept in one place so the byte-identity fixture test
-    /// pins the real on-disk writer rather than a copy of its settings.
+    /// slashes and all, JSONEncoder's bytes as the core writes them
+    /// (`config::encode_config`). Kept in one place so the byte-identity
+    /// fixture test pins the real on-disk writer.
     nonisolated static func encode(_ config: AppConfig) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(config)
+        guard let data = CoreBridge.encodeConfig(config) else { throw ConfigFileError.coreUnavailable }
+        return data
     }
 
     func save() {
@@ -129,5 +138,17 @@ final class ConfigStore: ObservableObject {
 
     func resetMappingToDefault() {
         config.mapping = AppConfig.defaultMapping()
+    }
+
+    /// Settings → Buttons' reset for one profile (DESIGN v2.20): the DualSense
+    /// gets its shipped layout back as before; another built-in profile drops
+    /// what was stored, so it falls back to its built-in layout again. Other
+    /// profiles' mappings are untouched.
+    func resetMapping(forProfile profileID: String) {
+        if profileID == DeviceProfile.dualSenseID {
+            resetMappingToDefault()
+        } else {
+            config.deviceMappings[profileID] = nil
+        }
     }
 }
