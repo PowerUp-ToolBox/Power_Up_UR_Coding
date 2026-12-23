@@ -7,16 +7,30 @@ name: Release
 #   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD  (Developer ID Application cert)
 #   ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID       (App Store Connect API key)
 
+#
+# Since #182 a tag also builds the Tauri app: a Windows zip, and a Linux
+# AppImage and deb. Each job uploads its files; the publish job attaches
+# them all to one release. A manual run (Actions → Release → Run workflow),
+# or a pull request touching the release files, is a dry run: the same
+# files as workflow artifacts, no release.
+
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+  # A pull request that changes what is released runs the same dry run.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - rust/powerup-app/tauri*.json
 
 permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build and publish PowerUp.app
+  macos:
+    name: Build PowerUp.app
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -54,13 +68,108 @@ jobs:
           ditto -c -k --keepParent build/PowerUp.app "PowerUp-${GITHUB_REF_NAME}.zip"
           shasum -a 256 "PowerUp-${GITHUB_REF_NAME}.zip" > "PowerUp-${GITHUB_REF_NAME}.zip.sha256"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: PowerUp-*.zip*
+
+  windows:
+    name: Build the Windows zip
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup toolchain install
+
+      - name: Build
+        working-directory: rust
+        run: cargo build --release -p powerup-app --locked
+
+      # A plain zip: powerup.exe runs in place. whisper-cli.exe and a
+      # speech model are the person's own (docs/windows-linux.md).
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "PowerUp-$env:GITHUB_REF_NAME-windows-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item rust/target/release/powerup.exe, LICENSE, rust/THIRD-PARTY-LICENSES.md, docs/windows-linux.md $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: PowerUp-*-windows-x64.zip*
+
+  linux:
+    name: Build the Linux AppImage and deb
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup toolchain install
+
+      # Tauri's Linux prerequisites, plus what the AppImage bundler runs.
+      # 22.04, so the AppImage runs on glibc 2.35 and newer.
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libfuse2 file
+
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      # The version comes from the tag (v1.2.3 → 1.2.3); a manual run
+      # keeps tauri.conf.json's.
+      - name: Bundle
+        working-directory: rust/powerup-app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            printf '{"version":"%s"}' "$version" > version.conf.json
+          else
+            echo '{}' > version.conf.json
+          fi
+          cargo tauri build --config tauri.release.conf.json --config version.conf.json -- --locked
+
+      - name: Package
+        run: |
+          mkdir out
+          cp rust/target/release/bundle/deb/*.deb rust/target/release/bundle/appimage/*.AppImage out/
+          cd out && for file in *; do sha256sum "$file" > "$file.sha256"; done
+
+      - name: The deb's note and rules
+        run: |
+          deb=$(ls out/*.deb)
+          dpkg-deb -c "$deb" | grep -q usr/share/powerup/udev/70-powerup-controllers.rules
+          dpkg-deb -e "$deb" control
+          grep -q 'udevadm' control/postinst
+          ! dpkg-deb -c "$deb" | grep -q 'etc/udev'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out/*
+
+  publish:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "PowerUp-${GITHUB_REF_NAME}.zip" \
-            "PowerUp-${GITHUB_REF_NAME}.zip.sha256" \
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --title "PowerUp $GITHUB_REF_NAME" \
             --generate-notes \
-            --notes "⚠️ This build is ad-hoc signed (not yet notarized): right-click → Open on first launch, and launch the .app bundle itself. See docs/getting-started.md."
+            --notes "⚠️ The macOS build is ad-hoc signed (not yet notarized): right-click → Open on first launch, and launch the .app bundle itself. See docs/getting-started.md. Windows: unzip and run powerup.exe. Linux: the deb prints how to install the controller rule; the AppImage carries the rules in usr/share/powerup/udev. See docs/windows-linux.md."
