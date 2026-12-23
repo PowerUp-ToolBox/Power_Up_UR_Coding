@@ -136,6 +136,9 @@ fn a_prompt_streams_into_the_transcript() {
     );
     let status = &of_type(&done, "status").last().unwrap()["status"];
     assert_eq!(status["costUsd"], 0.25);
+    assert_eq!(status["reportsCostUsd"], true);
+    assert_eq!(status["harnessKind"], "claude");
+    assert_eq!(status["controller"]["connected"], false);
     assert_eq!(
         status["status"], "noController",
         "no pad yet: the resting state"

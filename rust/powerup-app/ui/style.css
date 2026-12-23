@@ -54,12 +54,14 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--stroke);
+  gap: 10px;
+  margin: 10px 12px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--card);
+  border: 1px solid var(--stroke);
 }
-.brand { font-weight: 650; letter-spacing: 0.2px; }
-.bolt { color: #ffd60a; }
+.spacer { flex: 1; min-width: 8px; }
 
 .pill {
   font-size: 12px;
@@ -68,6 +70,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
   border-radius: 999px;
   background: var(--card-raised);
   color: var(--text-2);
+  white-space: nowrap;
 }
 .pill::before { content: "●"; margin-right: 6px; }
 .pill[data-status="idle"]::before { color: var(--success); }
@@ -76,15 +79,26 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .pill[data-status="speaking"]::before { color: var(--violet); }
 .pill[data-status="noController"]::before { color: var(--text-3); }
 
-.chips { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .chip {
+  --tint: var(--text-2);
   font: 500 11px ui-monospace, "Cascadia Mono", Consolas, monospace;
   padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--card);
-  border: 1px solid var(--stroke);
-  color: var(--text-2);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tint) 30%, transparent);
+  color: var(--text);
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.chip::before { content: "●"; color: var(--tint); margin-right: 5px; font-size: 8px; vertical-align: 1px; }
+.chip[data-tint="success"] { --tint: var(--success); }
+.chip[data-tint="violet"] { --tint: var(--violet); }
+.chip[data-tint="amber"] { --tint: var(--amber); }
+.chip[data-tint="danger"] { --tint: var(--danger); }
+.chip[data-tint="tertiary"] { --tint: var(--text-3); color: var(--text-2); }
 
 .project-bar, .permission {
   margin: 12px 16px 0;
@@ -106,54 +120,99 @@ input, textarea {
   padding: 8px 10px;
 }
 
-.permission { display: flex; align-items: center; gap: 12px; border-color: rgba(59, 130, 246, 0.5); }
-.permission.destructive { border-color: rgba(255, 74, 82, 0.6); }
-.permission-text { flex: 1; min-width: 0; }
-.permission-title { font-weight: 600; }
-.permission-detail { color: var(--text-2); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.permission {
+  --tint: var(--amber);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 10px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
+  border-color: color-mix(in srgb, var(--tint) 40%, transparent);
+}
+.permission.destructive { --tint: var(--danger); }
+.permission-icon { color: var(--tint); }
+.permission-text { flex: 1; min-width: 0; font-weight: 500; font-size: 13px; overflow-wrap: anywhere; }
+.permission-legend { color: var(--text-2); font: 11px ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre; }
 .permission-actions { display: flex; gap: 8px; }
-.permission.destructive #permission-allow { background: var(--danger); }
+#permission-allow { background: var(--tint); color: #111; font-weight: 600; }
+.permission.armed #permission-allow { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tint) 45%, transparent); }
 
 .transcript { flex: 1; overflow-y: auto; padding: 16px; }
 .transcript:focus { outline: none; }
 .empty { color: var(--text-3); text-align: center; margin-top: 18vh; line-height: 1.6; }
 .entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 
-.bubble {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-  max-width: 78%;
+.entry { display: flex; gap: 9px; align-items: flex-start; }
+.entry .column { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: min(620px, 78%); }
+.bubble { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; padding: 8px 13px; }
+.time { font-size: 9.5px; color: var(--text-3); }
+
+.entry.user { justify-content: flex-end; }
+.entry.user .column { align-items: flex-end; }
+.entry.user .bubble { background: var(--accent); color: white; border-radius: 14px 14px 4px 14px; }
+
+.avatar {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.bubble.user {
-  align-self: flex-end;
-  background: var(--accent);
-  color: white;
-  padding: 8px 12px;
-  border-radius: 14px 14px 4px 14px;
-}
-.bubble.assistant {
-  align-self: flex-start;
-  background: var(--card-raised);
-  border: 1px solid var(--stroke);
-  padding: 8px 12px;
-  border-radius: 14px 14px 14px 4px;
-}
-.bubble.live { margin-top: 10px; opacity: 0.85; }
-.bubble.live::after { content: "▍"; color: var(--accent-bright); animation: blink 1s steps(1) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-.bubble.tool {
-  align-self: flex-start;
-  max-width: 100%;
+.entry.assistant .bubble { background: var(--card-raised); border: 1px solid var(--stroke); border-radius: 14px 14px 14px 4px; }
+.bubble code {
   font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace;
-  color: var(--text-2);
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.3);
 }
-.bubble.tool::before { content: "⚙ "; color: var(--text-3); }
-.bubble.system, .bubble.error { align-self: center; text-align: center; font-size: 12px; max-width: 90%; }
-.bubble.system { color: var(--text-3); }
-.bubble.system::before { content: "ⓘ "; }
-.bubble.error { color: var(--danger); }
-.bubble.error::before { content: "⚠ "; }
+.bubble .link { color: var(--accent-bright); text-decoration: underline; }
+
+.entry.live { margin-top: 10px; }
+.entry.live .bubble:empty { display: none; }
+.typing { display: flex; gap: 3.5px; padding: 4px 2px; }
+.typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-bright); animation: breathe 1.2s ease-in-out infinite; }
+.typing i:nth-child(2) { animation-delay: 0.2s; }
+.typing i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes breathe { 50% { opacity: 0.25; } }
+
+.tool-row {
+  margin-left: 33px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  max-width: calc(100% - 53px);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--stroke);
+  font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.tool-icon { color: var(--accent-bright); font-size: 10px; }
+.tool-name { font-weight: 600; color: var(--text); white-space: nowrap; }
+.tool-detail { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.entry.system, .entry.error { justify-content: center; }
+.note {
+  --tint: var(--text-3);
+  display: flex;
+  gap: 6px;
+  max-width: 90%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 10%, transparent);
+  white-space: pre-wrap;
+  text-align: center;
+}
+.entry.error .note { --tint: var(--danger); }
 
 .composer { padding: 12px 16px 14px; border-top: 1px solid var(--stroke); display: flex; flex-direction: column; gap: 8px; }
 .composer-row { display: flex; gap: 10px; align-items: flex-start; }

@@ -1,0 +1,56 @@
+{
+  "description": "The header's effort chip: the stored value, with max shown as ultra.",
+  "function": "ViewLogic.effortChip(effort:) (Tauri: effortChip) — input {effort}, expected {label, help, tint}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "default",
+      "input": {
+        "effort": "default"
+      },
+      "expected": {
+        "label": "default",
+        "help": "Thinking effort: default",
+        "tint": "amber"
+      },
+      "reason": "The stored value is shown as it is."
+    },
+    {
+      "name": "high",
+      "input": {
+        "effort": "high"
+      },
+      "expected": {
+        "label": "high",
+        "help": "Thinking effort: high",
+        "tint": "amber"
+      },
+      "reason": "An explicit effort."
+    },
+    {
+      "name": "max is ultra",
+      "input": {
+        "effort": "max"
+      },
+      "expected": {
+        "label": "ultra",
+        "help": "Thinking effort: ultra",
+        "tint": "amber"
+      },
+      "reason": "max is called Ultra everywhere a person sees it."
+    },
+    {
+      "name": "an unknown value is shown as it is",
+      "input": {
+        "effort": "turbo"
+      },
+      "expected": {
+        "label": "turbo",
+        "help": "Thinking effort: turbo",
+        "tint": "amber"
+      },
+      "reason": "A hand-edited config is never hidden."
+    }
+  ]
+}

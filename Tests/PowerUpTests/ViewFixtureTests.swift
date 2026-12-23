@@ -1,0 +1,96 @@
+import XCTest
+@testable import PowerUp
+
+/// Plays the shared `Tests/Fixtures/view/` tables through ViewLogic. The view
+/// rules stay per OS (DESIGN v2.11 C): the Tauri app's view.js plays the same
+/// tables (`rust/powerup-app/ui-tests/view-fixtures.test.js`), so both UIs
+/// say the same thing (DESIGN v2.39).
+final class ViewFixtureTests: XCTestCase {
+
+    private func play<Input: Decodable, Expected: Decodable & Equatable>(
+        _ fileName: String, _: Input.Type, _: Expected.Type,
+        _ actual: (Input) -> Expected
+    ) throws {
+        let file = try TextSafetyFixtures.load(fileName, area: "view", input: Input.self, expected: Expected.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        XCTAssertFalse(file.cases.isEmpty, fileName)
+        for fixtureCase in file.cases {
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual(fixtureCase.input)) {
+                XCTFail(failure)
+            }
+        }
+    }
+
+    struct Chip: Decodable, Equatable {
+        let label: String
+        let help: String?
+        let tint: String?
+    }
+
+    func testCostChipTable() throws {
+        struct Input: Decodable { let reportsCostUSD: Bool; let totalCostUSD: Double; let totalTokens: Int }
+        struct Expected: Decodable, Equatable { let label: String; let help: String }
+        try play("cost-chip.json", Input.self, Expected?.self) { input in
+            ViewLogic.costChip(reportsCostUSD: input.reportsCostUSD, totalCostUSD: input.totalCostUSD,
+                               totalTokens: input.totalTokens)
+                .map { Expected(label: $0.label, help: $0.help) }
+        }
+    }
+
+    func testPermissionBannerTable() throws {
+        struct Input: Decodable { let name: String; let detail: String; let isDestructive: Bool; let armed: Bool }
+        struct Expected: Decodable, Equatable { let text: String; let allow: String; let legend: String }
+        try play("permission-banner.json", Input.self, Expected.self) { input in
+            let pending = AppState.PendingPermission(id: "req-1", name: input.name, detail: input.detail,
+                                                     isDestructive: input.isDestructive, armed: input.armed)
+            return Expected(text: ViewLogic.permissionBannerText(pending),
+                            allow: ViewLogic.permissionAllowButtonTitle(armed: input.armed),
+                            legend: ViewLogic.permissionLegend(armed: input.armed))
+        }
+    }
+
+    func testEffortChipTable() throws {
+        struct Input: Decodable { let effort: String }
+        try play("effort-chip.json", Input.self, Chip.self) { input in
+            let chip = ViewLogic.effortChip(effort: input.effort)
+            return Chip(label: chip.label, help: chip.help, tint: chip.tint.rawValue)
+        }
+    }
+
+    func testPermissionChipTable() throws {
+        struct Input: Decodable { let controlMode: String; let permissionMode: String }
+        try play("permission-chip.json", Input.self, Chip.self) { input in
+            let chip = ViewLogic.permissionChip(controlMode: input.controlMode, permissionMode: input.permissionMode)
+            return Chip(label: chip.label, help: chip.help, tint: chip.tint.rawValue)
+        }
+    }
+
+    func testModeChipTable() throws {
+        struct Input: Decodable {
+            let controlMode: String; let harnessKind: String; let acpAgent: String
+            let remoteTargetKind: String; let cmuxWorkspaceRef: String?; let appName: String?
+        }
+        try play("mode-chip.json", Input.self, Chip.self) { input in
+            let chip = ViewLogic.modeChip(controlMode: input.controlMode, harnessKind: input.harnessKind,
+                                          acpAgent: input.acpAgent, remoteTargetKind: input.remoteTargetKind,
+                                          cmuxWorkspaceRef: input.cmuxWorkspaceRef, appName: input.appName)
+            XCTAssertEqual(chip.help, chip.label, "the mode chip's tooltip is its label")
+            return Chip(label: chip.label, help: nil, tint: chip.tint.rawValue)
+        }
+    }
+
+    func testControllerChipTable() throws {
+        struct Input: Decodable {
+            let controllerName: String?; let isConnected: Bool; let isDualSense: Bool; let pinnedAwayNote: String?
+        }
+        struct Expected: Decodable, Equatable { let name: String; let help: String }
+        try play("controller-chip.json", Input.self, Expected.self) { input in
+            Expected(name: ViewLogic.controllerChipName(controllerName: input.controllerName,
+                                                        isConnected: input.isConnected),
+                     help: ViewLogic.controllerChipHelp(controllerName: input.controllerName,
+                                                        isConnected: input.isConnected,
+                                                        isDualSense: input.isDualSense,
+                                                        pinnedAwayNote: input.pinnedAwayNote))
+        }
+    }
+}

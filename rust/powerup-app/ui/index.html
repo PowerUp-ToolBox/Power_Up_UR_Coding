@@ -9,9 +9,10 @@
 </head>
 <body>
   <header class="header" aria-label="Session status">
-    <div class="brand"><span class="bolt" aria-hidden="true">⚡</span> PowerUp</div>
+    <div id="chips-lead" class="chips"></div>
     <div id="status-pill" class="pill" role="status" aria-live="polite"></div>
-    <div id="chips" class="chips"></div>
+    <div class="spacer"></div>
+    <div id="chips-trail" class="chips"></div>
   </header>
 
   <section id="project-bar" class="project-bar" hidden aria-label="Project folder">
@@ -23,11 +24,10 @@
     </div>
   </section>
 
-  <section id="permission" class="permission" hidden role="alertdialog" aria-labelledby="permission-title">
-    <div class="permission-text">
-      <div id="permission-title" class="permission-title"></div>
-      <div id="permission-detail" class="permission-detail"></div>
-    </div>
+  <section id="permission" class="permission" hidden role="alertdialog" aria-labelledby="permission-text">
+    <span id="permission-icon" class="permission-icon" aria-hidden="true"></span>
+    <div id="permission-text" class="permission-text"></div>
+    <div id="permission-legend" class="permission-legend"></div>
     <div class="permission-actions">
       <button id="permission-deny" type="button" class="secondary">Deny</button>
       <button id="permission-allow" type="button"></button>
@@ -37,7 +37,10 @@
   <main id="transcript" class="transcript" aria-label="Transcript" aria-live="polite" tabindex="0">
     <div id="empty" class="empty"><p id="empty-prompt"></p></div>
     <ol id="entries" class="entries"></ol>
-    <div id="live" class="bubble assistant live" hidden aria-label="Claude is replying"></div>
+    <div id="live" class="entry assistant live" hidden aria-label="Claude is replying">
+      <span class="avatar" aria-hidden="true">✦</span>
+      <div class="column"><div id="live-text" class="bubble"></div><div class="typing" aria-hidden="true"><i></i><i></i><i></i></div></div>
+    </div>
   </main>
 
   <footer class="composer" aria-label="Prompt">

@@ -1,0 +1,135 @@
+{
+  "description": "The header's cost chip (issue #12, DESIGN v2.2 D, HK-122): dollars when the harness reports them, a token count when only usage is known, hidden (null) when the harness reports nothing — never a misleading $0.00.",
+  "function": "ViewLogic.costChip(reportsCostUSD:totalCostUSD:totalTokens:) (Tauri: costChip) — input {reportsCostUSD, totalCostUSD, totalTokens}, expected {label, help} or null",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "a fresh Claude session shows four decimals",
+      "input": {
+        "reportsCostUSD": true,
+        "totalCostUSD": 0,
+        "totalTokens": 0
+      },
+      "expected": {
+        "label": "$0.0000",
+        "help": "Total cost of this session so far (CLI estimate)"
+      },
+      "reason": "The built-in harness reports dollars from its first turn; before it, the chip still shows them."
+    },
+    {
+      "name": "under a dollar uses four decimals",
+      "input": {
+        "reportsCostUSD": true,
+        "totalCostUSD": 0.0421,
+        "totalTokens": 0
+      },
+      "expected": {
+        "label": "$0.0421",
+        "help": "Total cost of this session so far (CLI estimate)"
+      },
+      "reason": "Small sessions cost cents; two decimals would round most of them to $0.04."
+    },
+    {
+      "name": "0.99999 rounds up to $1.0000",
+      "input": {
+        "reportsCostUSD": true,
+        "totalCostUSD": 0.99999,
+        "totalTokens": 0
+      },
+      "expected": {
+        "label": "$1.0000",
+        "help": "Total cost of this session so far (CLI estimate)"
+      },
+      "reason": "The format is chosen before rounding: under a dollar is %.4f even when it rounds to one (pinned edge)."
+    },
+    {
+      "name": "from a dollar up uses two decimals",
+      "input": {
+        "reportsCostUSD": true,
+        "totalCostUSD": 12.3456,
+        "totalTokens": 0
+      },
+      "expected": {
+        "label": "$12.35",
+        "help": "Total cost of this session so far (CLI estimate)"
+      },
+      "reason": "Large totals need no sub-cent detail."
+    },
+    {
+      "name": "an exact tie rounds to even like printf",
+      "input": {
+        "reportsCostUSD": true,
+        "totalCostUSD": 0.03125,
+        "totalTokens": 0
+      },
+      "expected": {
+        "label": "$0.0312",
+        "help": "Total cost of this session so far (CLI estimate)"
+      },
+      "reason": "0.03125 is exact in binary, so %.4f meets a true tie and rounds half to even; the Tauri port must not round it up."
+    },
+    {
+      "name": "tokens when no dollars are reported",
+      "input": {
+        "reportsCostUSD": false,
+        "totalCostUSD": 0,
+        "totalTokens": 999
+      },
+      "expected": {
+        "label": "999 tok",
+        "help": "Tokens this session — this harness doesn't report dollar cost"
+      },
+      "reason": "The Claude ACP bridge reports usage but not cost."
+    },
+    {
+      "name": "thousands of tokens in k with one decimal",
+      "input": {
+        "reportsCostUSD": false,
+        "totalCostUSD": 0,
+        "totalTokens": 12345
+      },
+      "expected": {
+        "label": "12.3k tok",
+        "help": "Tokens this session — this harness doesn't report dollar cost"
+      },
+      "reason": "%.1fk keeps the chip short."
+    },
+    {
+      "name": "a token tie rounds to even",
+      "input": {
+        "reportsCostUSD": false,
+        "totalCostUSD": 0,
+        "totalTokens": 1250
+      },
+      "expected": {
+        "label": "1.2k tok",
+        "help": "Tokens this session — this harness doesn't report dollar cost"
+      },
+      "reason": "1.25 is exact in binary; %.1f rounds the tie to even."
+    },
+    {
+      "name": "nothing reported hides the chip",
+      "input": {
+        "reportsCostUSD": false,
+        "totalCostUSD": 0,
+        "totalTokens": 0
+      },
+      "expected": null,
+      "reason": "opencode reports neither; a $0.00 would be a lie (issue #12)."
+    },
+    {
+      "name": "dollars win over tokens",
+      "input": {
+        "reportsCostUSD": true,
+        "totalCostUSD": 0.5,
+        "totalTokens": 4000
+      },
+      "expected": {
+        "label": "$0.5000",
+        "help": "Total cost of this session so far (CLI estimate)"
+      },
+      "reason": "A harness that reports dollars shows dollars, whatever its token count."
+    }
+  ]
+}

@@ -180,6 +180,82 @@ enum ViewLogic {
         return "\(tokens) tok"
     }
 
+    // MARK: - Session chips (DESIGN v2.39)
+
+    /// A chip's colour by role; the view maps it to a Theme colour, so these
+    /// rules stay free of SwiftUI (HK-382).
+    enum ChipTint: String, Equatable {
+        case success, violet, amber, danger, tertiary, secondary
+    }
+
+    /// What a header chip shows: its label, tooltip and colour.
+    struct SessionChipText: Equatable {
+        let label: String
+        let help: String
+        let tint: ChipTint
+    }
+
+    /// The first chip: the control mode, and in built-in mode an ACP agent's
+    /// name, in remote mode the target. `cmuxWorkspaceRef` is the pinned
+    /// workspace, else the one cmux reports selected (the "Auto" resolution
+    /// sendText performs); `appName` is the target app's running name, else
+    /// its bundle id. Its tooltip is its label.
+    static func modeChip(controlMode: String, harnessKind: String, acpAgent: String,
+                         remoteTargetKind: String, cmuxWorkspaceRef: String?,
+                         appName: String?) -> SessionChipText {
+        guard controlMode == "remote" else {
+            let label = harnessKind == "acp"
+                ? "Built-in · \(AppConfig.acpAgentDisplayName(acpAgent))"
+                : "Built-in"
+            return SessionChipText(label: label, help: label, tint: .success)
+        }
+        let label: String
+        switch remoteTargetKind {
+        case "cmux":
+            var workspace = "?"
+            if let ref = cmuxWorkspaceRef, !ref.isEmpty {
+                if let colon = ref.lastIndex(of: ":") {
+                    workspace = String(ref[ref.index(after: colon)...])
+                } else {
+                    workspace = ref
+                }
+            }
+            label = "Remote · cmux ws \(workspace)"
+        case "app":
+            if let appName, !appName.isEmpty {
+                label = "Remote · \(appName)"
+            } else {
+                label = "Remote · app"
+            }
+        default:
+            label = "Remote · frontmost"
+        }
+        return SessionChipText(label: label, help: label, tint: .violet)
+    }
+
+    /// The effort chip: the stored value, with max shown as ultra.
+    static func effortChip(effort raw: String) -> SessionChipText {
+        let effort = raw == "max" ? "ultra" : raw
+        return SessionChipText(label: effort, help: "Thinking effort: \(effort)", tint: .amber)
+    }
+
+    /// The permission-mode chip. In remote mode Shift+Tab goes into the
+    /// target and PowerUp can't read the mode back, so the chip shows a dash
+    /// rather than a stale guess; bypassPermissions is red.
+    static func permissionChip(controlMode: String, permissionMode mode: String) -> SessionChipText {
+        if controlMode == "remote" {
+            return SessionChipText(label: "—",
+                                   help: "Permission mode isn't visible in Remote Control mode",
+                                   tint: .tertiary)
+        }
+        if mode == "bypassPermissions" {
+            return SessionChipText(label: mode,
+                                   help: "Permissions: bypassPermissions — Claude auto-approves everything",
+                                   tint: .danger)
+        }
+        return SessionChipText(label: mode, help: "Permissions: \(mode)", tint: .violet)
+    }
+
     // MARK: - Pickers read the plugin list (DESIGN v2.28)
 
     /// The connected controllers the Controller menu lists: every one whose

@@ -1,0 +1,136 @@
+{
+  "description": "The header's first chip: the control mode, and in built-in mode the ACP agent, in remote mode the target. The help is the label.",
+  "function": "ViewLogic.modeChip(controlMode:harnessKind:acpAgent:remoteTargetKind:cmuxWorkspaceRef:appName:) (Tauri: modeChip) — input {controlMode, harnessKind, acpAgent, remoteTargetKind, cmuxWorkspaceRef (the pinned or selected workspace ref, or null), appName (the target app's resolved name, or null)}, expected {label, tint}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "the built-in Claude session",
+      "input": {
+        "controlMode": "builtin",
+        "harnessKind": "claude",
+        "acpAgent": "opencode",
+        "remoteTargetKind": "cmux",
+        "cmuxWorkspaceRef": null,
+        "appName": null
+      },
+      "expected": {
+        "label": "Built-in",
+        "tint": "success"
+      },
+      "reason": "The default: PowerUp runs Claude Code itself."
+    },
+    {
+      "name": "an ACP agent names itself",
+      "input": {
+        "controlMode": "builtin",
+        "harnessKind": "acp",
+        "acpAgent": "claudeBridge",
+        "remoteTargetKind": "cmux",
+        "cmuxWorkspaceRef": null,
+        "appName": null
+      },
+      "expected": {
+        "label": "Built-in · Claude Code (ACP bridge)",
+        "tint": "success"
+      },
+      "reason": "Which agent answers is worth a glance."
+    },
+    {
+      "name": "a custom ACP command",
+      "input": {
+        "controlMode": "builtin",
+        "harnessKind": "acp",
+        "acpAgent": "custom",
+        "remoteTargetKind": "cmux",
+        "cmuxWorkspaceRef": null,
+        "appName": null
+      },
+      "expected": {
+        "label": "Built-in · Custom command",
+        "tint": "success"
+      },
+      "reason": "The display name, not the stored key."
+    },
+    {
+      "name": "remote into a cmux workspace",
+      "input": {
+        "controlMode": "remote",
+        "harnessKind": "claude",
+        "acpAgent": "opencode",
+        "remoteTargetKind": "cmux",
+        "cmuxWorkspaceRef": "workspace:3",
+        "appName": null
+      },
+      "expected": {
+        "label": "Remote · cmux ws 3",
+        "tint": "violet"
+      },
+      "reason": "The ref's part after its last colon is the workspace's number."
+    },
+    {
+      "name": "remote cmux with no workspace known",
+      "input": {
+        "controlMode": "remote",
+        "harnessKind": "claude",
+        "acpAgent": "opencode",
+        "remoteTargetKind": "cmux",
+        "cmuxWorkspaceRef": null,
+        "appName": null
+      },
+      "expected": {
+        "label": "Remote · cmux ws ?",
+        "tint": "violet"
+      },
+      "reason": "Until cmux reports one, a question mark, not a guess."
+    },
+    {
+      "name": "remote into an app",
+      "input": {
+        "controlMode": "remote",
+        "harnessKind": "claude",
+        "acpAgent": "opencode",
+        "remoteTargetKind": "app",
+        "cmuxWorkspaceRef": null,
+        "appName": "Terminal"
+      },
+      "expected": {
+        "label": "Remote · Terminal",
+        "tint": "violet"
+      },
+      "reason": "The target app by its name."
+    },
+    {
+      "name": "remote into an app not resolved",
+      "input": {
+        "controlMode": "remote",
+        "harnessKind": "claude",
+        "acpAgent": "opencode",
+        "remoteTargetKind": "app",
+        "cmuxWorkspaceRef": null,
+        "appName": null
+      },
+      "expected": {
+        "label": "Remote · app",
+        "tint": "violet"
+      },
+      "reason": "No app chosen yet."
+    },
+    {
+      "name": "remote into whatever is in front",
+      "input": {
+        "controlMode": "remote",
+        "harnessKind": "claude",
+        "acpAgent": "opencode",
+        "remoteTargetKind": "frontmost",
+        "cmuxWorkspaceRef": null,
+        "appName": null
+      },
+      "expected": {
+        "label": "Remote · frontmost",
+        "tint": "violet"
+      },
+      "reason": "The frontmost target types into the app in front."
+    }
+  ]
+}

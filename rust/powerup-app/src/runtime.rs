@@ -22,8 +22,8 @@ use powerup_core::status::{derived_is_working, derived_status, model_chip_label}
 use powerup_core::transcript::TranscriptEntry;
 
 use crate::ipc::{
-    intent_from_command, Snapshot, UiCommand, UiEntry, UiEvent, UiPermission, UiStatus, UiVoice,
-    VoiceMode,
+    intent_from_command, Snapshot, UiCommand, UiController, UiEntry, UiEvent, UiPermission,
+    UiStatus, UiVoice, VoiceMode,
 };
 use crate::store::{new_uuid, Store};
 
@@ -337,6 +337,17 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
         out
     }
 
+    /// One event from the harness, delivered as `poll` delivers the
+    /// driver's. The ACP adapter's events will come this way; today it is
+    /// how the tests reach a permission request, which the Claude adapter
+    /// never emits.
+    pub fn harness_event(&mut self, event: HarnessEvent) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        self.feed(vec![event], &mut out);
+        self.finish(&mut out);
+        out
+    }
+
     /// The app is quitting: the session ends as the session rules say.
     pub fn shutdown(&mut self) {
         let effects = self.session.shutdown(&self.context());
@@ -366,8 +377,16 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
             permission_mode: self.config.permission_mode.clone(),
             control_mode: self.config.control_mode.clone(),
             session_id: claude.session_id.clone(),
-            cost_usd: (claude.total_cost_usd > 0.0).then_some(claude.total_cost_usd),
+            cost_usd: claude.total_cost_usd,
+            reports_cost_usd: true,
+            total_tokens: 0,
             project_dir: self.config.project_dir.clone(),
+            harness_kind: self.config.harness_kind.clone(),
+            acp_agent: self.config.acp_agent.clone(),
+            remote_target_kind: self.config.remote_target_kind.clone(),
+            remote_workspace: self.config.remote_cmux_workspace.clone(),
+            remote_app: self.config.remote_app_bundle_id.clone(),
+            controller: UiController::default(),
         }
     }
 
@@ -385,7 +404,9 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
         let status = self.status();
         if self.last_status.as_ref() != Some(&status) {
             self.last_status = Some(status.clone());
-            out.push(UiEvent::Status { status });
+            out.push(UiEvent::Status {
+                status: Box::new(status),
+            });
         }
     }
 

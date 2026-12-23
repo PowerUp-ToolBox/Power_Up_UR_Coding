@@ -178,42 +178,22 @@ private struct ModeChip: View {
     private var isRemote: Bool { configStore.config.controlMode == "remote" }
 
     var body: some View {
+        let config = configStore.config
+        let chip = ViewLogic.modeChip(controlMode: config.controlMode, harnessKind: config.harnessKind,
+                                      acpAgent: config.acpAgent, remoteTargetKind: config.remoteTargetKind,
+                                      cmuxWorkspaceRef: config.remoteCmuxWorkspace
+                                        ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref,
+                                      appName: appLabel)
         SessionChip(symbol: isRemote ? "antenna.radiowaves.left.and.right" : "desktopcomputer",
-                    label: label,
-                    tint: isRemote ? Theme.violet : Theme.success,
-                    help: label)
+                    label: chip.label,
+                    tint: chip.tint.color,
+                    help: chip.help)
     }
 
-    private var label: String {
-        guard isRemote else {
-            if configStore.config.harnessKind == "acp" {
-                return "Built-in · \(AppConfig.acpAgentDisplayName(configStore.config.acpAgent))"
-            }
-            return "Built-in"
-        }
-        switch configStore.config.remoteTargetKind {
-        case "cmux": return "Remote · cmux ws \(cmuxWorkspaceLabel)"
-        case "app": return "Remote · \(appLabel)"
-        default: return "Remote · frontmost"
-        }
-    }
-
-    /// The explicit workspace if one is pinned, else whichever workspace cmux
-    /// currently reports as `[selected]` — mirrors the "Auto" resolution
-    /// `RemoteControlService.sendText` performs at send time.
-    private var cmuxWorkspaceLabel: String {
-        let ref = configStore.config.remoteCmuxWorkspace
-            ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref
-        guard let ref, !ref.isEmpty else { return "?" }
-        if let colon = ref.lastIndex(of: ":") {
-            return String(ref[ref.index(after: colon)...])
-        }
-        return ref
-    }
-
-    private var appLabel: String {
+    /// The target app's running name, else its bundle id; nil when none is chosen.
+    private var appLabel: String? {
         guard let bundleID = configStore.config.remoteAppBundleID, !bundleID.isEmpty else {
-            return "app"
+            return nil
         }
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
            let name = running.localizedName, !name.isEmpty {
@@ -252,12 +232,8 @@ private struct EffortChip: View {
     @EnvironmentObject private var configStore: ConfigStore
 
     var body: some View {
-        let raw = configStore.config.effort
-        let effort = (raw == "max") ? "ultra" : raw
-        SessionChip(symbol: "gauge",
-                    label: effort,
-                    tint: Theme.amber,
-                    help: "Thinking effort: \(effort)")
+        let chip = ViewLogic.effortChip(effort: configStore.config.effort)
+        SessionChip(symbol: "gauge", label: chip.label, tint: chip.tint.color, help: chip.help)
     }
 }
 
@@ -270,20 +246,9 @@ private struct PermissionChip: View {
     @EnvironmentObject private var configStore: ConfigStore
 
     var body: some View {
-        if configStore.config.controlMode == "remote" {
-            SessionChip(symbol: "hand.raised.fill",
-                        label: "—",
-                        tint: Theme.textTertiary,
-                        help: "Permission mode isn't visible in Remote Control mode")
-        } else {
-            let mode = configStore.config.permissionMode
-            SessionChip(symbol: "hand.raised.fill",
-                        label: mode,
-                        tint: mode == "bypassPermissions" ? Theme.danger : Theme.violet,
-                        help: mode == "bypassPermissions"
-                            ? "Permissions: bypassPermissions — Claude auto-approves everything"
-                            : "Permissions: \(mode)")
-        }
+        let chip = ViewLogic.permissionChip(controlMode: configStore.config.controlMode,
+                                            permissionMode: configStore.config.permissionMode)
+        SessionChip(symbol: "hand.raised.fill", label: chip.label, tint: chip.tint.color, help: chip.help)
     }
 }
 
@@ -887,5 +852,18 @@ private struct ComposerBar: View {
     private func send() {
         guard canCompose else { return }
         appState.sendDraft()
+    }
+}
+
+private extension ViewLogic.ChipTint {
+    var color: Color {
+        switch self {
+        case .success: return Theme.success
+        case .violet: return Theme.violet
+        case .amber: return Theme.amber
+        case .danger: return Theme.danger
+        case .tertiary: return Theme.textTertiary
+        case .secondary: return Theme.textSecondary
+        }
     }
 }
