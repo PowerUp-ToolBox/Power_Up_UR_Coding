@@ -16,9 +16,13 @@
 //!     powerup-dev listen [seconds] the listener on the relay's port, printing
 //!                                  every hook event (default 300 s)
 //!     powerup-dev hook-relay       what a hook runs (reads the event on stdin)
+//!     powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]
+//!                                  a Claude session through the core: each
+//!                                  line typed is a prompt, `/model NAME`
+//!                                  changes the model live, `/quit` ends it
 //!     powerup-dev help             this list
 //!
-//! A capture and speaking come with their adapters (#168 to #170).
+//! A capture and speaking come with their adapters (#169, #170).
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -29,7 +33,9 @@ use powerup_core::mapping::{default_mapping, resolve_action_or_default, DeviceMa
 use std::path::PathBuf;
 
 use powerup_core::config::DEFAULT_LISTENER_PORT;
+use powerup_core::harness::{HarnessConfiguration, HarnessEvent};
 use powerup_core::hooks::{parse_relay_config, InstallState};
+use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{
     carry_out_listener_effects, listener_step, rumble_active, show_status, type_text,
 };
@@ -42,7 +48,7 @@ use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
 use powerup_platform_windows::hook_relay::{default_config_path, post_from_stdin, relay};
 use powerup_platform_windows::{
-    LoopbackSockets, WindowsControllers, WindowsHookHost, WindowsInjector,
+    LoopbackSockets, StdProcesses, WindowsControllers, WindowsHookHost, WindowsInjector,
 };
 
 use powerup_platform_windows::devices::{
@@ -398,6 +404,107 @@ fn listen(seconds: u64) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn show(event: HarnessEvent) {
+    use std::io::Write;
+    match event {
+        HarnessEvent::SessionReady { session_id, model } => {
+            println!("[session {session_id}, model {model}]")
+        }
+        HarnessEvent::ReplyDelta(text) => {
+            print!("{text}");
+            let _ = std::io::stdout().flush();
+        }
+        HarnessEvent::Reply(text) => println!("\n{text}"),
+        HarnessEvent::ToolUse { name, detail } => println!("[tool {name}: {detail}]"),
+        HarnessEvent::TurnCompleted {
+            cost_usd, is_error, ..
+        } => println!(
+            "[turn done{}{}]",
+            if is_error { ", with an error" } else { "" },
+            cost_usd.map_or_else(String::new, |cost| format!(", ${cost:.4}"))
+        ),
+        HarnessEvent::ControlResult {
+            action, ok, detail, ..
+        } => {
+            println!(
+                "[{action}: {}{}]",
+                if ok { "ok" } else { "failed" },
+                if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(" — {detail}")
+                }
+            )
+        }
+        HarnessEvent::RuntimeError(message) => println!("[error] {message}"),
+        HarnessEvent::Ended { exit_code } => println!("[ended, code {exit_code}]"),
+        other => println!("[{other:?}]"),
+    }
+}
+
+/// A Claude session through the core's adapter and the process host.
+fn claude(arguments: &[String]) -> ExitCode {
+    let mut host = StdProcesses::new();
+    let configuration = HarnessConfiguration {
+        project_dir: option(arguments, "--cwd").unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|folder| folder.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        }),
+        model: option(arguments, "--model").unwrap_or_else(|| String::from("default")),
+        permission_mode: String::from("default"),
+        effort: String::from("default"),
+        resume_session_id: None,
+        binary_path_override: option(arguments, "--claude"),
+        agent_command: None,
+    };
+    let (lines, typed) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let mut driver = ClaudeDriver::new(format!("powerup-dev-{}", std::process::id()));
+    let started = driver.start(&mut host, &configuration);
+    let not_found = started
+        .iter()
+        .any(|event| matches!(event, HarnessEvent::RuntimeError(_)));
+    started.into_iter().for_each(show);
+    if not_found && !driver.is_running() {
+        return ExitCode::FAILURE;
+    }
+    println!("Type a prompt and press Enter. /model NAME changes the model, /quit ends.");
+    let mut quitting = false;
+    loop {
+        let mut events = driver.poll(&mut host);
+        while let Ok(line) = typed.try_recv() {
+            let line = line.trim().to_owned();
+            if line == "/quit" {
+                quitting = true;
+                events.extend(driver.stop(&mut host));
+            } else if let Some(model) = line.strip_prefix("/model ") {
+                events.extend(driver.set_model(&mut host, model.trim()));
+            } else if !line.is_empty() {
+                events.extend(driver.send(&mut host, &line));
+            }
+        }
+        let ended = events
+            .iter()
+            .any(|event| matches!(event, HarnessEvent::Ended { .. }));
+        events.into_iter().for_each(show);
+        if ended {
+            return if quitting {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// What a hook runs. `--post` is the detached copy's half.
 fn hook_relay(arguments: &[String]) -> ExitCode {
     let config = option(arguments, "--config").map_or_else(default_config_path, PathBuf::from);
@@ -415,6 +522,7 @@ fn main() -> ExitCode {
         Some("type") => type_into(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hooks") => hooks(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hook-relay") => hook_relay(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("claude") => claude(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("listen") => listen(
             std::env::args()
                 .nth(2)
@@ -438,6 +546,7 @@ fn main() -> ExitCode {
             println!("powerup-dev type [--app NAME] [--no-enter] [TEXT]   type into the front window or NAME's");
             println!("powerup-dev hooks install|uninstall|status [--settings PATH] [--port N]");
             println!("powerup-dev listen [s]       print every hook event for s seconds (300)");
+            println!("powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]   a session through the core");
             ExitCode::SUCCESS
         }
         Some(other) => {

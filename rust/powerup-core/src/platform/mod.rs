@@ -6,9 +6,11 @@
 //! tests never touch hardware; [`drive`] holds the core rules that run on
 //! top of them.
 
+pub mod claude_driver;
 pub mod drive;
 pub mod gamepad;
 pub mod mock;
+pub mod resolve;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -227,6 +229,8 @@ pub trait ProcessHost {
     fn resolve(&self, program: &str) -> Option<PathBuf>;
     fn spawn(&mut self, spec: &ProcessSpec) -> PlatformResult<ProcessId>;
     fn write(&mut self, process: ProcessId, bytes: &[u8]) -> PlatformResult<()>;
+    /// Closes the child's stdin, so a CLI reading it sees the end.
+    fn close_stdin(&mut self, process: ProcessId);
     fn terminate(&mut self, process: ProcessId);
     fn poll(&mut self) -> Vec<ProcessEvent>;
 }

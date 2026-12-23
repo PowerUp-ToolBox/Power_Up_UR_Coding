@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use powerup_core::platform::{
-    AudioDevice, AudioInput, ModelInfo, ModelStore, PlatformError, PlatformResult, ProcessEvent,
-    ProcessHost, ProcessId, ProcessSpec, SpeechRecognizer, SpeechSynthesizer, Voice,
+    AudioDevice, AudioInput, ModelInfo, ModelStore, PlatformError, PlatformResult,
+    SpeechRecognizer, SpeechSynthesizer, Voice,
 };
 
 fn unsupported<T>(what: &str) -> PlatformResult<T> {
@@ -57,26 +57,6 @@ impl SpeechSynthesizer for WindowsSynthesizer {
     fn stop(&mut self) {}
     fn is_speaking(&self) -> bool {
         false
-    }
-}
-
-/// The CLI and ACP agents as child processes, shims through `cmd /c`.
-#[derive(Debug, Default)]
-pub struct WindowsProcesses;
-
-impl ProcessHost for WindowsProcesses {
-    fn resolve(&self, _program: &str) -> Option<PathBuf> {
-        None
-    }
-    fn spawn(&mut self, _spec: &ProcessSpec) -> PlatformResult<ProcessId> {
-        unsupported("starting a harness")
-    }
-    fn write(&mut self, _process: ProcessId, _bytes: &[u8]) -> PlatformResult<()> {
-        unsupported("writing to a harness")
-    }
-    fn terminate(&mut self, _process: ProcessId) {}
-    fn poll(&mut self) -> Vec<ProcessEvent> {
-        Vec::new()
     }
 }
 
