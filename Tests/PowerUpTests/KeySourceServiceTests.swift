@@ -10,11 +10,11 @@ final class FakeKeyTap: KeyEventTapping {
     private(set) var installCount = 0
     private(set) var removeCount = 0
     private(set) var reenableCount = 0
-    private var handler: ((KeyTapEvent) -> Void)?
+    private var handler: ((KeyTapEvent) -> Bool)?
 
     var isInstalled: Bool { handler != nil }
 
-    func install(_ handler: @escaping (KeyTapEvent) -> Void) -> Bool {
+    func install(_ handler: @escaping (KeyTapEvent) -> Bool) -> Bool {
         installCount += 1
         guard installsSucceed else { return false }
         self.handler = handler
@@ -28,14 +28,18 @@ final class FakeKeyTap: KeyEventTapping {
 
     func reenable() { reenableCount += 1 }
 
-    func send(_ event: KeyTapEvent) { handler?(event) }
+    /// Delivers an event; true when the source would consume it.
+    @discardableResult
+    func send(_ event: KeyTapEvent) -> Bool { handler?(event) ?? false }
 
-    func press(_ keyCode: Int, down: Bool, isRepeat: Bool = false, command: Bool = false) {
+    @discardableResult
+    func press(_ keyCode: Int, down: Bool, isRepeat: Bool = false, command: Bool = false) -> Bool {
         send(.key(keyCode: Int64(keyCode), down: down, isRepeat: isRepeat, hasCommandModifier: command))
     }
 }
 
-final class FakeInputMonitoringAccess: InputMonitoringAccess {
+@MainActor
+final class FakeInputMonitoringAccess: KeyTapAccess {
     var granted: Bool
     var grantOnRequest = false
     private(set) var requestCount = 0
@@ -266,5 +270,128 @@ final class AppStateKeySourceTests: XCTestCase {
     func testTheProfileIsOffInAFreshConfig() {
         XCTAssertFalse(AppConfig.defaultConfig().keyboardKeysEnabled)
         XCTAssertFalse(AppConfig.defaultConfig().mediaKeysEnabled)
+    }
+}
+
+/// The media-keys source (DESIGN v2.23): a consuming tap that takes a key
+/// only when AppState says it has an action.
+@MainActor
+final class MediaKeySourceTests: XCTestCase {
+
+    private let play = 16, next = 17, volumeUp = 0
+    /// Kept alive for the test: the tap holds its source weakly.
+    private var source: KeySourceService?
+
+    override func tearDown() {
+        source = nil
+        super.tearDown()
+    }
+
+    private func makeSource(consuming: Set<String>) -> (KeySourceService, FakeKeyTap, () -> [String]) {
+        let tap = FakeKeyTap()
+        let source = KeySourceService(profileID: DeviceProfile.mediaKeysID, tap: tap,
+                                      access: FakeInputMonitoringAccess(granted: true),
+                                      controlForKeyCode: KeySourceService.mediaControl(forKeyType:))
+        source.shouldConsume = { consuming.contains($0) }
+        var phases: [String] = []
+        source.onKeyPhase = { profile, control, phase in
+            phases.append("\(profile)/\(control) \(phase == .began ? "began" : "ended")")
+        }
+        source.setEnabled(true)
+        self.source = source
+        return (source, tap, { phases })
+    }
+
+    func testAMappedKeyIsTakenDownRepeatAndUp() {
+        let (_, tap, phases) = makeSource(consuming: ["play-pause"])
+        XCTAssertTrue(tap.press(play, down: true))
+        XCTAssertTrue(tap.press(play, down: true, isRepeat: true))
+        XCTAssertTrue(tap.press(play, down: false))
+        XCTAssertEqual(phases(), ["media-keys/play-pause began", "media-keys/play-pause ended"])
+    }
+
+    func testAnUnmappedKeyStillReachesOtherApps() {
+        let (_, tap, _) = makeSource(consuming: ["play-pause"])
+        XCTAssertFalse(tap.press(volumeUp, down: true))
+        XCTAssertFalse(tap.press(volumeUp, down: true, isRepeat: true))
+        XCTAssertFalse(tap.press(volumeUp, down: false))
+    }
+
+    func testAKeyWithCommandPassesThroughEvenWhenMapped() {
+        let (_, tap, phases) = makeSource(consuming: ["next-track"])
+        XCTAssertFalse(tap.press(next, down: true, command: true))
+        XCTAssertFalse(tap.press(next, down: false, command: true))
+        XCTAssertEqual(phases(), [])
+    }
+
+    func testFastForwardIsNotInTheProfile() {
+        let (_, tap, phases) = makeSource(consuming: ["play-pause"])
+        XCTAssertFalse(tap.press(19, down: true))
+        XCTAssertEqual(phases(), [])
+    }
+
+    func testSystemDefinedData1Decodes() {
+        // NX_KEYTYPE_PLAY down: type 16 in bits 16–31, state 0xA in bits 8–15.
+        XCTAssertEqual(SessionKeyTap.mediaKeyEvent(data1: (16 << 16) | (0xA << 8), flags: []),
+                       .key(keyCode: 16, down: true, isRepeat: false, hasCommandModifier: false))
+        XCTAssertEqual(SessionKeyTap.mediaKeyEvent(data1: (0 << 16) | (0xB << 8), flags: [.maskCommand]),
+                       .key(keyCode: 0, down: false, isRepeat: false, hasCommandModifier: true))
+        XCTAssertEqual(SessionKeyTap.mediaKeyEvent(data1: (1 << 16) | (0xA << 8) | 1, flags: [.maskShift]),
+                       .key(keyCode: 1, down: true, isRepeat: true, hasCommandModifier: false))
+        XCTAssertNil(SessionKeyTap.mediaKeyEvent(data1: (16 << 16), flags: []), "neither down nor up")
+    }
+
+    func testEveryMediaControlHasAKeyType() {
+        let mapped = [16, 17, 18, 0, 1, 7].compactMap { KeySourceService.mediaControl(forKeyType: Int64($0)) }
+        XCTAssertEqual(Set(mapped), Set(DeviceProfile.mediaKeys.controls.map(\.id)))
+    }
+}
+
+@MainActor
+final class AppStateMediaKeyTests: XCTestCase {
+
+    private var env: AppStateTestEnvironment!
+
+    override func setUpWithError() throws {
+        var config = AppConfig.defaultConfig()
+        config.listenerToken = "test-token"
+        config.ttsEnabled = false
+        env = try AppStateTestEnvironment(config: config)
+    }
+
+    override func tearDownWithError() throws {
+        env.tearDown()
+        env = nil
+    }
+
+    private func makeMediaSource() -> (KeySourceService, FakeKeyTap) {
+        let tap = FakeKeyTap()
+        let source = KeySourceService(profileID: DeviceProfile.mediaKeysID, tap: tap,
+                                      access: FakeInputMonitoringAccess(granted: true),
+                                      controlForKeyCode: KeySourceService.mediaControl(forKeyType:))
+        return (source, tap)
+    }
+
+    func testWithTheDefaultLayoutNoMediaKeyIsTaken() {
+        let (source, tap) = makeMediaSource()
+        let app = env.makeAppState(mediaKeySource: source)
+        source.setEnabled(true)
+        defer { withExtendedLifetime(app) {} }
+        XCTAssertFalse(tap.press(16, down: true), "every media key is unbound by default")
+        XCTAssertFalse(tap.press(16, down: false))
+    }
+
+    func testAMediaKeyGivenAnActionIsTakenAndRunsIt() async {
+        let store = env.makeConfigStore()
+        store.config.setAction(.pushToTalk, onProfile: DeviceProfile.mediaKeysID, control: "play-pause")
+        let (source, tap) = makeMediaSource()
+        let speech = SpeechService(engine: ScriptedSpeechEngine())
+        let app = env.makeAppState(configStore: store, mediaKeySource: source, speech: speech)
+        source.setEnabled(true)
+
+        XCTAssertTrue(tap.press(16, down: true), "the music app does not see a mapped play/pause")
+        XCTAssertTrue(app.isPTTActive)
+        XCTAssertTrue(tap.press(16, down: false))
+        XCTAssertFalse(tap.press(0, down: true), "volume up is still unbound and still works")
     }
 }

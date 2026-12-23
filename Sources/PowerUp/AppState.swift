@@ -41,6 +41,9 @@ final class AppState: ObservableObject {
     let controller: ControllerService
     /// F13–F24 beside the Controller slot (DESIGN v2.21, v2.22).
     let keySource: KeySourceService
+    /// The media keys beside the Controller slot, taken from other apps once
+    /// given an action (DESIGN v2.23).
+    let mediaKeySource: KeySourceService
     let speech: SpeechService
     let tts: TTSService
     let claude: ClaudeService
@@ -297,6 +300,7 @@ final class AppState: ObservableObject {
     init(configStore store: ConfigStore,
          controller: ControllerService? = nil,
          keySource: KeySourceService? = nil,
+         mediaKeySource: KeySourceService? = nil,
          speech: SpeechService? = nil,
          tts: TTSService? = nil,
          claude: ClaudeService? = nil,
@@ -310,13 +314,14 @@ final class AppState: ObservableObject {
          sideEffects: SideEffects) {
         configStore = store
         self.controller = controller ?? ControllerService()
-        self.keySource = keySource ?? KeySourceService()
         self.speech = speech ?? SpeechService()
         self.tts = tts ?? TTSService()
         self.claude = claude ?? ClaudeService()
         self.injectedHarness = harness
         self.injectedACPHarness = acpHarness ?? harness
         self.remote = remote ?? RemoteControlService()
+        self.keySource = keySource ?? KeySourceService()
+        self.mediaKeySource = mediaKeySource ?? KeySourceService.mediaKeys(remote: self.remote)
         self.listener = listener ?? RemoteListener()
         self.audioDevices = audioDevices ?? AudioDeviceStore()
         self.transcriptStore = transcriptStore ?? TranscriptStore()
@@ -648,15 +653,23 @@ final class AppState: ObservableObject {
     /// same hold tracker as the pad (DESIGN v2.21): a pedal hold and a pad
     /// hold at once cancel each other. The tracker sees the key's control id
     /// prefixed with its profile, so it can never match a pad control.
+    /// The media keys are taken from other apps only once given an action:
+    /// an unmapped one still plays music and changes the volume (v2.23).
     private func wireKeySource() {
-        keySource.onKeyPhase = { [weak self] profileID, control, phase in
-            guard let self else { return }
-            let action = self.configStore.config.action(onProfile: profileID, control: control)
-            self.apply(self.holdTracker.effect(
-                for: action,
-                control: KeySourceService.holdControl(profileID: profileID, control: control),
-                phase: phase,
-                toggleCaptureActive: self.isToggleCaptureActive))
+        for source in [keySource, mediaKeySource] {
+            source.onKeyPhase = { [weak self] profileID, control, phase in
+                guard let self else { return }
+                let action = self.configStore.config.action(onProfile: profileID, control: control)
+                self.apply(self.holdTracker.effect(
+                    for: action,
+                    control: KeySourceService.holdControl(profileID: profileID, control: control),
+                    phase: phase,
+                    toggleCaptureActive: self.isToggleCaptureActive))
+            }
+        }
+        mediaKeySource.shouldConsume = { [weak self] control in
+            guard let self else { return false }
+            return self.configStore.config.action(onProfile: DeviceProfile.mediaKeysID, control: control) != .none
         }
     }
 
@@ -1701,14 +1714,20 @@ final class AppState: ObservableObject {
         controller.setLight(r: color.r, g: color.g, b: color.b)
     }
 
-    /// Turns the key source on or off with `keyboardKeysEnabled`; a no-op when
-    /// it already matches (DESIGN v2.22).
+    /// Turns the key sources on or off with `keyboardKeysEnabled` and
+    /// `mediaKeysEnabled`, each a no-op when it already matches, and picks up
+    /// a permission granted meanwhile, such as the Accessibility grant Remote
+    /// Control's flow re-checks for (DESIGN v2.22, v2.23).
     private func syncKeySources() {
         guard sideEffects.contains(.keySources) else { return }
-        let wanted = configStore.config.keyboardKeysEnabled
-        let isOn = keySource.status != .off
-        guard wanted != isOn else { return }
-        keySource.setEnabled(wanted)
+        for (source, wanted) in [(keySource, configStore.config.keyboardKeysEnabled),
+                                 (mediaKeySource, configStore.config.mediaKeysEnabled)] {
+            if wanted != source.isEnabled {
+                source.setEnabled(wanted)
+            } else {
+                source.refreshPermission()
+            }
+        }
     }
 
     /// Hands the Controller slot pin (DESIGN v2.7 B) to the controller

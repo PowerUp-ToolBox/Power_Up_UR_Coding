@@ -365,6 +365,7 @@ private struct PermissionModeRow: View {
 /// `ControllerPicker`; the Input and Output pickers are v2.5's, moved here
 /// unchanged.
 private struct DevicesSettingsTab: View {
+    @EnvironmentObject var appState: AppState
     @EnvironmentObject var configStore: ConfigStore
     @EnvironmentObject var controller: ControllerService
     @EnvironmentObject var audioDevices: AudioDeviceStore
@@ -436,6 +437,10 @@ private struct DevicesSettingsTab: View {
                 SettingsSection(title: "Pedals and Macro Keys") {
                     KeyboardKeysSection()
                 }
+
+                SettingsSection(title: "Media Keys") {
+                    MediaKeysSection(source: appState.mediaKeySource)
+                }
             }
             .padding(20)
         }
@@ -488,6 +493,61 @@ private struct KeyboardKeysSection: View {
             }
         }
         .onAppear { keySource.refreshPermission() }
+    }
+}
+
+/// The media-keys profile's switch (DESIGN v2.23): play/pause, next,
+/// previous, volume and mute as PowerUp buttons. Off by default, and blunt
+/// about what it takes from other apps. The tap that takes the keys needs
+/// Accessibility, asked for through Remote Control's own Grant Access flow.
+private struct MediaKeysSection: View {
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var remote: RemoteControlService
+    @ObservedObject var source: KeySourceService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Use the media keys as PowerUp buttons", isOn: $configStore.config.mediaKeysEnabled)
+
+            Text("While this is on, a media key you give an action in Settings → Buttons → Media Keys is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            switch source.status {
+            case .off:
+                EmptyView()
+            case .listening:
+                Label("Media keys with an action go to PowerUp", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            case .needsPermission:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Taking a key from other apps needs Accessibility access — the same access Remote Control uses to type into other apps.")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        AvailabilityDot(isGood: false)
+                        Text("Access needed").foregroundStyle(SettingsPalette.danger)
+                        Spacer()
+                        Button("Grant Access") { source.requestPermission() }
+                    }
+                    Text("A grant sticks across rebuilds only when the app is stably signed — run scripts/setup-signing.sh once (details in the README).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .unavailable:
+                Text("macOS would not let PowerUp take the media keys. Turn the switch off and on again, or check System Settings → Privacy & Security → Accessibility.")
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        // The trust flow re-checks for a while after prompting; when it flips
+        // AppState's sync picks it up, and opening the tab checks too.
+        .onAppear { source.refreshPermission() }
+        .onChange(of: remote.axTrusted) { _ in source.refreshPermission() }
     }
 }
 

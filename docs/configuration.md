@@ -47,6 +47,11 @@ pick **Automatic**, to go back to the default. An empty string is read as absent
 It is `false` by default and written only when it is `true`. The keys'
 mappings live under `deviceMappings.keyboard`.
 
+`mediaKeysEnabled` turns on the [media keys](controls.md#media-keys). It
+works the same way: it is `false` by default and written only when it is
+`true`. Their mappings live under `deviceMappings["media-keys"]`, and every
+key starts at `none`.
+
 ## How sessions & resume work
 
 PowerUp keeps a single long-lived `claude` subprocess running per project,

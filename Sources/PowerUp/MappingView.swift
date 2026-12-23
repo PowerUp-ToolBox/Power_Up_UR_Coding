@@ -23,15 +23,17 @@ struct MappingView: View {
                     Text("Xbox").tag(DeviceProfile.xboxID)
                     Text("Other gamepad").tag(DeviceProfile.genericGamepadID)
                     Text("Keys").tag(DeviceProfile.keyboardID)
+                    Text("Media Keys").tag(DeviceProfile.mediaKeysID)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 420)
+                .frame(maxWidth: 520)
                 Spacer()
                 if controller.active?.profileID == profile.id {
                     Text("In use")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if profile.id == DeviceProfile.keyboardID, !configStore.config.keyboardKeysEnabled {
+                } else if (profile.id == DeviceProfile.keyboardID && !configStore.config.keyboardKeysEnabled)
+                            || (profile.id == DeviceProfile.mediaKeysID && !configStore.config.mediaKeysEnabled) {
                     Text("Off — turn on in Settings → Devices")
                         .font(.caption)
                         .foregroundStyle(.secondary)

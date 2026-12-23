@@ -272,6 +272,29 @@ be set to send F13–F20.
   doesn't end a recording you're holding with the pedal.
 - **F21–F24** are not available on macOS, which has no key codes for them.
 
+## Media keys
+
+The keyboard's media keys can be PowerUp buttons too:
+
+- play/pause
+- next track
+- previous track
+- volume up
+- volume down
+- mute
+
+Turn them on in **Settings → Devices → Media Keys**. They are off by
+default. Give a key an action in **Settings → Buttons → Media Keys**: every
+key starts at *Nothing*.
+
+**A media key you give an action is taken from every other app.** If
+play/pause starts a recording, it no longer plays or pauses your music.
+Keys left at *Nothing* keep working as usual, and so does any media key
+pressed with ⌘, ⌃ or ⌥. Turn the switch off to give the keys back.
+
+Taking a key from other apps needs **Accessibility** access. It is the same
+access Remote Control uses, asked for with the same **Grant Access** button.
+
 ## Session control actions
 
 Three actions step through a value instead of sending a fixed message —
