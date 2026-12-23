@@ -10,6 +10,7 @@ import {
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_TRY_HELP,
+  remoteTargetRows, remoteWorkspaceRows, workspaceName,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -340,3 +341,42 @@ test('test mode names the action in the menu’s words and says nothing is sent'
   assert.match(TEST_MODE_TRY_HELP, /Test buttons/);
 });
 
+
+test('Settings → Remote marks the kinds that don’t work here but keeps the chosen one (DESIGN v2.56)', () => {
+  const remote = {
+    targets: [
+      { kind: 'cmux', available: false, note: 'Couldn’t find the cmux CLI' },
+      { kind: 'app', available: false, note: 'Wayland lets no app bring another’s window forward.' },
+      { kind: 'frontmost', available: true, note: 'Types into whatever window is in front.' },
+    ],
+    cmux: { checked: true, available: false, workspaces: [], detail: 'Couldn’t find the cmux CLI' },
+  };
+  const rows = remoteTargetRows({ values: { remoteTargetKind: 'cmux' }, remote });
+  assert.deepEqual(rows.map((row) => [row.value, row.disabled, row.available]), [
+    ['cmux', false, false], ['app', true, false], ['frontmost', false, true],
+  ]);
+  assert.match(rows[0].label, /unavailable here/);
+  assert.equal(rows[2].label, 'Whatever is in front');
+  assert.equal(rows[1].note, remote.targets[1].note);
+  const unknown = remoteTargetRows({ values: { remoteTargetKind: 'tmux' }, remote });
+  assert.equal(unknown.at(-1).value, 'tmux', 'a hand-edited kind stays shown');
+  assert.equal(remoteTargetRows({ values: { remoteTargetKind: 'app' } }).every((row) => !row.disabled), true,
+    'no availability yet: nothing is refused');
+});
+
+test('the cmux workspace picker keeps a pinned workspace that is away', () => {
+  const listed = [
+    { reference: 'workspace:11', title: 'Build the app', selected: true },
+    { reference: 'workspace:7', title: '', selected: false },
+  ];
+  const settings = (pinned) => ({ values: { remoteCmuxWorkspace: pinned }, remote: { cmux: { workspaces: listed } } });
+  assert.deepEqual(remoteWorkspaceRows(settings(null)).map((row) => [row.value, row.label]), [
+    ['', 'Automatic (the selected workspace)'], ['workspace:11', '11 · Build the app'], ['workspace:7', '7'],
+  ]);
+  assert.deepEqual(remoteWorkspaceRows(settings('workspace:3')).at(-1), { value: 'workspace:3', label: '3 — not open now' });
+  assert.equal(remoteWorkspaceRows(settings('workspace:7')).length, 3, 'a listed pin is not repeated');
+  assert.equal(workspaceName('3F2504E0-4F89-11D3-9A0C-0305E82C3301', 'Docs'), '3F2504E0-4F89-11D3-9A0C-0305E82C3301 · Docs');
+  assert.equal(settingValue('remoteAppBundleId', ''), null);
+  assert.equal(settingValue('remoteCmuxWorkspace', ''), null);
+  assert.equal(settingValue('remoteAppBundleId', 'wezterm-gui'), 'wezterm-gui');
+});

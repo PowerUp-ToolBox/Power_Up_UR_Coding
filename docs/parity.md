@@ -16,13 +16,13 @@ Status:
 
 | macOS | Windows/Linux | Status | Check |
 |---|---|---|---|
-| Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code |
-| Focus chip (remote read-back focus) | — | Not yet (Remote Control) | |
+| Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code; in remote mode "Remote · cmux ws 3", "Remote · WindowsTerminal" or "Remote · frontmost" |
+| Focus chip (remote read-back focus) | — | Not yet (hook read-back, not planned yet: DESIGN v2.56 G) | |
 | Controller chip: name, dot, battery | Header chip (name, tooltip); battery in the status data | Differs: no battery gauge drawn yet | Pad name appears when it connects |
 | Status pill | Header pill | Done | Ready → Listening → Claude is working → Speaking |
 | Model, effort, permission chips | Header chips | Done | Effort "max" reads "ultra"; bypass is red |
 | Cost chip (hidden when not reported) | Header chip | Done | Shows dollars after a Claude turn |
-| Remote Accessibility warning banner | — | N/A until Remote Control | |
+| Remote Accessibility warning banner | — | N/A: no Accessibility permission here; Settings → Remote says under each target kind whether it works | |
 | Permission banner (Allow → Confirm when armed) | Banner under the header | Done (ACP agents not in this app yet, so it can't show yet) | Destructive request: Confirm on the second press |
 | Transcript: user, assistant, tool, system, error bubbles | Same five kinds | Done | Each kind looks distinct |
 | Streaming reply with typing dots | Live bubble | Done | Text grows while Claude replies |
@@ -74,9 +74,11 @@ Status:
 | Buttons: the picture editor (click a control; Start from…, Try it, the empty-prompt warning; Show as list) | Buttons: the same picture and editor, from the core's Pictures | Done; Keys shows F13–F20 on macOS and F13–F24 here | Click ✕ (or A) on the picture, change its action, press it; Show as list lists the same controls |
 | Buttons: Test buttons (presses shown, nothing sent; off when the tab or window goes) | Buttons: the same switch, line and lit controls | Done | Turn it on, press R2 then L2: both light, "Would cancel both recordings", nothing recorded, no rumble |
 | Feedback → Haptics, Light bar | Same | Done | Only the slot's pad lights up |
-| Remote → Control Mode, Target, Accessibility | Shown, Remote Control marked as coming | Not yet | |
+| Remote → Control Mode, Target, Accessibility | Remote → Control Mode and Target (kind, window or program name, cmux workspace, Press Enter) | Differs: the target kinds depend on the system (DESIGN v2.56 E); no Accessibility permission, a note under each kind instead | Remote Control with Whatever is in front: Approve presses Enter in the terminal, Cycle Permission Mode presses Shift+Tab |
+| Prompt box: Send Prompt Box with an empty box presses Enter in the target (remote mode) | Same | Done | Remote mode: dictate with L2, then L1 with the box empty: "Sent the remote input (Enter)." and the words are sent there |
+| Dictate to Prompt Box types into the target without Enter (remote mode) | Same | Done | Remote mode: hold L2, speak: the words appear in the terminal, not sent, and "Dictated into the remote session…" |
 | Remote → Accessibility prompt | Linux: Remote → On This Desktop (what this desktop allows, Use cmux, the uinput consent) | Differs: per desktop (the probe matrix in the [guide](windows-linux.md)) | On Sway: the unsupported message and Use cmux; on GNOME Wayland: the portal prompt, then typing |
-| Remote → Read-back (hooks, listener) | — | Not yet | |
+| Remote → Read-back (hooks, listener) | A note: replies aren't spoken and the light doesn't follow a remote turn | Not yet (hook read-back, not planned yet: DESIGN v2.56 G) | |
 
 ## Text and input (CJK, IME)
 

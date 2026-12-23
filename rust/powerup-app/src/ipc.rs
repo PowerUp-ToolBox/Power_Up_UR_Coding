@@ -74,6 +74,9 @@ pub enum UiCommand {
     /// Settings → Buttons' Test buttons (DESIGN v2.55): while on, presses
     /// are reported as `testMode` events and never run.
     SetTestMode { on: bool },
+    /// Settings → Remote was opened, or Check Again pressed: look for cmux
+    /// and its workspaces again (DESIGN v2.56).
+    RefreshRemote,
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -214,6 +217,12 @@ pub enum Setting {
     ControlMode(String),
     RemoteTargetKind(String),
     RemoteAutoSubmit(bool),
+    /// The app target: on Windows and Linux a window's program name or
+    /// part of its title (DESIGN v2.56); blank is none.
+    RemoteAppBundleId(Option<String>),
+    /// The pinned cmux workspace ref; `None` is Automatic (the one cmux
+    /// has selected).
+    RemoteCmuxWorkspace(Option<String>),
 }
 
 /// Where a capture's words go.
@@ -372,6 +381,51 @@ pub struct UiSettings {
     pub bluetooth_problem: Option<String>,
     /// Why Play Test Sound last failed.
     pub speaker_problem: Option<String>,
+    /// Settings → Remote: which target kinds work here, and cmux as last
+    /// checked (DESIGN v2.56).
+    pub remote: UiRemote,
+}
+
+/// Settings → Remote's state (DESIGN v2.56).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiRemote {
+    /// `cmux`, `app` and `frontmost`, in the order Settings offers them.
+    pub targets: Vec<UiRemoteTarget>,
+    pub cmux: UiRemoteCmux,
+}
+
+/// One target kind: whether it works on this system, and a word on it
+/// (why not, or what to know).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiRemoteTarget {
+    pub kind: &'static str,
+    pub available: bool,
+    pub note: String,
+}
+
+/// cmux as the last status check found it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiRemoteCmux {
+    /// A check has finished since launch.
+    pub checked: bool,
+    /// cmux answered `ping` with PONG.
+    pub available: bool,
+    pub workspaces: Vec<UiWorkspace>,
+    /// Why cmux can't be reached, when it can't.
+    pub detail: Option<String>,
+}
+
+/// One row of `cmux list-workspaces`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiWorkspace {
+    /// `workspace:N` or a UUID: what `--workspace` takes.
+    pub reference: String,
+    pub title: String,
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -399,6 +453,8 @@ pub struct UiSettingValues {
     pub control_mode: String,
     pub remote_target_kind: String,
     pub remote_auto_submit: bool,
+    pub remote_app_bundle_id: Option<String>,
+    pub remote_cmux_workspace: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -566,6 +622,21 @@ mod tests {
         let command: UiCommand =
             serde_json::from_str(r#"{"type":"setTestMode","on":true}"#).unwrap();
         assert_eq!(command, UiCommand::SetTestMode { on: true });
+        let command: UiCommand = serde_json::from_str(r#"{"type":"refreshRemote"}"#).unwrap();
+        assert_eq!(command, UiCommand::RefreshRemote);
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"updateSettings","changes":[{"key":"remoteAppBundleId","value":"wezterm-gui"},{"key":"remoteCmuxWorkspace","value":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::UpdateSettings {
+                changes: vec![
+                    Setting::RemoteAppBundleId(Some(String::from("wezterm-gui"))),
+                    Setting::RemoteCmuxWorkspace(None),
+                ]
+            }
+        );
         assert!(serde_json::from_str::<UiCommand>(r#"{"type":"openSocket"}"#).is_err());
     }
 

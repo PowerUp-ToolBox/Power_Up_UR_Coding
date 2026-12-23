@@ -468,7 +468,7 @@ export function modelState(model, download) {
 
 /** The value a field sends: '' is "none" for an optional id. */
 export function settingValue(key, raw) {
-  const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath'];
+  const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath', 'remoteAppBundleId', 'remoteCmuxWorkspace'];
   if (optional.includes(key)) return raw === '' || raw === null ? null : raw;
   if (key === 'modelCycle') return String(raw).split(',').map((part) => part.trim()).filter(Boolean);
   if (key === 'ttsRate') return Number(raw);
@@ -707,6 +707,56 @@ export function linuxRemote(linux, remoteTargetKind) {
     showUinput: Boolean(linux.offerUinput),
     uinputOn: Boolean(linux.uinputConsented),
   };
+}
+
+// MARK: Settings → Remote (#257, DESIGN v2.56)
+
+const REMOTE_KIND_LABELS = {
+  cmux: 'cmux workspace',
+  app: 'A window or program',
+  frontmost: 'Whatever is in front',
+};
+
+/** The target kind picker: each kind with whether it works here and its
+ * note (the runtime's `remote.targets`). A kind that doesn't work here is
+ * marked and can't be picked, except the one chosen now, so the picker
+ * never snaps away from the stored value. */
+export function remoteTargetRows(settings) {
+  const chosen = settings?.values?.remoteTargetKind;
+  const known = settings?.remote?.targets ?? Object.keys(REMOTE_KIND_LABELS).map((kind) => ({ kind, available: true, note: '' }));
+  const rows = known.map(({ kind, available, note }) => ({
+    value: kind,
+    label: available ? (REMOTE_KIND_LABELS[kind] ?? kind) : `${REMOTE_KIND_LABELS[kind] ?? kind} — unavailable here`,
+    disabled: !available && kind !== chosen,
+    available: Boolean(available),
+    note: note ?? '',
+  }));
+  if (chosen && !rows.some((row) => row.value === chosen)) {
+    rows.push({ value: chosen, label: `${chosen} — not known here (cmux is used)`, disabled: false, available: false, note: '' });
+  }
+  return rows;
+}
+
+/** A cmux workspace as pickers show it: "11 · Build the app"
+ * (macOS `CmuxWorkspace.displayName`). */
+export function workspaceName(reference, title) {
+  const short = reference.startsWith('workspace:') ? reference.slice('workspace:'.length) : reference;
+  return title ? `${short} · ${title}` : short;
+}
+
+/** The workspace picker: Automatic first, then what cmux listed; a pinned
+ * workspace cmux doesn't list now stays, marked, so it isn't lost. */
+export function remoteWorkspaceRows(settings) {
+  const pinned = settings?.values?.remoteCmuxWorkspace ?? null;
+  const listed = settings?.remote?.cmux?.workspaces ?? [];
+  const rows = [{ value: '', label: 'Automatic (the selected workspace)' }];
+  for (const workspace of listed) {
+    rows.push({ value: workspace.reference, label: workspaceName(workspace.reference, workspace.title) });
+  }
+  if (pinned && !listed.some((workspace) => workspace.reference === pinned)) {
+    rows.push({ value: pinned, label: `${workspaceName(pinned, '')} — not open now` });
+  }
+  return rows;
 }
 
 /** Settings → Devices' F13–F24 switch on Linux: unavailable without X11

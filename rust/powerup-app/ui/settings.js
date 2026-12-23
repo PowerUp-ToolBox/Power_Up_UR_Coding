@@ -11,6 +11,7 @@ import {
   meterFraction, pairingLine, METER_CAPTION,
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_TRY_HELP, testPressLine, testPressInput, isTestHeld,
+  remoteTargetRows, remoteWorkspaceRows,
 } from './view.js';
 
 const TABS = [
@@ -628,21 +629,33 @@ function linuxSection(settings) {
 
 function remote(settings) {
   const { values } = settings;
+  const kind = values.remoteTargetKind;
+  const kinds = remoteTargetRows(settings);
+  const chosen = kinds.find((row) => row.value === kind);
+  const target = [row('Target kind', select('remoteTargetKind', kinds, kind))];
+  if (chosen?.note) target.push(note(chosen.note, chosen.available ? '' : 'settings-problem'));
+  if (kind === 'app') {
+    target.push(row('Window or program name', text('remoteAppBundleId', values.remoteAppBundleId, 'WindowsTerminal'),
+      'The program name is safest (WindowsTerminal, wezterm-gui, gnome-terminal, konsole). Part of a window title works too, but a short word may match the wrong window.'));
+  }
+  if (kind === 'cmux') {
+    target.push(
+      row('Workspace', select('remoteCmuxWorkspace', remoteWorkspaceRows(settings), values.remoteCmuxWorkspace ?? '')),
+      button('Check cmux again', () => send({ type: 'refreshRemote' })));
+  }
+  target.push(row('Press Enter after sending text', toggle('remoteAutoSubmit', values.remoteAutoSubmit),
+    'Off: your words are typed and wait for Enter there (✕, L1, or the key).'));
   return [
     linuxSection(settings),
     section('Control Mode',
       row('Control mode', select('controlMode', [
         { value: 'builtin', label: 'Built-in (PowerUp runs Claude Code)' },
-        { value: 'remote', label: 'Remote Control (coming to this app)', disabled: true },
+        { value: 'remote', label: 'Remote Control (types into another app’s session)' },
       ], values.controlMode)),
-      note('Remote Control types your words into another app’s Claude Code session. It comes to Windows and Linux in a later step; until then PowerUp runs the session itself.')),
-    section('Target',
-      row('Target kind', select('remoteTargetKind', [
-        { value: 'cmux', label: 'cmux workspace' },
-        { value: 'app', label: 'An app' },
-        { value: 'frontmost', label: 'Whatever is in front' },
-      ], values.remoteTargetKind, { disabled: true })),
-      row('Press Enter after sending text', toggle('remoteAutoSubmit', values.remoteAutoSubmit, { disabled: true }))),
+      note('Remote Control types your words and button presses into a Claude Code session you run yourself, in cmux or a terminal window. Whatever is in front gets the keys, so keep that session focused.')),
+    section('Target', ...target),
+    section('Read-back',
+      note('Spoken replies and the working light for a remote session need Claude Code’s hooks, which this app doesn’t install yet. Read the replies in the session itself.')),
   ].filter(Boolean);
 }
 
@@ -691,6 +704,7 @@ export async function refreshSettings() {
  * input level meter) follows here; later tabs hook in the same way. */
 function switchTab(next) {
   if (tab === 'buttons' && next !== 'buttons') stopTestMode();
+  if (next === 'remote' && tab !== 'remote') send({ type: 'refreshRemote' });
   tab = next;
   render();
   syncMeter();
@@ -718,6 +732,8 @@ function syncMeter() {
 }
 
 export function openSettings() {
+  // Settings opening on the Remote tab is a visit too: cmux is checked.
+  if (tab === 'remote') send({ type: 'refreshRemote' });
   $('settings').hidden = false;
   refreshSettings().then(() => {
     $('settings-tabs').querySelector('.selected')?.focus();

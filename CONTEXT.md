@@ -117,8 +117,16 @@ _Avoid_: injection mode, external mode, attach mode
 
 **Injector**:
 The per-operating-system mechanism remote mode uses to deliver text to an
-existing session: cmux, Accessibility typing, SendInput, X11 typing.
+existing session: cmux, Accessibility typing, SendInput, X11 typing, the
+Remote Desktop portal, the uinput virtual keyboard.
 _Avoid_: target (when meaning the mechanism), backend, driver
+
+**Remote target**:
+Where remote mode delivers: a cmux workspace, a named app or window, or
+whatever is in front. Chosen in Settings → Remote by its kind (`cmux`,
+`app`, `frontmost`); which kinds work depends on the operating system and,
+on Linux, the desktop.
+_Avoid_: destination, injector (when meaning where)
 
 **Core**:
 The logic of PowerUp written once, as a library every OS app compiles in:
