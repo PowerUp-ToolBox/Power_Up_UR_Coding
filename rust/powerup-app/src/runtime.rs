@@ -10,6 +10,7 @@
 //! real ones (DESIGN v2.40).
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use powerup_core::action::Action;
@@ -303,6 +304,8 @@ pub struct Runtime<
     download: Option<UiDownload>,
     /// The controller adapter's doctor message (Linux device permissions).
     controller_problem: Option<String>,
+    /// Linux: the prefs file and the session as last detected.
+    linux: Option<(PathBuf, powerup_platform_linux::Session)>,
     voice: UiVoice,
     job: Option<TranscribeJob>,
     config: AppConfig,
@@ -362,6 +365,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             download_job: None,
             download: None,
             controller_problem: None,
+            linux: None,
             voice: UiVoice::default(),
             job: None,
             config,
@@ -386,6 +390,47 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
     /// adapter's doctor message).
     pub fn controller_host(&self) -> &C {
         &self.controllers
+    }
+
+    /// Linux: the session as detected (off the lock: the portals are a
+    /// D-Bus round trip) and where its prefs live.
+    pub fn set_linux(&mut self, prefs_path: PathBuf, session: powerup_platform_linux::Session) {
+        self.linux = Some((prefs_path, session));
+    }
+
+    /// Linux: how the keyboard profile's keys are heard here; `None`
+    /// elsewhere (the global-shortcut plugin).
+    pub fn keys_path(&self) -> Option<powerup_platform_linux::KeysPath> {
+        self.linux
+            .as_ref()
+            .map(|(_, session)| powerup_platform_linux::probe(session).keys)
+    }
+
+    fn linux_view(&self) -> Option<crate::ipc::UiLinux> {
+        let (_, session) = self.linux.as_ref()?;
+        Some(crate::ipc::UiLinux {
+            capabilities: powerup_platform_linux::probe(session),
+            uinput_consented: session.uinput_consented,
+            consent_text: powerup_platform_linux::uinput::CONSENT_TEXT,
+        })
+    }
+
+    /// The uinput consent: saved to the prefs file, and the probe asked
+    /// again with the device's access as it is now.
+    fn set_uinput(&mut self, on: bool, out: &mut Vec<UiEvent>) {
+        let Some((path, session)) = self.linux.as_mut() else {
+            return;
+        };
+        let mut prefs = powerup_platform_linux::LinuxPrefs::load(path);
+        prefs.uinput_consented = on;
+        let saved = prefs.save(path);
+        session.uinput_consented = on;
+        session.uinput_writable = powerup_platform_linux::probe::uinput_writable();
+        if let Err(error) = saved {
+            let text = format!("PowerUp couldn't save that setting: {error}");
+            self.append(TranscriptKind::Error, &text, out);
+        }
+        out.push(UiEvent::SettingsChanged);
     }
 
     /// The controller adapter's doctor message, shown in Settings →
@@ -472,6 +517,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                     self.save_config(&mut out);
                     out.push(UiEvent::SettingsChanged);
                 }
+                Vec::new()
+            }
+            UiCommand::SetUinput { on } => {
+                self.set_uinput(on, &mut out);
                 Vec::new()
             }
             UiCommand::ResetMapping { profile } => {
@@ -1204,6 +1253,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             values,
             controllers,
             controller_problem: self.controller_problem.clone(),
+            linux: self.linux_view(),
             inputs,
             outputs: Vec::new(),
             voices,

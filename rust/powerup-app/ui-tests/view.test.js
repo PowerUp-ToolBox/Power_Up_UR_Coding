@@ -6,7 +6,7 @@ import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
-  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -232,4 +232,20 @@ test('the parity table’s CJK test string passes through whole', () => {
   assert.equal(inlineMarkdown(sample).map((run) => run.text).join(''), sample);
   assert.equal(canSend(sample, { projectDir: '/p' }), true);
   assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false, 'Enter picks the candidate');
+});
+
+test('Linux: unsupported typing offers cmux once, and uinput behind its switch', () => {
+  assert.equal(linuxRemote(null, 'cmux'), null, 'off Linux');
+  const sway = { typing: 'unsupported', keys: 'unavailable', preferCmux: false, offerUinput: true, uinputConsented: false, message: 'm' };
+  assert.deepEqual(linuxRemote(sway, 'frontmost'), {
+    message: 'm', unsupported: true, offerCmux: true, cmuxChosen: false, showUinput: true, uinputOn: false,
+  });
+  assert.equal(linuxRemote(sway, 'cmux').offerCmux, false, 'already cmux: no switch');
+  const gnome = { typing: 'portal', keys: 'portal', preferCmux: false, offerUinput: false, uinputConsented: false, message: 'g' };
+  assert.equal(linuxRemote(gnome, 'frontmost').offerCmux, false, 'typing works: no push to cmux');
+  assert.equal(linuxRemote({ ...gnome, preferCmux: true }, 'frontmost').offerCmux, true, 'cmux installed: offered');
+  assert.deepEqual(linuxKeys(sway), { disabled: true, note: linuxKeys(sway).note });
+  assert.match(linuxKeys(sway).note, /can’t be used here/);
+  assert.match(linuxKeys(gnome).note, /confirm the keys/);
+  assert.deepEqual(linuxKeys(null), { disabled: false, note: '' });
 });

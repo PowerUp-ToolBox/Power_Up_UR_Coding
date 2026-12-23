@@ -6052,3 +6052,103 @@ TEXT` is the Windows harness's `type`.
    text into the terminal.
 2. Dictation lands in a terminal once remote mode reaches this app.
 
+# v2.46 addendum — Wayland: portals, the uinput opt-in, cmux first (#180)
+
+Spec #104 step 3.3.4. This implements ADR 0009.
+
+**A. Detection.**
+
+- `probe::detect(uinput_consented)` fills the probe's input from:
+  - the environment
+  - on Wayland only, the session bus (`portal::portals_available`):
+    `org.freedesktop.portal.RemoteDesktop` and `GlobalShortcuts` answer
+    their `version` property
+  - whether `/dev/uinput` opens for writing
+  - `cmux` on the `PATH`
+- The probe stays pure. The app detects once at launch, off the runtime
+  lock (a D-Bus round trip).
+- D-Bus is `zbus` 5 with its blocking API: pure Rust, so the core's Linux
+  runner and the Linux-target lint need no C library. The libdbus binding
+  already in Tauri's tree would.
+
+**B. Typing through the Remote Desktop portal (`PortalInjector`).**
+
+- **Requests.** Each request names its `handle_token`, and the answer is
+  awaited on `…/request/<sender>/<token>`, subscribed before the call.
+- **Starting a session.** The first use runs `CreateSession`, then
+  `SelectDevices` (keyboard, `persist_mode` 2, the saved `restore_token`),
+  then `Start`, which is the desktop's consent prompt. A declined prompt
+  is said plainly.
+- **Typing.** Each keysym (`portal_keys`, pure: the X11 keysyms, Shift as
+  `Shift_L`, 50 ms before a key after text) goes out as
+  `NotifyKeyboardKeysym`. The desktop applies its own layout.
+- **A named target** is refused with a message: Wayland lets no app raise
+  another's window.
+
+**C. Keys through the Global Shortcuts portal.**
+
+- `listen_shortcuts` runs `CreateSession`, then `BindShortcuts` with
+  F13–F24 (`PowerUp: F13`, preferred trigger `F13`); the desktop shows its
+  own dialog.
+- A thread then delivers `Activated`/`Deactivated` for its session to the
+  runtime's `key_event`, the same path as the plugin's keys.
+- **Choosing the source.** The app's shell picks by `Runtime::keys_path()`:
+  - X11, or another OS (`None`): the plugin.
+  - The portal: listened to once a run, from the first time the keys are
+    on. The runtime ignores the keys while they are off.
+  - Unavailable: nothing, and Settings → Devices disables the switch and
+    says why.
+
+**D. The uinput fallback (`UinputInjector`).**
+
+- It runs only when the person turned it on. Settings → Remote → "Type
+  through a virtual keyboard" shows `uinput::CONSENT_TEXT`:
+  - what it grants (any window, without the desktop asking)
+  - that it is global (any program can use the device once its rule is
+    installed)
+  - what it can type
+  - that cmux needs none of it
+- **Off by default.** The consent is kept in `linux.json` beside the config
+  (`LinuxPrefs`, with the portal's restore token), because the core's
+  config schema isn't widened for it.
+- **The device.** A virtual keyboard (`UI_DEV_SETUP`, keys 1–127). The
+  desktop applies the person's layout, so only what a US layout spells is
+  typed: printable ASCII, Enter, Escape, Tab (`us_key`, pure). Any other
+  character stops before anything is sent, with a message.
+- A consent without access gets the probe's udev message, from v2.43.
+
+**E. Settings → Remote → On This Desktop (Linux only).**
+
+- It shows the probe's message, and **Use cmux** sets the remote target to
+  cmux in one click where typing is unsupported or cmux is installed.
+  `view.js`'s `linuxRemote` and `linuxKeys` are tested with node.
+- **The harness.** `powerup-linux-dev type` picks the probe's path: XTEST,
+  the portal, uinput with `--uinput`, or the probe's message.
+
+**F. Tests.**
+
+- Linux crate:
+  - request paths
+  - portal keysyms (Latin-1, an emoji, Enter after text, Shift+Tab)
+  - the shortcut list
+  - the US table (every printable ASCII character, each on its own key
+    and level)
+  - the uinput plan and its refusal
+  - the consent's words
+  - the prefs' round trip and its default
+- App: the Linux block reaches Settings, the consent is saved and turned
+  off again, and the keys' path follows the probe.
+- node: the Remote and Devices rules.
+
+**G. Left for the maintainer.**
+
+- **GNOME Wayland.** `powerup-linux-dev type "hello"`: the desktop asks;
+  allow it, and the text is typed. Run it again: it doesn't ask where GNOME
+  keeps the permission.
+- **The keys.** Turn them on in Settings, confirm the desktop's dialog,
+  and press F13.
+- **Sway.** Settings → Remote shows the unsupported message. Use cmux
+  switches the target.
+- **The consent copy.** Review the uinput consent text; it is off by
+  default.
+

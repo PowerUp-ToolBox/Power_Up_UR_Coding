@@ -93,10 +93,22 @@ same).
 <!-- probe-matrix:end -->
 
 Wayland can't match X11 by design: it has no way for an app to type into
-other windows without the desktop's say (ADR 0009). The virtual keyboard
-(uinput) is a fallback for desktops without the Remote Desktop portal. It
-is off unless you install its udev rule and turn it on, because while it is
-on any program you run could type into every window.
+other windows without the desktop's say (ADR 0009).
+
+- **GNOME and KDE.** PowerUp types through the Remote Desktop portal. Your
+  desktop asks you to allow it the first time, and PowerUp keeps the
+  permission for later runs where the desktop allows. The F13–F24 keys go
+  through the Global Shortcuts portal, which shows its own dialog to
+  confirm them.
+- **Sway and other wlroots desktops.** Settings → Remote says typing is
+  unsupported here, and offers **Use cmux** in one click.
+- **The virtual keyboard (uinput).** A fallback for desktops without the
+  portal. It is off unless you install its udev rule and turn it on in
+  Settings → Remote, because while it is on any program you run could type
+  into every window. It can type only English (US) letters, digits and
+  punctuation.
+- **Bringing a window forward.** On Wayland, PowerUp can't bring another
+  app's window forward; click into it first, or use cmux.
 
 ### Controller permissions (udev)
 

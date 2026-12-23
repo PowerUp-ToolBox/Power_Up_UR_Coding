@@ -230,3 +230,34 @@ pub fn probe(session: &Session) -> Capabilities {
         message: format!("{typing_text}{keys_text}"),
     }
 }
+
+/// Whether `program` is on the `PATH`.
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+}
+
+/// Whether `/dev/uinput` can be opened for writing (Linux; elsewhere no).
+pub fn uinput_writable() -> bool {
+    cfg!(target_os = "linux")
+        && std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/uinput")
+            .is_ok()
+}
+
+/// This session as it is now: the environment, the portals on the session
+/// bus, the uinput consent and access, and cmux. The portal lookup is a
+/// D-Bus round trip, so call it off the UI's lock.
+pub fn detect(uinput_consented: bool) -> Session {
+    let mut session = Session::from_env(|name| std::env::var(name).ok());
+    if session_type(&session) == SessionType::Wayland {
+        let (remote_desktop, global_shortcuts) = crate::portal::portals_available();
+        session.remote_desktop_portal = remote_desktop;
+        session.global_shortcuts_portal = global_shortcuts;
+    }
+    session.uinput_consented = uinput_consented;
+    session.uinput_writable = uinput_writable();
+    session.cmux = on_path("cmux");
+    session
+}

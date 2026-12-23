@@ -7,6 +7,7 @@ import {
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
+  linuxRemote, linuxKeys,
 } from './view.js';
 
 const TABS = [
@@ -165,7 +166,8 @@ function devices(settings) {
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
     section('Pedals and Macro Keys',
-      row('Use F13–F24 keys (pedals and macro pads)', toggle('keyboardKeysEnabled', values.keyboardKeysEnabled)),
+      row('Use F13–F24 keys (pedals and macro pads)', toggle('keyboardKeysEnabled', values.keyboardKeysEnabled, { disabled: linuxKeys(settings.linux).disabled })),
+      linuxKeys(settings.linux).note ? note(linuxKeys(settings.linux).note, 'settings-problem') : null,
       note('Foot pedals and macro pads that send F13–F24 work like controller buttons, beside the controller in use; set what each key does in Buttons → Keys. While this is on, PowerUp takes F13–F24 from every other app, even when its window is in the background.')),
     settings.controllers.some((pad) => pad.connected)
       ? null
@@ -301,8 +303,32 @@ function feedback(values) {
   ];
 }
 
-function remote(values) {
+/** Linux: what this desktop allows, the switch to cmux, and the uinput
+ * consent (DESIGN v2.46). */
+function linuxSection(settings) {
+  const view = linuxRemote(settings.linux, settings.values.remoteTargetKind);
+  if (!view) return null;
+  const parts = [note(view.message, view.unsupported ? 'settings-problem' : '')];
+  if (view.offerCmux) {
+    parts.push(button('Use cmux', () => send({ type: 'updateSettings', changes: [{ key: 'remoteTargetKind', value: 'cmux' }] }), 'primary'));
+  } else if (view.cmuxChosen) {
+    parts.push(note('cmux is the target: PowerUp drives it directly, with no typing.'));
+  }
+  if (view.showUinput) {
+    const box = element('input');
+    box.type = 'checkbox';
+    box.checked = view.uinputOn;
+    box.dataset.key = 'uinput';
+    box.addEventListener('change', () => send({ type: 'setUinput', on: box.checked }));
+    parts.push(row('Type through a virtual keyboard (uinput)', box), note(settings.linux.consentText));
+  }
+  return section('On This Desktop', ...parts);
+}
+
+function remote(settings) {
+  const { values } = settings;
   return [
+    linuxSection(settings),
     section('Control Mode',
       row('Control mode', select('controlMode', [
         { value: 'builtin', label: 'Built-in (PowerUp runs Claude Code)' },
@@ -316,7 +342,7 @@ function remote(values) {
         { value: 'frontmost', label: 'Whatever is in front' },
       ], values.remoteTargetKind, { disabled: true })),
       row('Press Enter after sending text', toggle('remoteAutoSubmit', values.remoteAutoSubmit, { disabled: true }))),
-  ];
+  ].filter(Boolean);
 }
 
 function render() {
@@ -334,7 +360,7 @@ function render() {
     voice: () => voice(current),
     buttons: () => buttons(current),
     feedback: () => feedback(current.values),
-    remote: () => remote(current.values),
+    remote: () => remote(current),
   };
   const body = $('settings-body');
   // A field being typed in is never redrawn under the cursor; the next
