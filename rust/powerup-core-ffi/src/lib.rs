@@ -18,6 +18,7 @@ mod harness;
 mod hooks;
 mod listener;
 mod mapping;
+mod profile_file;
 mod protocol;
 mod session;
 mod speech;

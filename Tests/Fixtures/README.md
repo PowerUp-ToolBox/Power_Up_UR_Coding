@@ -128,6 +128,14 @@ Device profiles are not descriptors: `device/profile-decode.json`,
 `device/dualsense-profile.json` and `device/built-in-profiles.json` hold profile objects exactly as a profile
 file stores them (`{id, displayName, controls: [{id, kind, displayName,
 symbolName}]}`), and the expected value is compared as JSON, not as text.
+`device/profile-file.json` takes a whole profile file's text (DESIGN v2.24)
+and expects its normalized form, `{formatVersion, profile, defaultMapping,
+match, report}`, with actions in config.json's shape, or `{error}` with the
+sentence shown beside the file's name. `device/profile-load.json` takes a
+profiles folder (`{files: [{name, text}]}`, a text being a string or
+`{hex}`) and expects the kept `{file, id}`s and the `{file, message}`
+problems. `device/profile-match.json` takes ids and matches in load order and a
+device, and expects the id that attaches or `null`.
 
 `null` as an expected value means "no value": a binding that is dropped,
 a phase that produces no intent, or a kind or profile that fails to read.

@@ -18,6 +18,7 @@ pub mod keys;
 pub mod mapping;
 pub mod probe;
 pub mod profile;
+pub mod profile_file;
 pub mod protocol;
 pub mod session;
 mod sha1;

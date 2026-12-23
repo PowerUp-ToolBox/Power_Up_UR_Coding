@@ -4414,3 +4414,85 @@ It is off by default.
 **Not verified live.** On macOS 27, consuming `NX_SYSDEFINED` in a session tap
 keeps the key from Music. This is the long-standing mechanism, but it is not
 yet checked on this OS: the manual check in #190 covers it.
+
+# v2.24 addendum — profile files, the profiles folder and match rules (#192)
+
+Spec #108 step 4.3.1. This addendum supersedes v2.7 D for `match`, which is
+now interpreted. `report` stays reserved: it is kept as written and never
+interpreted.
+
+**A. The file (`profile_file::parse_profile_file`).** A JSON object.
+
+- **Version.** `formatVersion` must be the number 1. A missing version fails,
+  and so does a larger one, with its own message: "made for a newer
+  PowerUp".
+- **Profile fields.** As in `device/profile-decode.json`. The profile id is
+  1–64 characters of `[a-z0-9-]` and does not start or end with `-`.
+- **Controls.** There is at least one, and control ids are unique. Each
+  control id is 1–64 characters with no whitespace, control character or `/`
+  (the hold rule joins a profile and a control with `/`).
+- **`defaultMapping`** (optional): control id to action, in config.json's
+  shape.
+  - A key that is not one of the file's controls fails the file.
+  - An action this build doesn't know drops that one binding.
+- **`match`** (optional): an object.
+  - `vendorID` and `productID` are integers from 0 to 65535.
+  - `productCategory` and `namePattern` are non-blank strings.
+  - Unknown rules are ignored. A match with no known rule matches nothing.
+- **`report`** (optional): kept as written and ignored.
+- **Unknown top-level keys** are read past.
+- **A leading BOM** is skipped.
+- **Errors.** Each error is one sentence for the person, shown beside the
+  file's name.
+
+**B. The folder (`load_profiles`).**
+
+- **Location.** `~/Library/Application Support/PowerUp/Profiles/` on macOS.
+  The other OSes' folders arrive with their apps (stage 3).
+- **Which files.** Only names ending in `.json` (any case) that do not start
+  with `.` are read, not in subfolders, in byte order of their names.
+- **Skipped files.** Each of these is reported by name and skipped:
+  - a file that is not UTF-8;
+  - a file that does not read;
+  - a file whose id is a built-in id (bundled profiles win);
+  - a file whose id an earlier file already took.
+- **The macOS side.** `ProfileLibrary` (`CoreBridgeProfiles.swift`) reads the
+  folder, at start-up behind `SideEffects.scanProfiles` and on `rescan()`. It
+  publishes `profiles` and `problems`, and a file it cannot open is a
+  problem too.
+- **Not yet wired.** Pickers, mapping and the Settings Plugins section come
+  with #196 and #197. Registered devices bring their profile over the
+  protocol (#193, #194).
+
+**C. Match (`matching_profile`).**
+
+- **Every rule must hold.** A category compares without case. A name pattern
+  covers the whole name without case: `*` is any run of characters and `?`
+  is one character.
+- **Unknown facts.** A rule on a fact the platform does not report never
+  holds. On macOS, GameController gives no vendor id.
+- **Picking one.** Of the profiles that match, the one with the most rules
+  wins, and of equals the first in load order.
+- **Not yet applied.** Matching is not yet applied to GameController pads;
+  that needs element ids for a file profile's controls, a follow-up.
+
+**D. The schema.**
+
+- **Where it comes from.** `profile_file::json_schema()` builds a draft
+  2020-12 schema from the same constants as the reader: the format version,
+  the id pattern and length, the control kinds, the action names and the
+  built-in ids.
+- **Where it is published.** At `docs/profile-schema.json`.
+- **The CI check.** `tests/profile_file.rs` (`cargo test`, every CI OS)
+  fails when the committed file differs; line ends are normalized for
+  Windows checkouts. `POWERUP_WRITE_PROFILE_SCHEMA=1 cargo test --test
+  profile_file` rewrites it.
+
+**E. Fixtures.**
+
+- `device/profile-file.json`: 32 cases.
+- `device/profile-load.json`: 9 cases.
+- `device/profile-match.json`: 11 cases.
+
+Both languages play all three: `tests/profile_file.rs` and
+`ProfileFileFixtureTests`.
