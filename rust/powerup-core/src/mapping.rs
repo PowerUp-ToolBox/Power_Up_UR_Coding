@@ -10,7 +10,8 @@ use serde_json::{Map, Value};
 
 use crate::action::Action;
 use crate::profile::{
-    DUALSENSE_CONTROL_IDS, DUALSENSE_PROFILE_ID, GENERIC_GAMEPAD_PROFILE_ID, XBOX_PROFILE_ID,
+    DUALSENSE_CONTROL_IDS, DUALSENSE_PROFILE_ID, GENERIC_GAMEPAD_PROFILE_ID, KEYBOARD_PROFILE_ID,
+    MEDIA_KEYS_PROFILE_ID, XBOX_PROFILE_ID,
 };
 use crate::CoreError;
 
@@ -154,6 +155,39 @@ pub fn generic_gamepad_default_mapping() -> DeviceMapping {
     .collect()
 }
 
+/// The keyboard profile's default layout (DESIGN v2.21): a one-pedal setup
+/// works at once, F13 held talks and F14 held dictates, then a few
+/// one-press actions; F19 to F24 ship unbound.
+pub fn keyboard_default_mapping() -> DeviceMapping {
+    [
+        ("f13", Action::PushToTalk),
+        ("f14", Action::PushToTalkDraft),
+        ("f15", Action::SendDraft),
+        ("f16", Action::Approve),
+        ("f17", Action::Interrupt),
+        ("f18", Action::StopSpeaking),
+        ("f19", Action::None),
+        ("f20", Action::None),
+        ("f21", Action::None),
+        ("f22", Action::None),
+        ("f23", Action::None),
+        ("f24", Action::None),
+    ]
+    .into_iter()
+    .map(|(control_id, action)| (control_id.to_owned(), action))
+    .collect()
+}
+
+/// The media-keys profile's default layout: every key unbound. Turning the
+/// profile on takes the keys from other apps, so nothing is bound until the
+/// person chooses what to bind.
+pub fn media_keys_default_mapping() -> DeviceMapping {
+    crate::profile::MEDIA_KEYS_CONTROL_IDS
+        .iter()
+        .map(|control_id| ((*control_id).to_owned(), Action::None))
+        .collect()
+}
+
 /// The default layout of the built-in profile with this id, or `None` for
 /// any other id. Every control of the profile is listed, none included.
 pub fn built_in_default_mapping(profile_id: &str) -> Option<DeviceMapping> {
@@ -161,6 +195,8 @@ pub fn built_in_default_mapping(profile_id: &str) -> Option<DeviceMapping> {
         DUALSENSE_PROFILE_ID => Some(default_mapping()),
         XBOX_PROFILE_ID => Some(xbox_default_mapping()),
         GENERIC_GAMEPAD_PROFILE_ID => Some(generic_gamepad_default_mapping()),
+        KEYBOARD_PROFILE_ID => Some(keyboard_default_mapping()),
+        MEDIA_KEYS_PROFILE_ID => Some(media_keys_default_mapping()),
         _ => None,
     }
 }

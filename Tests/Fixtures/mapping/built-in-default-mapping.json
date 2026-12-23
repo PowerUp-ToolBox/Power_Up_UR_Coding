@@ -1,5 +1,5 @@
 {
-  "description": "Each built-in profile's default layout (spec #106, DESIGN v2.19). Every control of the profile is listed, none included, so a default never depends on what a missing key means. The Xbox pad and the generic gamepad put the DualSense layout in the same physical places: the right trigger talks, the left one dictates, the bottom face button approves and the right one interrupts. The Xbox button and Home are explicit none (the system may consume them). Input is {\"profileID\": <id>}; expected is the mappings descriptor {<profile id>: {<control id>: <action descriptor>}} holding that one profile, or null for an id with no built-in layout.",
+  "description": "Each built-in profile's default layout (spec #106, DESIGN v2.19). Every control of the profile is listed, none included, so a default never depends on what a missing key means. The Xbox pad and the generic gamepad put the DualSense layout in the same physical places: the right trigger talks, the left one dictates, the bottom face button approves and the right one interrupts. The Xbox button and Home are explicit none (the system may consume them). The keyboard profile ships a one-pedal layout (F13 talks, F14 dictates) and leaves F19–F24 unbound; the media keys ship all unbound, because turning them on takes them from other apps (DESIGN v2.21). Input is {\"profileID\": <id>}; expected is the mappings descriptor {<profile id>: {<control id>: <action descriptor>}} holding that one profile, or null for an id with no built-in layout.",
   "function": "AppConfig.defaultMapping(forProfile:) — input {profileID}, expected the mappings descriptor or null",
   "verifiedBy": "DESIGN v2.19; Tests/PowerUpTests/MappingFixtureTests.swift testBuiltInDefaultMappingTable compares AppConfig.defaultMapping(forProfile:) (read from the core through the bridge) and checks every control of DeviceProfile.builtIn(id:) is bound. Rust: rust/powerup-core/tests/mapping.rs built_in_default_mapping_cases compares mapping::built_in_default_mapping and checks the coverage against profile::built_in_profile.",
   "capturedAgainst": "PowerUp core at the #185 branch (stage-4.1.1-xbox-generic-profiles); written by hand from DESIGN v2.19 and checked against the core",
@@ -207,6 +207,82 @@
         }
       },
       "reason": "The same layout by position, so a cheap pad works out of the box; Home defaults to none."
+    },
+    {
+      "name": "the keyboard layout",
+      "input": {
+        "profileID": "keyboard"
+      },
+      "expected": {
+        "keyboard": {
+          "f13": {
+            "case": "pushToTalk"
+          },
+          "f14": {
+            "case": "pushToTalkDraft"
+          },
+          "f15": {
+            "case": "sendDraft"
+          },
+          "f16": {
+            "case": "approve"
+          },
+          "f17": {
+            "case": "interrupt"
+          },
+          "f18": {
+            "case": "stopSpeaking"
+          },
+          "f19": {
+            "case": "none"
+          },
+          "f20": {
+            "case": "none"
+          },
+          "f21": {
+            "case": "none"
+          },
+          "f22": {
+            "case": "none"
+          },
+          "f23": {
+            "case": "none"
+          },
+          "f24": {
+            "case": "none"
+          }
+        }
+      },
+      "reason": "A pedal on F13 talks while held, a second on F14 dictates (spec #107 story 1); F19–F24 are free."
+    },
+    {
+      "name": "the media keys ship unbound",
+      "input": {
+        "profileID": "media-keys"
+      },
+      "expected": {
+        "media-keys": {
+          "play-pause": {
+            "case": "none"
+          },
+          "next-track": {
+            "case": "none"
+          },
+          "previous-track": {
+            "case": "none"
+          },
+          "volume-up": {
+            "case": "none"
+          },
+          "volume-down": {
+            "case": "none"
+          },
+          "mute": {
+            "case": "none"
+          }
+        }
+      },
+      "reason": "Media keys are taken from the music app once the profile is on, so nothing is bound until the person chooses (spec #107 story 5)."
     },
     {
       "name": "no layout for an id that is not built in",

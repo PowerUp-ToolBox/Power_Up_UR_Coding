@@ -121,6 +121,50 @@ enum CoreBridge {
         }
     }
 
+    // MARK: - Keys (DESIGN v2.21)
+
+    /// One key event from the keyboard or media-keys profile, named by its
+    /// control id (`f13`, `play-pause`).
+    struct KeyEvent: Equatable {
+        var key: String
+        var down: Bool
+        var isRepeat: Bool = false
+        var hasCommandModifier: Bool = false
+    }
+
+    /// The keys of one profile held right now, in press order. A value the
+    /// caller keeps and passes back, like the hold tracker's state.
+    struct KeyState: Equatable {
+        var held: [String] = []
+    }
+
+    /// What one key event does (`keys::KeyState::step`): the state to keep
+    /// and the control phase for the hold rule, or nil. A core failure keeps
+    /// the state and yields nothing.
+    typealias KeyStep = (state: KeyState, phase: (control: String, phase: ControlPhase)?)
+
+    static func keyStep(profileID: String, state: KeyState, event: KeyEvent) -> KeyStep {
+        let unchanged: KeyStep = (state, nil)
+        return call("keyStep", fallback: unchanged) { () -> KeyStep in
+            let step = try PowerUpCore.keyStep(
+                profileId: profileID,
+                state: CoreKeyState(held: state.held),
+                event: CoreKeyEvent(key: event.key, down: event.down, isRepeat: event.isRepeat,
+                                    hasCommandModifier: event.hasCommandModifier))
+            let next = KeyState(held: step.state.held)
+            guard let control = step.control, let phase = step.phase else { return (next, nil) }
+            return (next, (control: control, phase: phase == .began ? ControlPhase.began : .ended))
+        }
+    }
+
+    /// The releases to deliver when the key source stops, in press order;
+    /// empty when the core fails.
+    static func keyReleaseAll(_ state: KeyState) -> [String] {
+        call("keyReleaseAll", fallback: []) {
+            try PowerUpCore.keyReleaseAll(state: CoreKeyState(held: state.held))
+        }
+    }
+
     /// The built-in profile with this id (DESIGN v2.19); nil for any other
     /// id, or when the core fails.
     static func builtInProfile(id: String) -> DeviceProfile? {

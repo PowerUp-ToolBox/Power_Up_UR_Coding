@@ -6,6 +6,8 @@ mod support;
 use std::collections::BTreeSet;
 
 use powerup_core::hold::HoldState;
+use powerup_core::intent::ControlPhase;
+use powerup_core::keys::{KeyEvent, KeyState};
 use powerup_core::profile::{
     built_in_profile, control_for_element, dualsense_profile, ControlKind, DeviceProfile,
     DUALSENSE_CONTROL_IDS, XBOX_PROFILE_ID,
@@ -127,6 +129,58 @@ fn element_control_cases() {
             Some(control) => Value::String(control.to_owned()),
             None => Value::Null,
         };
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
+    }
+}
+
+#[test]
+fn key_sequence_cases() {
+    let file = "key-sequence.json";
+    for case in case_table("device", file).cases {
+        let profile = case.input["profileID"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{file} case {:?}: profileID must be a string", case.name));
+        let flag = |event: &Value, key: &str| {
+            event[key]
+                .as_bool()
+                .unwrap_or_else(|| panic!("{file} case {:?}: {key} must be a bool", case.name))
+        };
+        let mut state = KeyState::default();
+        let mut phases = Vec::new();
+        let phase = |control: &str, phase: ControlPhase| {
+            let name = match phase {
+                ControlPhase::Began => "began",
+                ControlPhase::Ended => "ended",
+            };
+            serde_json::json!({"control": control, "phase": name})
+        };
+        for event in case.input["events"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file} case {:?}: events must be a list", case.name))
+        {
+            let event = KeyEvent {
+                key: event["key"].as_str().unwrap_or_default().to_owned(),
+                down: flag(event, "down"),
+                is_repeat: flag(event, "isRepeat"),
+                has_command_modifier: flag(event, "hasCommandModifier"),
+            };
+            let step = state.step(profile, &event);
+            state = step.state;
+            if let Some((control, p)) = step.phase {
+                phases.push(phase(&control, p));
+            }
+        }
+        if flag(&case.input, "releaseAll") {
+            for control in state.release_all() {
+                phases.push(phase(&control, ControlPhase::Ended));
+            }
+        }
+        let actual = Value::Array(phases);
         assert_eq!(
             actual,
             case.expected,

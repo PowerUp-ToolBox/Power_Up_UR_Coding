@@ -14,6 +14,7 @@ pub mod hold;
 pub mod hooks;
 pub mod intent;
 pub(crate) mod json;
+pub mod keys;
 pub mod mapping;
 pub mod probe;
 pub mod profile;

@@ -100,11 +100,63 @@ pub const XBOX_CONTROL_IDS: [&str; 17] = control_ids(&XBOX_CONTROLS);
 /// The generic-gamepad control ids, in profile order.
 pub const GENERIC_GAMEPAD_CONTROL_IDS: [&str; 17] = control_ids(&GENERIC_GAMEPAD_CONTROLS);
 
-/// The ids of every built-in profile, DualSense first.
-pub const BUILT_IN_PROFILE_IDS: [&str; 3] = [
+/// The built-in keyboard profile's id: F13 to F24, the keys a macropad or a
+/// foot pedal sends (spec #107, DESIGN v2.21).
+pub const KEYBOARD_PROFILE_ID: &str = "keyboard";
+
+/// The built-in media-keys profile's id: play/pause, track and volume keys,
+/// which a headset button sends (DESIGN v2.21).
+pub const MEDIA_KEYS_PROFILE_ID: &str = "media-keys";
+
+/// F13 to F24. Every one is a `key` control with a press and a release, so
+/// any of them can hold.
+const KEYBOARD_CONTROLS: [(&str, &str, &str); 12] = [
+    ("f13", "F13", "keyboard"),
+    ("f14", "F14", "keyboard"),
+    ("f15", "F15", "keyboard"),
+    ("f16", "F16", "keyboard"),
+    ("f17", "F17", "keyboard"),
+    ("f18", "F18", "keyboard"),
+    ("f19", "F19", "keyboard"),
+    ("f20", "F20", "keyboard"),
+    ("f21", "F21", "keyboard"),
+    ("f22", "F22", "keyboard"),
+    ("f23", "F23", "keyboard"),
+    ("f24", "F24", "keyboard"),
+];
+
+/// The media keys.
+const MEDIA_KEYS_CONTROLS: [(&str, &str, &str); 6] = [
+    ("play-pause", "Play/Pause", "playpause"),
+    ("next-track", "Next Track", "forward"),
+    ("previous-track", "Previous Track", "backward"),
+    ("volume-up", "Volume Up", "speaker.plus"),
+    ("volume-down", "Volume Down", "speaker.minus"),
+    ("mute", "Mute", "speaker.slash"),
+];
+
+/// The keyboard control ids, in profile order.
+pub const KEYBOARD_CONTROL_IDS: [&str; 12] = control_ids(&KEYBOARD_CONTROLS);
+
+/// The media-keys control ids, in profile order.
+pub const MEDIA_KEYS_CONTROL_IDS: [&str; 6] = control_ids(&MEDIA_KEYS_CONTROLS);
+
+/// The built-in gamepad profiles, DualSense first: the ones a controller in
+/// the Controller slot can have, and the ones [`control_for_element`] knows.
+pub const GAMEPAD_PROFILE_IDS: [&str; 3] = [
     DUALSENSE_PROFILE_ID,
     XBOX_PROFILE_ID,
     GENERIC_GAMEPAD_PROFILE_ID,
+];
+
+/// The ids of every built-in profile: the gamepads, then the keyboard and the
+/// media keys.
+pub const BUILT_IN_PROFILE_IDS: [&str; 5] = [
+    DUALSENSE_PROFILE_ID,
+    XBOX_PROFILE_ID,
+    GENERIC_GAMEPAD_PROFILE_ID,
+    KEYBOARD_PROFILE_ID,
+    MEDIA_KEYS_PROFILE_ID,
 ];
 
 const fn control_ids<const N: usize>(table: &[(&'static str, &str, &str); N]) -> [&'static str; N] {
@@ -362,11 +414,42 @@ pub fn built_in_profile(profile_id: &str) -> Option<DeviceProfile> {
         DUALSENSE_PROFILE_ID => Some(dualsense_profile()),
         XBOX_PROFILE_ID => Some(xbox_profile()),
         GENERIC_GAMEPAD_PROFILE_ID => Some(generic_gamepad_profile()),
+        KEYBOARD_PROFILE_ID => Some(keyboard_profile()),
+        MEDIA_KEYS_PROFILE_ID => Some(media_keys_profile()),
         _ => None,
     }
 }
 
+/// The built-in keyboard profile: F13 to F24 as `key` controls.
+pub fn keyboard_profile() -> DeviceProfile {
+    built_with_kind(
+        KEYBOARD_PROFILE_ID,
+        "Keyboard (F13–F24)",
+        &KEYBOARD_CONTROLS,
+        ControlKind::Key,
+    )
+}
+
+/// The built-in media-keys profile, every control a `key`.
+pub fn media_keys_profile() -> DeviceProfile {
+    built_with_kind(
+        MEDIA_KEYS_PROFILE_ID,
+        "Media Keys",
+        &MEDIA_KEYS_CONTROLS,
+        ControlKind::Key,
+    )
+}
+
 fn built_from(id: &str, display_name: &str, table: &[(&str, &str, &str)]) -> DeviceProfile {
+    built_with_kind(id, display_name, table, ControlKind::Button)
+}
+
+fn built_with_kind(
+    id: &str,
+    display_name: &str,
+    table: &[(&str, &str, &str)],
+    kind: ControlKind,
+) -> DeviceProfile {
     DeviceProfile {
         id: id.to_owned(),
         display_name: display_name.to_owned(),
@@ -374,7 +457,7 @@ fn built_from(id: &str, display_name: &str, table: &[(&str, &str, &str)]) -> Dev
             .iter()
             .map(|(id, display_name, symbol_name)| ControlDescriptor {
                 id: (*id).to_owned(),
-                kind: ControlKind::Button,
+                kind,
                 display_name: (*display_name).to_owned(),
                 symbol_name: (*symbol_name).to_owned(),
             })
@@ -421,7 +504,7 @@ mod tests {
 
     #[test]
     fn every_built_in_control_is_reached_by_exactly_one_element() {
-        for id in BUILT_IN_PROFILE_IDS {
+        for id in GAMEPAD_PROFILE_IDS {
             let profile = built_in_profile(id).unwrap();
             let mut reached: Vec<&str> = GAMEPAD_ELEMENTS
                 .iter()

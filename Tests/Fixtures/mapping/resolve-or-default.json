@@ -41,6 +41,18 @@
       "reason": "The bottom face button approves on any pad."
     },
     {
+      "name": "a keyboard pedal with nothing stored uses its layout",
+      "input": {
+        "deviceMappings": "defaults",
+        "profile": "keyboard",
+        "control": "f13"
+      },
+      "expected": {
+        "case": "pushToTalk"
+      },
+      "reason": "F13 held talks as soon as the keyboard profile is turned on (spec #107 story 1)."
+    },
+    {
       "name": "a stored Xbox mapping wins over the layout",
       "input": {
         "deviceMappings": {
