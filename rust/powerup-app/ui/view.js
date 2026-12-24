@@ -1433,22 +1433,6 @@ export function takenKeysNote(ids, profiles, profileId) {
   return `Your desktop or another app keeps ${list}, so PowerUp can’t take ${names.length === 1 ? 'it' : 'them'}. Free ${names.length === 1 ? 'it' : 'them'} in your desktop’s keyboard shortcut settings, then turn this off and on.`;
 }
 
-/** The button editor's word beside the device chips: in use, off, or (the
- * keyboard profile on a desktop that can't deliver the keys, #191; the
- * media keys on Wayland, DESIGN v2.62 C) unavailable, with the reason. */
-export function profileStatus(profile, linux) {
-  if (!profile) return '';
-  if (profile.id === 'keyboard' && linuxKeys(linux).disabled) {
-    return 'Unavailable — this desktop doesn’t let apps hear the F13–F24 keys from the background';
-  }
-  if (profile.id === 'media-keys' && linuxMediaKeys(linux).disabled) {
-    return 'Unavailable — this desktop doesn’t let apps take the media keys';
-  }
-  if (profile.inUse) return 'In use';
-  if (profile.off) return 'Off — turn on in Settings → Devices';
-  return '';
-}
-
 // MARK: Settings → Plugins (#198)
 
 /** The inventory in groups, "Profiles" then "Harnesses", leaving out an

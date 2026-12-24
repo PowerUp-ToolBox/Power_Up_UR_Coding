@@ -702,7 +702,7 @@ pub fn remote_targets(
         target(
             "cmux",
             false,
-            "PowerUp checks for cmux when this tab opens.",
+            "PowerUp checks for cmux each time Where Input Goes opens.",
         )
     } else if cmux.available {
         target(
@@ -1514,7 +1514,9 @@ mod tests {
             [("cmux", false), ("app", true), ("frontmost", true)]
         );
         assert!(windows[1].note.contains("administrator"));
-        assert!(windows[0].note.contains("checks for cmux"));
+        assert!(windows[0]
+            .note
+            .contains("checks for cmux each time Where Input Goes opens"));
 
         let x11 = caps(TypingPath::Xtest, "x");
         assert_eq!(
