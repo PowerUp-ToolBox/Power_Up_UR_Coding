@@ -277,3 +277,56 @@ fn a_model_download_reports_its_size() {
     assert!(models.path("small").is_some());
     assert!(models.download("large", &mut |_, _| {}).is_err());
 }
+
+#[test]
+fn a_synthesizer_lists_its_speakers_and_keeps_the_one_set() {
+    use powerup_core::platform::mock::MockSynthesizer;
+    use powerup_core::platform::{AudioDevice, PlatformResult, SpeechSynthesizer, Voice};
+
+    // The trait's defaults: the system default only, and nothing to set.
+    struct Plain;
+    impl SpeechSynthesizer for Plain {
+        fn voices(&self) -> Vec<Voice> {
+            Vec::new()
+        }
+        fn speak(&mut self, _text: &str, _voice: Option<&str>, _rate: f64) -> PlatformResult<()> {
+            Ok(())
+        }
+        fn stop(&mut self) {}
+        fn is_speaking(&self) -> bool {
+            false
+        }
+    }
+    let mut plain = Plain;
+    assert_eq!(plain.outputs(), Ok(Vec::new()));
+    plain.set_output(Some("usb"));
+    assert_eq!(plain.outputs(), Ok(Vec::new()), "a no-op");
+
+    let usb = AudioDevice {
+        uid: "usb".to_owned(),
+        name: "USB Headset".to_owned(),
+        is_default: false,
+    };
+    let mut mock = MockSynthesizer {
+        outputs: vec![usb.clone()],
+        ..Default::default()
+    };
+    assert_eq!(mock.outputs(), Ok(vec![usb]));
+    mock.set_output(Some("usb"));
+    mock.set_output(None);
+    assert_eq!(mock.output, None);
+    assert_eq!(
+        mock.calls,
+        [
+            Call::SetOutput {
+                uid: Some("usb".to_owned())
+            },
+            Call::SetOutput { uid: None },
+        ]
+    );
+    mock.fail_outputs = Some("no pactl".to_owned());
+    assert_eq!(
+        mock.outputs(),
+        Err(PlatformError::Failed("no pactl".to_owned()))
+    );
+}
