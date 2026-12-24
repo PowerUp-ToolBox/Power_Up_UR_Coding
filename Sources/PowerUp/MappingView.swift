@@ -2,13 +2,86 @@ import SwiftUI
 
 // MARK: - The picture
 
-/// A built-in profile drawn as plain shapes (DESIGN v2.54, v2.72 B/C): the
-/// body in device-body with an outline, and one button per shown control
-/// that selects it. Scaled with aspect fit; the canvas is cropped below the
-/// last drawn control, so the macOS Keys picture (F21–F24 left out) has no
-/// empty row. A control with no action has a dashed border, so "has an
-/// action" never depends on colour.
-private struct DevicePictureView: View {
+/// A shape of the picture as a SwiftUI shape: the canvas geometry moved so
+/// `origin` is at the top left, then scaled. Its stroke is never clipped,
+/// so a control drawn in a frame of its bounds keeps its whole border.
+struct PictureShape: Shape {
+    let geometry: ProfilePicture.Geometry
+    var origin: CGPoint = .zero
+    var scale: CGFloat = 1
+
+    func path(in rect: CGRect) -> Path {
+        let place = { (point: CGPoint) in
+            CGPoint(x: (point.x - origin.x) * scale, y: (point.y - origin.y) * scale)
+        }
+        let box = { (rect: CGRect) in
+            CGRect(origin: place(rect.origin), size: CGSize(width: rect.width * scale, height: rect.height * scale))
+        }
+        var path = Path()
+        switch geometry {
+        case .path(let segments):
+            for segment in segments {
+                switch segment {
+                case .move(let point): path.move(to: place(point))
+                case .line(let point): path.addLine(to: place(point))
+                case let .quad(control, to): path.addQuadCurve(to: place(to), control: place(control))
+                case let .cubic(control1, control2, to):
+                    path.addCurve(to: place(to), control1: place(control1), control2: place(control2))
+                case .close: path.closeSubpath()
+                }
+            }
+        case let .circle(center, radius):
+            path.addEllipse(in: box(CGRect(x: center.x - radius, y: center.y - radius,
+                                           width: radius * 2, height: radius * 2)))
+        case .ellipse(let rect):
+            path.addEllipse(in: box(rect))
+        case let .rect(rect, cornerRadius):
+            let scaled = box(rect)
+            let radius = min(cornerRadius * scale, scaled.width / 2, scaled.height / 2)
+            path.addRoundedRect(in: scaled, cornerSize: CGSize(width: radius, height: radius))
+        }
+        return path
+    }
+}
+
+/// One piece of picture art drawn in its roles' colours: its fill, then
+/// its stroke (width, opacity, dash, caps and joins from the art).
+private struct PictureArtView: View {
+    let art: ProfilePicture.Art
+    let origin: CGPoint
+    let scale: CGFloat
+    var fill: Color?
+    var stroke: Color?
+    var strokeWidth: CGFloat?
+    var strokeOpacity: Double?
+    var dash: [CGFloat]?
+
+    var body: some View {
+        let shape = PictureShape(geometry: art.geometry, origin: origin, scale: scale)
+        let style = StrokeStyle(lineWidth: (strokeWidth ?? art.strokeWidth) * scale,
+                                lineCap: art.roundCaps ? .round : .butt,
+                                lineJoin: art.roundJoins ? .round : .miter,
+                                dash: (dash ?? art.dash).map { $0 * scale })
+        ZStack {
+            if let fill {
+                shape.fill(fill.opacity(art.fillOpacity))
+            }
+            if let stroke {
+                shape.stroke(stroke.opacity(strokeOpacity ?? art.strokeOpacity), style: style)
+            }
+        }
+        .opacity(art.opacity)
+    }
+}
+
+/// A built-in profile drawn as its illustration (DESIGN v2.73, v2.72 B/C):
+/// the body art, then each shown control as a button shaped like its hit
+/// shape (clicks outside the shape fall through), with its details and
+/// label. Scaled with aspect fit; the macOS Keys picture, which leaves out
+/// F21–F24, is cropped below F17–F20 (`ViewLogic.croppedPicture`). A
+/// control with no action has a dashed border, so "has an action" never
+/// depends on colour.
+struct DevicePictureView: View {
     let picture: ProfilePicture
     /// The controls the editor shows; only these are drawn.
     let controls: [ControlDescriptor]
@@ -17,9 +90,9 @@ private struct DevicePictureView: View {
     var heldControlIDs: Set<String> = []
     /// The control that owns the recording test mode says would run.
     var ownerControlID: String?
-    /// The body's outline: control-border, or the light bar's colour while
-    /// the pad shows it (v2.72 C.2).
-    var outline: Color = Theme.controlBorder
+    /// The light bar's strips: the line colour, or the light bar's own
+    /// while the pad shows it (v2.72 C.2).
+    var lightBar: Color = Theme.pictureLine
     let actionName: (ControlDescriptor) -> String
     let hasAction: (ControlDescriptor) -> Bool
     let select: (String) -> Void
@@ -27,35 +100,51 @@ private struct DevicePictureView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let drawn = picture.controls.filter { shape in controls.contains { $0.id == shape.controlID } }
-        let height = ViewLogic.pictureHeight(picture, drawn: drawn.map(\.controlID))
+        let shown = picture.controls.map(\.controlID).filter { id in controls.contains { $0.id == id } }
+        let drawn = ViewLogic.croppedPicture(picture, drawn: shown)
         GeometryReader { geometry in
-            let scale = min(geometry.size.width / CGFloat(picture.width),
-                            geometry.size.height / CGFloat(max(height, 1)))
-            let left = (geometry.size.width - CGFloat(picture.width) * scale) / 2
+            let scale = min(geometry.size.width / drawn.width, geometry.size.height / drawn.height)
+            let left = (geometry.size.width - drawn.width * scale) / 2
+            let origin = CGPoint(x: -left / scale, y: 0)
             ZStack(alignment: .topLeading) {
-                ForEach(Array(picture.body.enumerated()), id: \.offset) { _, part in
-                    let size = CGSize(width: CGFloat(part.width) * scale, height: CGFloat(part.height) * scale)
-                    filled(part.shape, size: size, fill: Theme.deviceBody, stroke: outline, lineWidth: 1.5,
-                           cornerRadius: 18)
-                        .frame(width: size.width, height: size.height)
-                        .position(x: left + (CGFloat(part.x) + CGFloat(part.width) / 2) * scale,
-                                  y: (CGFloat(part.y) + CGFloat(part.height) / 2) * scale)
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(drawn.body.enumerated()), id: \.offset) { _, art in
+                        PictureArtView(art: art, origin: origin, scale: scale,
+                                       fill: art.tag == .lightbar ? lightBar : art.fill.map(Theme.color(for:)),
+                                       stroke: art.stroke.map(Theme.color(for:)))
+                    }
                 }
-                ForEach(drawn) { shape in
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                ForEach(drawn.controls) { shape in
                     if let control = controls.first(where: { $0.id == shape.controlID }) {
                         controlButton(shape, control: control, scale: scale)
-                            .position(x: left + (CGFloat(shape.x) + CGFloat(shape.width) / 2) * scale,
-                                      y: (CGFloat(shape.y) + CGFloat(shape.height) / 2) * scale)
+                            .position(x: left + shape.bounds.midX * scale, y: shape.bounds.midY * scale)
+                        Text(shape.label)
+                            .font(.system(size: max(shape.labelSize * scale, 5), weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                            .foregroundStyle(labelColor(shape, control: control))
+                            .position(x: left + shape.labelCenter.x * scale, y: shape.labelCenter.y * scale)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
             }
         }
-        .aspectRatio(CGFloat(picture.width) / CGFloat(max(height, 1)), contentMode: .fit)
+        .aspectRatio(drawn.width / max(drawn.height, 1), contentMode: .fit)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selectedID)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: heldControlIDs)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Controls")
+    }
+
+    /// The label's colour in the key states of v2.72 B: text-strong on the
+    /// accent, text-2 with no action, else the label role.
+    private func labelColor(_ shape: ProfilePicture.Control, control: ControlDescriptor) -> Color {
+        if shape.controlID == selectedID || heldControlIDs.contains(shape.controlID) { return Theme.textStrong }
+        if !hasAction(control) { return Theme.textSecondary }
+        return Theme.color(for: .label).opacity(shape.labelOpacity)
     }
 
     private func controlButton(_ shape: ProfilePicture.Control, control: ControlDescriptor,
@@ -64,55 +153,40 @@ private struct DevicePictureView: View {
         let held = heldControlIDs.contains(shape.controlID)
         let owns = shape.controlID == ownerControlID
         let mapped = hasAction(control)
-        let width = CGFloat(shape.width) * scale
-        let height = CGFloat(shape.height) * scale
-        let fontSize = min(14, CGFloat(shape.height) * 0.6,
-                           CGFloat(shape.width) / (CGFloat(max(1, shape.label.count)) * 0.62)) * scale
-        // The key states of v2.72 B: selected, held, hold owner, mapped, none.
-        let fill = selected ? Theme.accent : held ? Theme.accent.opacity(0.45)
-            : mapped ? Theme.keyMapped : Theme.hover
-        let stroke = owns ? Theme.statusWorking : (held || selected) ? Theme.accentText : Theme.keyBorder
-        let lineWidth: CGFloat = owns ? 3 : held ? 2.5 : 1
+        let bounds = shape.bounds
+        // The key states of v2.72 B (v2.73 C): selected, held, hold owner,
+        // mapped, none.
+        let fill = selected ? Theme.accent : held ? Theme.accent.opacity(0.45) : Theme.color(for: .keyFill)
+        let stroke = owns ? Theme.statusWorking : (held || selected) ? Theme.accentText : Theme.color(for: .keyStroke)
+        let lineWidth: CGFloat? = owns ? 3 : held ? 2.5 : nil
         let dashed = !mapped && !selected && !held && !owns
+        let plain = mapped && !selected && !held && !owns
+        let glyph = labelColor(shape, control: control)
+        let round: Bool
+        if case .circle = shape.hit.geometry { round = true } else { round = false }
         return Button {
             select(shape.controlID)
         } label: {
             ZStack {
-                filled(shape.shape, size: CGSize(width: width, height: height), fill: fill, stroke: stroke,
-                       lineWidth: lineWidth, dashed: dashed)
-                Text(shape.label)
-                    .font(.system(size: max(fontSize, 6), weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .foregroundStyle(selected || held ? Theme.textStrong : mapped ? Theme.text : Theme.textSecondary)
-                    .padding(.horizontal, 1)
+                PictureArtView(art: shape.hit, origin: bounds.origin, scale: scale, fill: fill, stroke: stroke,
+                               strokeWidth: lineWidth, strokeOpacity: plain ? nil : 1,
+                               dash: dashed ? [4, 3] : nil)
+                ForEach(Array(shape.details.enumerated()), id: \.offset) { _, detail in
+                    PictureArtView(art: detail, origin: bounds.origin, scale: scale,
+                                   fill: detail.fill.map { $0 == .label ? glyph : Theme.color(for: $0) },
+                                   stroke: detail.stroke.map(Theme.color(for:)))
+                }
             }
-            .frame(width: width, height: height)
-            .contentShape(Rectangle())
-            .powerUpFocusRing(cornerRadius: min(width, height) / 4)
+            .frame(width: bounds.width * scale, height: bounds.height * scale, alignment: .topLeading)
+            .contentShape(PictureShape(geometry: shape.hit.geometry, origin: bounds.origin, scale: scale))
+            .powerUpFocusRing(cornerRadius: round ? min(bounds.width, bounds.height) * scale / 2
+                                                  : min(8, min(bounds.width, bounds.height) * scale / 2))
         }
         .buttonStyle(.plain)
         .help("\(control.displayName) — \(actionName(control))")
         .accessibilityLabel(control.displayName)
         .accessibilityValue(held ? "\(actionName(control)), held" : actionName(control))
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// A shape filled and outlined. A capsule is a rounded rectangle with
-    /// half its short side as the radius, as the Tauri app draws it.
-    @ViewBuilder
-    private func filled(_ shape: ProfilePicture.Shape, size: CGSize, fill: Color, stroke: Color,
-                        lineWidth: CGFloat, cornerRadius: CGFloat = 5, dashed: Bool = false) -> some View {
-        let style = StrokeStyle(lineWidth: lineWidth, dash: dashed ? [4, 3] : [])
-        switch shape {
-        case .circle:
-            Ellipse().fill(fill).overlay(Ellipse().strokeBorder(stroke, style: style))
-        case .roundedRect, .capsule:
-            let radius = shape == .capsule ? min(size.width, size.height) / 2
-                : min(cornerRadius, min(size.width, size.height) / 4)
-            RoundedRectangle(cornerRadius: radius).fill(fill)
-                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(stroke, style: style))
-        }
     }
 }
 
@@ -419,7 +493,7 @@ struct PictureColumn: View {
                 DevicePictureView(picture: picture, controls: controls, selectedID: editorMode.selected,
                                   heldControlIDs: Set(controls.map(\.id).filter { isTestHeld(profile.id, $0) }),
                                   ownerControlID: controls.map(\.id).first { ownsTestHold(profile.id, $0) },
-                                  outline: outline(for: profile),
+                                  lightBar: lightBar(for: profile),
                                   actionName: { ActionKind.summary(of: mapping[$0.id] ?? .none) },
                                   hasAction: { (mapping[$0.id] ?? .none) != .none },
                                   select: { editor.selectedControlID = $0 })
@@ -452,13 +526,13 @@ struct PictureColumn: View {
         }
     }
 
-    /// The light bar's colour on the outline only while the pad shows it
-    /// (v2.72 C.2): the slot's DualSense on screen, the light on, and a
-    /// macOS that drives it.
-    private func outline(for profile: DeviceProfile) -> Color {
+    /// The light bar's colour on its strips only while the pad shows it
+    /// (v2.72 C.2, v2.73 C): the slot's DualSense on screen, the light on,
+    /// and a macOS that drives it; the line colour otherwise.
+    private func lightBar(for profile: DeviceProfile) -> Color {
         guard profile.id == DeviceProfile.dualSenseID,
               LightBar.shows(controller: controller, config: configStore.config) else {
-            return Theme.controlBorder
+            return Theme.pictureLine
         }
         return Theme.color(for: appState.status)
     }
