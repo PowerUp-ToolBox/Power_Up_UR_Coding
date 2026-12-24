@@ -126,6 +126,23 @@ or `npx --version`. If a bridge starts and stops at once, `node` isn't
 beside `npx`: reinstall Node.js. [Harnesses on Windows and
 Linux](harnesses.md#windows-and-linux) has the details.
 
+**A dev server or a browser that Claude started closed when I pressed
+Stop.** On Windows, PowerUp ends a helper together with everything it
+started, so no `node` or `cmd.exe` is left behind after Stop, New Session,
+a harness switch or quitting. That includes what Claude's tools start
+fresh: a dev server, `code .`, or a browser opened when none was running.
+They also end when the session ends on its own. A browser or editor that
+was already open isn't touched. On macOS these keep running. Start such a
+program yourself, outside PowerUp, if it must outlive the session.
+
+**A `node.exe` is left running after Stop.** If Windows refuses to group
+a helper with its own helpers (usually because PowerUp was started from a
+terminal or IDE that doesn't allow it), PowerUp still works, but stopping
+Claude ends only `cmd.exe`. It then prints "PowerUp couldn't group a
+helper's processes" once on its error output (run `powerup.exe 2>
+powerup-log.txt` to see it). End the leftover in Task Manager, or start
+PowerUp from the Start menu.
+
 ## Linux
 
 **The DualSense's buttons work but its light bar and rumble don't, or

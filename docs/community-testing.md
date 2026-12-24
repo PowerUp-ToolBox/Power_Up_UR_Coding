@@ -469,10 +469,33 @@ agents.
       (on Windows an npm `.cmd` shim): it runs. Note a full path that
       holds a space: it doesn't (as on a Mac).
 - [ ] Press Stop and New Session: no agent, `node` or `cmd.exe` is left
-      running (Task Manager, `ps -ef | grep -E 'node|opencode'`).
+      running (Task Manager, `ps -ef | grep -E 'node|opencode'`). On
+      Windows none is expected at all (DESIGN v2.69); report any you see.
 - [ ] Rename opencode out of the way: "Couldn't find the opencode command"
       shows, and nothing starts.
 - [ ] Settings → Plugins lists the four ACP agents with working switches.
       Turn one off: it leaves the Agent picker unless it is the chosen one.
 - [ ] Windows: `powerup-dev acp --agent claudeBridge` runs the bridge in a
       terminal; `/allow` answers a request, `/quit` ends it.
+
+### Leftover process checks (Windows)
+
+On Windows PowerUp ends each helper together with what it started
+(DESIGN v2.69). Run these on Windows 11 with Claude Code installed by npm
+(so `claude` is `claude.cmd`), with Node.js, and with Task Manager's
+Details tab open. After each step, no `node.exe` or `cmd.exe` of
+PowerUp's is left.
+
+- [ ] Built-in Claude Code: send a prompt, then press **Stop**; send
+      another, then **New Session**; then switch **Harness** to ACP agent
+      and back to Claude Code.
+- [ ] Agent **Claude Code (ACP bridge)** (npx): Stop and New Session.
+- [ ] Turn on Summarize long replies, ask for a long answer, and start
+      talking while the summary is being made: its `claude` ends.
+- [ ] Quit PowerUp from the tray while a turn runs.
+- [ ] Ask Claude to start a dev server in the background, then press
+      Stop: the server ends too (on purpose; macOS keeps it). A browser
+      that was already open stays open.
+- [ ] Start PowerUp from Windows Terminal and from VS Code's terminal:
+      Claude still starts. If its error output says "couldn't group a
+      helper's processes", note the terminal and the Windows build.
