@@ -15,7 +15,7 @@ Here is exactly where your data goes:
   [Apple's privacy terms](https://www.apple.com/legal/privacy/). PowerUp
   itself never stores or transmits your audio anywhere.
 - **The input level meter** in Settings → Devices opens the microphone
-  only while that tab is on screen, on your computer. It measures how loud
+  only while that drawer is open, on your computer. It measures how loud
   the sound is and drops the audio at once: nothing is recorded, kept,
   transcribed or sent.
 - **Text-to-speech** (`AVSpeechSynthesizer`) runs entirely on your Mac.
@@ -79,22 +79,22 @@ Here is exactly where your data goes:
   your computer that holds the token can send prompts, approve permissions
   and change settings, and register a device, on the Mac, Windows and Linux
   alike. It also receives each new transcript entry (your prompts, Claude's
-  replies and tool lines) and every status change. A registered device does nothing until you pick it, and can't start
-  the microphone until you allow it. The token is shown in Settings →
-  Remote → Read-back so you can give it to a script you trust; keep it as
-  private as a password.
-- Claude Code's settings file changes only when you click **Install
-  Claude Code Hooks** or **Remove Hooks** (or **Remove From Old Folder**,
-  which edits the folder you moved away from). It is `settings.json` in the
-  Claude Code settings folder you chose in Settings → Remote → Read-back,
-  by default `~/.claude/settings.json` (on Windows
+  replies and tool lines) and every status change. A registered device does
+  nothing until you pick it, and can't start the microphone until you allow
+  it. The token is shown in Settings → Plugins → Local Listener so you can
+  give it to a script you trust; keep it as private as a password.
+- Claude Code's settings file changes only when you click **Install Claude
+  Code Hooks** or **Remove Hooks** (or **Remove From Old Folder**, which
+  edits the folder you moved away from). It is `settings.json` in the Claude
+  Code settings folder you chose in Settings → Where Input Goes → Claude
+  Code Hooks, by default `~/.claude/settings.json` (on Windows
   `%USERPROFILE%\.claude\settings.json`). Choosing a folder edits nothing.
   Each time PowerUp first saves a copy beside the file as
   `settings.json.powerup-backup-N`, and those copies stay there until you
-  delete them. PowerUp keeps a list of the settings files it installed
-  into (`hook-settings-path.txt` in its support folder on the Mac,
-  `hook-settings.txt` beside `hook-relay.json` on Windows and Linux), so
-  it can tell you when hooks are left in an old folder.
+  delete them. PowerUp keeps a list of the settings files it installed into
+  (`hook-settings-path.txt` in its support folder on the Mac,
+  `hook-settings.txt` beside `hook-relay.json` on Windows and Linux), so it
+  can tell you when hooks are left in an old folder.
 
 ## Configuration
 

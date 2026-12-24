@@ -3,7 +3,8 @@
 *[← Back to README](../README.md) · [All docs](../README.md#documentation)*
 
 PowerUp's built-in session doesn't have to be Claude Code. **Settings →
-General → Harness** picks what the controller and your voice actually drive:
+Where Input Goes → Harness** (shown with the **Built-in** card picked)
+picks what the controller and your voice actually drive:
 
 | Choice | What runs | Notes |
 |---|---|---|
@@ -28,9 +29,10 @@ transcript history.
 
 ACP agents ask before running tools (depending on their permission mode).
 When that happens, PowerUp buzzes, says **"Approval needed"**, and the
-permission banner under the top bar shows what the agent wants, with Allow
-and Deny buttons — e.g. *"The agent wants to: Edit — main.swift"*. The
-transcript file keeps the note ("… Press ✕ to allow or ○ to deny.").
+permission banner under the status header (at the top of the Settings drawer
+while one is open) shows what the agent wants, with Allow and Deny buttons —
+e.g. *"The agent wants to: Edit — main.swift"*. The transcript file keeps
+the note ("… Press ✕ to allow or ○ to deny.").
 
 - **✕ (Approve)** allows it — always as *allow once*, never "always allow":
   a controller press must not silently grant standing permissions.
@@ -116,6 +118,7 @@ PowerUp from a terminal where `node --version` works.
 agent's login once in a terminal (e.g. `opencode auth login`), then send
 your message again.
 
-**The reply chip shows a strange model name** — that's the agent's real
+**The model chip shows a strange model name** — that's the agent's real
 model id (e.g. `opencode/big-pickle` is opencode's default alias); pick a
-specific one in Settings → General → Model if you prefer.
+specific one in Settings → Where Input Goes → Starting Settings → Model if
+you prefer.

@@ -16,13 +16,13 @@ full Xcode install), then build again. `./scripts/build.sh` does this for
 you.
 
 **My dictation comes out as gibberish, the wrong words, or the wrong
-script.** Almost always a recognition-language mismatch: **Settings → Voice →
-Speech Recognition** must be set to the language you're actually speaking
-(e.g. English (United States)). Also make sure **On-device recognition** is
-off — the on-device engine is noticeably less accurate. And check **System
-Settings → Sound → Input**: if a Bluetooth headset mic was auto-selected, its
-telephone-quality audio hurts recognition badly — the Mac's built-in mic
-usually transcribes better.
+script.** Almost always a recognition-language mismatch: **Settings → Voice
+→ Listening → Language you speak** must be set to the language you're
+actually speaking (e.g. English (United States)). Also make sure **On-device
+recognition** is off — the on-device engine is noticeably less accurate. And
+check **System Settings → Sound → Input**: if a Bluetooth headset mic was
+auto-selected, its telephone-quality audio hurts recognition badly — the
+Mac's built-in mic usually transcribes better.
 
 **Microphone or speech recognition isn't working / I denied the permission
 prompt by mistake.** Reset the permissions and relaunch the app so macOS
@@ -43,9 +43,9 @@ to re-enter pairing mode and pair again.
 or only one of two controllers works.** Only the controller in the
 Controller slot does anything. Open **Settings → Devices**: if the
 **Controller** menu shows a controller as "— not connected", the slot is
-pinned to that controller and waits for it (the sidebar says so too). Pick
-the controller you are holding, or **Automatic**
-(the most recently connected controller). See
+pinned to that controller and waits for it (the note above the picture says
+so too). Pick the controller you are holding, or **Automatic** (the most
+recently connected controller). See
 [Buttons & controls](controls.md#one-controller-one-microphone-one-speaker).
 
 **My pedal's F13 does nothing.** Check four things:
@@ -66,10 +66,10 @@ A rebuilt app that isn't stably signed loses the permission; see
 as invalid JSON, a missing field or an id that is already taken. See
 [Device profile files](profiles.md).
 
-**PowerUp says it can't find the `claude` binary.** Open **Settings →
-General** and set the "Claude binary path" override to the output of
-`which claude` (or `command -v claude`) run in the same shell you normally
-use it from.
+**PowerUp says it can't find the `claude` binary.** Open **Settings → Where
+Input Goes → Starting Settings** (with the Built-in card picked) and set the
+Claude Binary override to the output of `which claude` (or
+`command -v claude`) run in the same shell you normally use it from.
 
 **Nothing happens when I launch the app / permissions seem broken.** Make
 sure you launched the built `.app` bundle with `open build/PowerUp.app`
@@ -77,11 +77,12 @@ rather than running the executable inside it directly — TCC (permissions)
 tracks the bundle identity, and running the raw binary will misattribute or
 silently deny permission requests.
 
-**Settings → Remote shows Accessibility red even though System Settings shows
-PowerUp enabled.** The System Settings toggle is stale: macOS binds the grant
-to the app's exact code signature, and an ad-hoc-signed build gets a *new*
-signature on every rebuild — so the listed entry refers to a previous build
-and no longer applies (PowerUp's red dot is telling the truth). The fix, once:
+**Settings → Where Input Goes shows Accessibility red even though System
+Settings shows PowerUp enabled.** The System Settings toggle is stale: macOS
+binds the grant to the app's exact code signature, and an ad-hoc-signed
+build gets a *new* signature on every rebuild — so the listed entry refers
+to a previous build and no longer applies (PowerUp's red dot is telling the
+truth). The fix, once:
 
 ```sh
 ./scripts/setup-signing.sh                            # stable identity (one password dialog)
@@ -116,7 +117,7 @@ microphone**. Then check the Input picker in PowerUp's Settings → Devices.
 **PowerUp can't find `claude`.** It looks on your PATH and in the native
 installer's `%USERPROFILE%\.local\bin`. Open a new PowerShell window and
 run `claude --version`. If that works but PowerUp still can't find it,
-set the path in Settings → General.
+set the path in Settings → Where Input Goes → Starting Settings.
 
 **"Couldn't find the opencode command" (or npx).** With an ACP agent
 chosen, PowerUp looks for opencode in `%USERPROFILE%\.opencode\bin` and
@@ -176,11 +177,11 @@ details.
 that `spd-say "hello"` speaks in a terminal; if the command is missing,
 `sudo apt install speech-dispatcher`.
 
-**Typing into another app does nothing on Wayland.** Settings → Remote →
-On This Desktop says what your desktop allows. GNOME and KDE ask once to
-allow it (the Remote Desktop portal). If you declined, run it again and
-allow it. On Sway and other wlroots desktops, choose **Use cmux** there.
-The virtual keyboard (uinput) is a last resort; read
+**Typing into another app does nothing on Wayland.** Settings → Where Input
+Goes → On This Desktop says what your desktop allows. GNOME and KDE ask once
+to allow it (the Remote Desktop portal). If you declined, run it again and
+allow it. On Sway and other wlroots desktops, choose **Use cmux** there. The
+virtual keyboard (uinput) is a last resort; read
 [its warning](windows-linux.md#linux-what-works-on-which-desktop) first.
 
 **The F13–F24 keys don't work.** On Wayland they go through the desktop's
@@ -189,9 +190,9 @@ neither that nor X11; Settings → Devices then says the keys can't be used.
 
 **A media key does nothing in PowerUp.** Check three things:
 
-1. Settings → Devices → Media Keys is on, and the key has an action in
-   Settings → Buttons → Media Keys. A key left at None is never taken, so it
-   keeps its usual job.
+1. Settings → Devices → Media Keys is on, and the key has an action on the
+   Media Keys picture (its chip at the top of the window). A key left at
+   None is never taken, so it keeps its usual job.
 2. You're on X11. Wayland doesn't let an app take only the keys you
    mapped, so the switch is off there and says why.
 3. Settings → Devices doesn't say "Your desktop or another app keeps …". If
