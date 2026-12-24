@@ -1142,6 +1142,9 @@ private struct RemoteSettingsTab: View {
 
     @State private var hookState: HookInstaller.InstallState = .notInstalled
     @State private var hookActionError: String?
+    /// An old settings file that still registers PowerUp's hooks after the
+    /// Claude Code settings folder moved (DESIGN v2.71 E).
+    @State private var previousSettingsPath: String?
 
     /// Cached rather than recomputed in `body` — `NSWorkspace` enumeration on
     /// every render is wasteful, and the list only changes when apps launch/quit.
@@ -1204,8 +1207,26 @@ private struct RemoteSettingsTab: View {
     private func refreshHookState() {
         hookState = HookInstaller.installState(
             port: Int(AppState.sanitizedPort(configStore.config.listenerPort)),
-            token: configStore.config.listenerToken
+            token: configStore.config.listenerToken,
+            settingsURL: appState.claudeSettingsURL
         )
+        previousSettingsPath = appState.previousClaudeSettingsURL()?.path
+    }
+
+    /// The chosen folder, or "Default (~/.claude)".
+    private var settingsFolderLabel: String {
+        HookInstaller.absoluteFolder(configStore.config.claudeConfigDir)
+            .map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "Default (~/.claude)"
+    }
+
+    /// `CLAUDE_CONFIG_DIR` as this process sees it, only as a hint (ADR 0018
+    /// point 2): nil when unset or already the chosen folder. An app started
+    /// from Finder rarely inherits it.
+    private var environmentHint: String? {
+        guard let value = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        let chosen = appState.claudeSettingsURL.deletingLastPathComponent().path
+        return HookInstaller.standardPath(value) == HookInstaller.standardPath(chosen) ? nil : value
     }
 
     private func commitPort() {
@@ -1269,6 +1290,9 @@ private struct RemoteSettingsTab: View {
         }
         .onChange(of: portFocused) { _, focused in
             if !focused { commitPort() }
+        }
+        .onChange(of: configStore.config.claudeConfigDir) { _, _ in
+            refreshHookState()
         }
     }
 
@@ -1529,12 +1553,55 @@ private struct RemoteSettingsTab: View {
                 }
 
                 HStack {
+                    Text("Claude Code settings folder")
+                    Text(settingsFolderLabel)
+                        .font(.system(.caption, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button("Choose…") { hookActionError = appState.chooseClaudeSettingsFolder() }
+                    Button("Use Default") { hookActionError = appState.setClaudeSettingsFolder(nil) }
+                        .disabled(configStore.config.claudeConfigDir == nil)
+                }
+                if let problem = HookInstaller.folderProblem(configStore.config.claudeConfigDir) {
+                    Text(problem)
+                        .font(.caption)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let hint = environmentHint {
+                    HStack {
+                        Text("Your terminal's CLAUDE_CONFIG_DIR is \(hint)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Button("Use It") { hookActionError = appState.setClaudeSettingsFolder(hint) }
+                    }
+                }
+
+                HStack {
                     Text(hookStatusLabel)
                         .foregroundStyle(hookStatusColor)
                     Spacer()
                     Button("Install Claude Code Hooks") { installHooks() }
                     Button("Uninstall Hooks") { uninstallHooks() }
                         .disabled(hookState == .notInstalled)
+                }
+
+                if let previousSettingsPath {
+                    HStack {
+                        Text("Hooks are still in \((previousSettingsPath as NSString).abbreviatingWithTildeInPath) (out of date there).")
+                            .font(.caption)
+                            .foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Remove From Old Folder") {
+                            hookActionError = appState.removeHooksFromPreviousFolder()
+                            refreshHookState()
+                        }
+                    }
                 }
 
                 if let hookActionError {
@@ -1544,7 +1611,7 @@ private struct RemoteSettingsTab: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text("Installing adds a small script to ~/.claude/settings.json (a backup is made first) so ANY terminal or cmux Claude Code session — not just this app's own — can speak its replies back through PowerUp.")
+                Text("Installing adds a small script to \((appState.claudeSettingsURL.path as NSString).abbreviatingWithTildeInPath) (a backup is made first) so ANY terminal or cmux Claude Code session — not just this app's own — can speak its replies back through PowerUp. A Claude Code started with CLAUDE_CONFIG_DIR reads that folder instead: choose it above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

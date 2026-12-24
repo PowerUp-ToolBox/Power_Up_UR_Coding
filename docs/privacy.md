@@ -83,11 +83,18 @@ Here is exactly where your data goes:
   the microphone until you allow it. The token is shown in Settings →
   Remote → Read-back so you can give it to a script you trust; keep it as
   private as a password.
-- Claude Code's settings file (`~/.claude/settings.json`, on Windows
-  `%USERPROFILE%\.claude\settings.json`) changes only when you click
-  **Install Claude Code Hooks** or **Remove Hooks**. Each time PowerUp
-  first saves a copy beside it as `settings.json.powerup-backup-N`, and
-  those copies stay there until you delete them.
+- Claude Code's settings file changes only when you click **Install
+  Claude Code Hooks** or **Remove Hooks** (or **Remove From Old Folder**,
+  which edits the folder you moved away from). It is `settings.json` in the
+  Claude Code settings folder you chose in Settings → Remote → Read-back,
+  by default `~/.claude/settings.json` (on Windows
+  `%USERPROFILE%\.claude\settings.json`). Choosing a folder edits nothing.
+  Each time PowerUp first saves a copy beside the file as
+  `settings.json.powerup-backup-N`, and those copies stay there until you
+  delete them. PowerUp keeps a list of the settings files it installed
+  into (`hook-settings-path.txt` in its support folder on the Mac,
+  `hook-settings.txt` beside `hook-relay.json` on Windows and Linux), so
+  it can tell you when hooks are left in an old folder.
 
 ## Configuration
 

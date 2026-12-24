@@ -113,6 +113,9 @@ here, and is the checklist to run before a release.
   its replies are spoken, and the focus chip shows a focused session. The
   button edits your Claude Code settings file after backing it up
   ([Read-back on Windows and Linux](remote-control.md#read-back-on-windows-and-linux)).
+  If you start Claude Code with `CLAUDE_CONFIG_DIR`, choose the same
+  **Claude Code settings folder** there first
+  ([Another Claude Code settings folder](remote-control.md#another-claude-code-settings-folder)).
   On Windows, extract the zip before installing the hooks: the hooks name
   `powerup.exe`'s path, and a copy run from Explorer's zip view lives in a
   temporary folder. An AppImage registers the AppImage file itself, so

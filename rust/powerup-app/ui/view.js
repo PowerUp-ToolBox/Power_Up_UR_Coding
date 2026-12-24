@@ -997,7 +997,7 @@ export function modelState(model, download) {
 
 /** The value a field sends: '' is "none" for an optional id. */
 export function settingValue(key, raw) {
-  const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath', 'remoteAppBundleId', 'remoteCmuxWorkspace'];
+  const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath', 'remoteAppBundleId', 'remoteCmuxWorkspace', 'claudeConfigDir'];
   if (optional.includes(key)) return raw === '' || raw === null ? null : raw;
   // Stored as given (macOS); the runtime listens on the default outside 1024–65535.
   if (key === 'listenerPort') return Math.round(Number(raw) || 0);
@@ -1335,6 +1335,38 @@ export function readBackRows(settings) {
     // The token a script says hello with (DESIGN v2.63 E); null with none.
     token: typeof view.token === 'string' && view.token ? view.token : null,
     tokenNote: 'Scripts and devices that connect over the PowerUp protocol say hello with this token. Keep it private: it lets a local program send prompts and approve permissions.',
+    ...settingsFolderRows(view),
+  };
+}
+
+/** A folder path for comparing: trimmed, without trailing separators. */
+function folderKey(path) {
+  return String(path ?? '').trim().replace(/[\\/]+$/, '');
+}
+
+/** The Claude Code settings folder rows (DESIGN v2.71 E): the chosen
+ * folder or the default, the CLAUDE_CONFIG_DIR hint (only when this
+ * process sees it and it isn't the chosen folder already), the old place
+ * that still has PowerUp's hooks, and why a stored folder isn't used. */
+export function settingsFolderRows(view) {
+  const chosen = typeof view?.settingsFolder === 'string' && view.settingsFolder ? view.settingsFolder : null;
+  const home = view?.defaultFolder || '~/.claude';
+  const hint = typeof view?.envHint === 'string' && view.envHint.trim() ? view.envHint.trim() : null;
+  const showsHint = hint !== null && folderKey(hint) !== folderKey(chosen ?? home);
+  return {
+    folderLabel: 'Claude Code settings folder',
+    folder: chosen ?? `Default (${home})`,
+    folderValue: chosen,
+    // A stored folder that isn't a full path has no `settingsFolder`, but
+    // Use Default is how it is cleared (macOS enables it whenever
+    // claudeConfigDir is set).
+    canUseDefault: chosen !== null || Boolean(view?.folderProblem),
+    envHint: showsHint ? `Your terminal's CLAUDE_CONFIG_DIR is ${hint}` : null,
+    envHintFolder: showsHint ? hint : null,
+    previous: view?.previousSettingsPath
+      ? `Hooks are still in ${view.previousSettingsPath} (out of date there).`
+      : null,
+    folderProblem: view?.folderProblem || null,
   };
 }
 

@@ -84,6 +84,9 @@ pub enum UiCommand {
     /// Settings → Remote → Read-back's Remove Hooks: only PowerUp's
     /// entries go.
     RemoveHooks,
+    /// Settings → Remote → Read-back's Remove From Old Folder (DESIGN v2.71
+    /// F): PowerUp's entries leave the old settings file only.
+    RemoveOldHooks,
     /// Settings → Plugins' Rescan: read the profiles folder again (DESIGN
     /// v2.60).
     RescanProfiles,
@@ -297,6 +300,10 @@ pub enum Setting {
     /// The read-back listener's port, stored as given (macOS); one outside
     /// 1024...65535 listens on the default (DESIGN v2.58).
     ListenerPort(i64),
+    /// The Claude Code settings folder the hooks go into (DESIGN v2.71 F):
+    /// an absolute folder, or `None` (blank too) for Claude Code's home
+    /// folder. A folder that isn't absolute is refused, never stored.
+    ClaudeConfigDir(Option<String>),
 }
 
 /// Where a capture's words go.
@@ -538,6 +545,18 @@ pub struct UiReadBack {
     /// The listener token a protocol client says hello with (DESIGN v2.63
     /// E), shown read-only; null when there is none.
     pub token: Option<String>,
+    /// The chosen Claude Code settings folder (DESIGN v2.71 E); null is
+    /// the default.
+    pub settings_folder: Option<String>,
+    /// The default folder: Claude Code's home folder.
+    pub default_folder: Option<String>,
+    /// `CLAUDE_CONFIG_DIR` as this process sees it, only as a hint; null
+    /// when it isn't set.
+    pub env_hint: Option<String>,
+    /// An old settings file that still registers PowerUp's hooks.
+    pub previous_settings_path: Option<String>,
+    /// Why the stored folder isn't used (it isn't absolute).
+    pub folder_problem: Option<String>,
 }
 
 /// One target kind: whether it works on this system, and a word on it
@@ -891,6 +910,21 @@ mod tests {
         assert_eq!(command, UiCommand::InstallHooks);
         let command: UiCommand = serde_json::from_str(r#"{"type":"removeHooks"}"#).unwrap();
         assert_eq!(command, UiCommand::RemoveHooks);
+        let command: UiCommand = serde_json::from_str(r#"{"type":"removeOldHooks"}"#).unwrap();
+        assert_eq!(command, UiCommand::RemoveOldHooks);
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"updateSettings","changes":[{"key":"claudeConfigDir","value":"/home/me/.claude-work"},{"key":"claudeConfigDir","value":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::UpdateSettings {
+                changes: vec![
+                    Setting::ClaudeConfigDir(Some(String::from("/home/me/.claude-work"))),
+                    Setting::ClaudeConfigDir(None),
+                ]
+            }
+        );
         let command: UiCommand = serde_json::from_str(
             r#"{"type":"updateSettings","changes":[{"key":"listenerPort","value":5151}]}"#,
         )
@@ -912,10 +946,15 @@ mod tests {
             error: None,
             notice: Some(String::from("done")),
             token: Some(String::from("T0KEN")),
+            settings_folder: Some(String::from("/home/me/.claude-work")),
+            default_folder: Some(String::from("/home/me/.claude")),
+            env_hint: None,
+            previous_settings_path: Some(String::from("/home/me/.claude/settings.json")),
+            folder_problem: None,
         };
         assert_eq!(
             serde_json::to_string(&view).unwrap(),
-            r#"{"supported":true,"listening":true,"problem":null,"port":48738,"hooks":"outOfDate","settingsPath":"/home/me/.claude/settings.json","hookCommand":"\"/opt/PowerUp/powerup\" hook-relay","error":null,"notice":"done","token":"T0KEN"}"#
+            r#"{"supported":true,"listening":true,"problem":null,"port":48738,"hooks":"outOfDate","settingsPath":"/home/me/.claude/settings.json","hookCommand":"\"/opt/PowerUp/powerup\" hook-relay","error":null,"notice":"done","token":"T0KEN","settingsFolder":"/home/me/.claude-work","defaultFolder":"/home/me/.claude","envHint":null,"previousSettingsPath":"/home/me/.claude/settings.json","folderProblem":null}"#
         );
     }
 

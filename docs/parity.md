@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.70) say how each piece is built.
+later Tauri addenda (through v2.71) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -78,7 +78,7 @@ Status:
 | Prompt box: Send Prompt Box with an empty box presses Enter in the target (remote mode) | Same | Done | Remote mode: dictate with L2, then L1 with the box empty: the words are sent there and the Activity feed says "L1 … → pressed Enter in …" |
 | Dictate to Prompt Box types into the target without Enter (remote mode) | Same | Done | Remote mode: hold L2, speak: the words appear in the terminal, not sent, and the Activity feed says "L2 Trigger · Dictate → typed "…" into …" |
 | Remote → Accessibility prompt | Linux: Remote → On This Desktop (what this desktop allows, Use cmux, the uinput consent) | Differs: per desktop (the probe matrix in the [guide](windows-linux.md)) | On Sway: the unsupported message and Use cmux; on GNOME Wayland: the portal prompt, then typing |
-| Remote → Read-back (hooks, listener) | Remote → Read-back: listener dot, Port, hooks line, Install Claude Code Hooks, Remove Hooks | Differs: the token row has Copy but there is no Copy curl Test (DESIGN v2.63 E) | Install, start a new Claude Code session in the project folder, send a prompt: the bar goes amber, then the reply is spoken; Remove takes out only PowerUp's entries |
+| Remote → Read-back (hooks, listener, Claude Code settings folder) | Remote → Read-back: listener dot, Port, Claude Code settings folder (Choose…, a typed path, Use Default, the CLAUDE_CONFIG_DIR hint, Remove From Old Folder), hooks line, Install Claude Code Hooks, Remove Hooks | Differs: the token row has Copy but there is no Copy curl Test (DESIGN v2.63 E); the folder can also be typed, because the Linux dialog hides dot-folders (v2.71 E) | Install, start a new Claude Code session in the project folder, send a prompt: the bar goes amber, then the reply is spoken; Remove takes out only PowerUp's entries. Choose another folder: the note names its settings.json, Install writes only there, and the old folder reads "out of date there" until Remove From Old Folder |
 
 ## Text and input (CJK, IME)
 

@@ -866,7 +866,8 @@ Hook script (bash, chmod +x): body posts stdin to the listener without delaying
 Claude: `curl -s -o /dev/null --max-time 1 -X POST -H "Content-Type: application/json" -H "X-PowerUp-Token: TOKEN" --data-binary @- "http://127.0.0.1:PORT/event" & exit 0`
 — note stdin must be handed to curl before backgrounding (read into a var with
 `payload=$(cat)` then `--data-binary "$payload"` in the backgrounded curl; ALWAYS exit 0).
-install(): read ~/.claude/settings.json via JSONSerialization (invalid JSON →
+install(): read ~/.claude/settings.json (**superseded by v2.71**: the chosen
+Claude Code settings folder's settings.json) via JSONSerialization (invalid JSON →
 throw with clear message, DO NOT touch the file; missing file → start from {});
 back up to settings.json.powerup-backup-<timestamp-free counter n>; append to
 hooks.Stop, hooks.UserPromptSubmit, hooks.Notification a matcherless group
@@ -3033,7 +3034,8 @@ For #158 the `HookInstaller` API of v1.4, v1.10 and v2.2 keeps its shape:
 `hookCommand()` and `hookScriptBody(port:token:)` now return an optional
 (nil only when the core fails), `hookEvents` is a computed property, and
 `settingsBytes(fromCoreJSON:path:)` is new. What install and uninstall do
-to `~/.claude/settings.json`, the hook script and the install state are
+to `~/.claude/settings.json` (since v2.71, the chosen Claude Code settings
+folder's file), the hook script and the install state are
 unchanged, apart from the recorded differences of D (HK-417).
 For #159 the `RemoteControlService` API of v1.4 keeps its shape
 (`refreshStatus`, `sendText`, `sendKey`, `cmuxWorkspaces` of
@@ -7828,7 +7830,9 @@ code, used on Linux too, as `StdProcesses` already is.
   it before launch, under `cfg(any(windows, target_os = "linux"))`, with
   `WindowsHookHost { program: relay_program(..), ..Default::default() }`
   and `LoopbackSockets::new()`. That is the only place the real-path host
-  is built. Tests call it with sandboxed paths and mock sockets. Without
+  is built. (**v2.71 B**: `set_read_back` then points the host at the
+  chosen Claude Code settings folder; the host's own path stays the
+  default, and nothing else looks the real path up.) Tests call it with sandboxed paths and mock sockets. Without
   one there is no listener and no Install. `read_back()` reads it back.
 - `pub fn sanitized_port(port: i64) -> u16`: outside 1024...65535 it is
   `DEFAULT_LISTENER_PORT` (macOS `AppState.sanitizedPort`).
@@ -10194,3 +10198,208 @@ measurement: XInput reports four levels. They live in `gamepad.rs` and
 3. Linux: a DualSense without the udev rule shows a percent within a
    second or two, and the bolt while charging.
 4. Tune the bands if they read wrong against the pad's own light.
+
+# v2.71 addendum — The Claude Code settings folder for the hooks (#289)
+
+Issue #289, ADR 0018; no spec step. It builds on v1.4, v2.14 (the hooks
+merge), v2.58 (read-back in the Tauri app) and v2.63, and supersedes ADR
+0014 point 3, v1.4's "install(): read ~/.claude/settings.json" and v2.14's
+"always `~/.claude/settings.json`". It adds one core config key, one IPC
+setting, one IPC command and five `UiReadBack` fields. The hooks merge, the
+install-state rules, the `hooks/` fixtures and the FFI's install-state enum
+don't change. No dependency is new. **The change:** both apps have a
+"Claude Code settings folder" setting. Install, Remove, the hooks state
+line and the listener's refresh use `<folder>/settings.json`, and the old
+place is reported, never moved.
+
+**A. The config key `claudeConfigDir`.**
+
+- Core `AppConfig.claude_config_dir: Option<String>` (default `None`);
+  Swift `AppConfig.claudeConfigDir: String? = nil`; the FFI record
+  `CoreAppConfig.claude_config_dir` maps it both ways.
+- It reads with the `optional` rule: a string, empty reads as absent, null
+  or a wrong type is absent. It is kept verbatim (HK-159): the core never
+  trims or checks it, so a relative or Windows path round-trips as
+  written. It is written only when set.
+- In sorted-key order it sits between `audioOutputUID` and `claudePath`
+  (`claudeC` < `claudeP`). `every_key_is_written_in_scalar_order` sets it
+  and counts 37 keys.
+- `Tests/Fixtures/config/round-trip.json` pins it: kept between
+  `audioOutputUID` and `claudePath` with its slashes escaped; a Windows path
+  with its backslashes escaped; a relative value kept; empty, a number and
+  null left out.
+
+**B. Resolution** (private to each platform).
+
+- A trimmed absolute folder gives `folder/settings.json`. None or blank
+  gives the default. A stored value that isn't absolute gives the default
+  plus a problem line: "The Claude Code settings folder "<value>" isn't a
+  full path, so PowerUp uses ~/.claude (macOS) / the default (Windows and
+  Linux). Choose the folder again."
+- macOS: `HookInstaller.settingsURL(folder:)`, with `defaultSettingsURL`
+  as the default. **Test guard:** while `settingsURLOverride` is set, a
+  folder outside `FileManager.default.temporaryDirectory` resolves to the
+  override. Paths are compared standardized, symlinks resolved and the
+  `/private` prefix dropped (`HookInstaller.standardPath`), so a sandbox
+  under `/var/folders` counts as inside however it is spelled.
+  `AppState.claudeSettingsURL` resolves the stored value.
+- Tauri: `ReadBack` keeps `home_settings`, the path `ReadBack::new` was
+  given in `hooks.settings` (`real_settings_path()` only in `main.rs`, a
+  sandbox in tests). `ReadBack::use_settings_folder(folder)` sets
+  `hooks.settings` to `folder/settings.json` for an absolute folder (Rust's
+  `Path::is_absolute`, so `C:\…` on Windows and `/…` elsewhere), else back
+  to `home_settings`, with `Err(folder_refusal(..))` for a relative one.
+  `Runtime::set_read_back` applies the stored folder at once, before
+  `launch`'s first `sync_listener`. Neither `runtime.rs` nor `readback.rs`
+  calls `real_settings_path`.
+- `CLAUDE_CONFIG_DIR` never picks the file (ADR 0018 point 2). Neither
+  app sets or removes it for the sessions it starts (the Claude driver's
+  `remove_environment` is empty; macOS `ClaudeService.childEnvironment`
+  starts from the process environment), so they inherit PowerUp's own
+  (ADR 0018 point 6).
+
+**C. Which calls follow it.** Install, Remove, the hooks state line,
+macOS `syncListener`'s script rewrite (now
+`AppState.refreshHookScriptIfInstalled(port:token:)`, which checks
+`isInstalled` and `installState` against the chosen file) and Tauri
+`sync_listener`'s `refresh_config`. **Old-folder hooks after a port
+change, the same on every OS:** they share the hook script (macOS) or the
+relay configuration (Tauri) with the chosen folder's hooks, and both
+refreshes check only the chosen file, so a port change refreshes the shared
+file only while the chosen folder registers PowerUp. A port change before
+Install in the new folder leaves the old folder's hooks on the old port
+(`testTheListenerLeavesTheScriptAloneWhenOnlyAnOldFolderHasHooks` pins it on
+macOS); Install in the new folder rewrites the shared file. The one
+difference: Remove in the chosen folder deletes the relay configuration on
+Windows and Linux (D), while macOS keeps the hook script. A folder change in Tauri
+`update_settings` calls `use_settings_folder`, then `refresh_config` for
+the current port and token (it never writes the settings file), clears
+`hooks_notice` and `hooks_error`, and sends `SettingsChanged`. Moving the
+folder never edits a settings file.
+
+**D. The install list.**
+
+- Tauri: `WindowsHookHost::settings_record()` is `hook-settings.txt` beside
+  `command_record` (`SETTINGS_RECORD_NAME`); a record named
+  `hook-command-dev.txt` gets `hook-settings-dev.txt`. One absolute path
+  per line, written 0600 through the atomic writer. `install` adds
+  `settings` to it; `uninstall` takes it off (and still removes the relay
+  configuration and the command record, so hooks left in an old folder go
+  quiet); an empty list is no file. `recorded_settings()` reads it.
+  `registers(path)` is `is_registered` for another file (false when it
+  can't be read or isn't JSON). `uninstall_from(path)` removes only
+  PowerUp's entries from another file with the same backup, symlink and
+  atomic rules, takes it off the list, and leaves the relay configuration,
+  the command record and `settings` alone. The struct's fields don't
+  change.
+- macOS: `HookInstaller.settingsRecordURL()` is
+  `<supportDirectory>/hook-settings-path.txt`, the same format.
+  `install(port:token:settingsURL:)` adds its file after the merge
+  (`recordSettings`); `uninstall(settingsURL:)` takes it off
+  (`forgetSettings`), a missing file included. A failed list write is
+  ignored: it only loses the old-place line.
+
+**E. The old place.**
+
+- `previous = the first of (the list, then the home default if the list
+  doesn't name it) that isn't the chosen file and still registers PowerUp`
+  (Tauri `ReadBack::previous_settings`, macOS
+  `HookInstaller.previousSettingsURL(current:)`). Files compare equal
+  when their paths are equal or both canonicalize to one file (Tauri
+  `hooks::same_file`), or when their standardized paths match (macOS).
+  **Differs from the plan:** the home default is always a candidate, not
+  only without a list, so hooks installed before this change are still
+  found after a later Install elsewhere.
+- `UiReadBack` gains `settingsFolder` (the chosen absolute folder, or
+  null), `defaultFolder` (`home_settings`' folder), `envHint`
+  (`CLAUDE_CONFIG_DIR` as the process saw it at start, or null; the
+  runtime's `set_config_dir_hint` lets tests set it), `previousSettingsPath`
+  and `folderProblem`.
+- `view.js` `settingsFolderRows(view)` (spread into `readBackRows`):
+  `folderLabel`, `folder` (the chosen folder or `Default (<defaultFolder>)`,
+  `~/.claude` without one), `folderValue`, `canUseDefault`, `envHint`
+  (shown only when it isn't the folder in use, trailing separators
+  ignored), `envHintFolder`, `previous` and `folderProblem`. The existing
+  note already names `settingsPath`, which is now the chosen file.
+- macOS SettingsView, Remote → Read-back, above the hooks line: the
+  folder (or "Default (~/.claude)"), **Choose…** (an `NSOpenPanel` that
+  shows hidden files and starts at the folder in use) and **Use Default**;
+  the problem line; the hint with **Use It**; and, in orange, the old-place
+  line with **Remove From Old Folder**. The caption names the chosen file.
+  The tab refreshes on a change of `claudeConfigDir`.
+- Tauri Settings, Remote → Read-back (only when read-back is supported, so
+  never on a Mac build, ADR 0014 point 4): the same rows, with
+  **Choose…** (`tauri.dialog.open({directory: true})`) and a typed path
+  with **Use This Folder**, because GTK's dialog hides dot-folders. All
+  drawn with `textContent`. No capability change: `dialog:allow-open` is
+  already granted.
+
+**F. IPC.** `Setting::ClaudeConfigDir(Option<String>)` (key
+`claudeConfigDir`): blank is `None`; an absolute folder is stored trimmed;
+a relative one is refused in both `apply_setting` (never stored, nothing
+changes) and `update_settings` (`hooks_error` is
+`readback::typed_folder_refusal`: "\"<value>\" isn't a full path. Choose
+the Claude Code settings folder with Choose…, or type its full path." It
+claims no fallback, because the folder in use stays; B's `folder_refusal`
+is only the stored value's problem line). `view.js` enables Use Default
+when a folder is chosen or `folderProblem` is set, so a stored relative
+value can be cleared (macOS enables it whenever `claudeConfigDir` is set).
+`settingValue('claudeConfigDir', '')` is null. `UiCommand::RemoveOldHooks`
+(`removeOldHooks`) runs `ReadBack::remove_old` through `hooks_done`: the
+notice and the System entry are `hooks_removed_from(path)`; with no old
+place it only sends `SettingsChanged`. macOS: `AppState.setClaudeSettingsFolder(_:)`
+(the same refusal, returned for Settings), `chooseClaudeSettingsFolder()`,
+`previousClaudeSettingsURL()` and `removeHooksFromPreviousFolder()`.
+
+**G. Strings.** "Claude Code settings folder", "Default (~/.claude)" (Tauri:
+`Default (<home folder>)`), "Your terminal's CLAUDE_CONFIG_DIR is …",
+"Hooks are still in <path> (out of date there).", "Remove From Old Folder",
+"Claude Code hooks removed from <path>.", and the refusals of B.
+
+**H. Tests.**
+
+- Core: the round-trip cases of A through `config_round_trip_cases`, and
+  `every_key_is_written_in_scalar_order`.
+- Swift: `ConfigFixtureTests.testConfigRoundTripTable` (the same cases),
+  `CoreConfigBridgeTests` (the field crosses the bridge),
+  `HookInstallerTests` (resolution, the override guard with a `/private`
+  spelling, the list, the old place after B→C and Install in C, the home
+  file without a list, a file that isn't JSON), the new
+  `AppStateHooksFolderTests` through `AppStateTestEnvironment` (Install
+  into the chosen folder only, a refused folder, the move leaves B and
+  reports it, Remove From Old Folder keeps a foreign hook and backs up,
+  back to the default, Remove follows the folder, the script refresh
+  follows the chosen folder and ignores an old one), and
+  `HermeticStorageTests` (the guard, the list under the sandbox, and a scan
+  forbidding `NSHomeDirectory`, `homeDirectoryForCurrentUser`, a `"~` or
+  `"/Users/` literal or `/.claude"` on a line that sets or resolves the
+  folder).
+- Platform crate `tests/hooks.rs`: the list on install and remove, the dev
+  record's own list, `uninstall_from` keeping a foreign hook, the backup,
+  the relay configuration and the record, a file that isn't JSON left
+  alone, a symlinked old file staying a link (unix), and the list written
+  0600 (unix).
+- App `tests/readback.rs`: the folder moves `settingsPath` and Install
+  writes only there; back to the default shows the old place and
+  `removeOldHooks` clears only it; B→C keeps B reported, Remove in C too;
+  a relative folder refused kindly; a stored relative folder shows the
+  problem and Use Default clears it; the stored folder applies at launch and a port change refreshes
+  its relay configuration; coming back to a folder refreshes it; the hint
+  never picks the file; and `the_runtime_never_looks_up_the_real_settings_path`.
+  `no_test_builds_the_real_hooks_host` still covers every host literal.
+- `ipc.rs` `read_back_commands_and_shapes`: the setting, the command and the
+  new fields' camelCase names. Node `view.test.js`: the folder rows.
+- Ledger: HK-449, with notes on HK-196, HK-360 and HK-437.
+
+**I. Left for the maintainer.**
+
+1. On macOS, Windows and Linux: start Claude Code with
+   `CLAUDE_CONFIG_DIR=<folder>`, choose that folder in Settings, Install,
+   and check that one turn reaches PowerUp (the light, the spoken reply).
+   That Claude Code reads hooks from `<CLAUDE_CONFIG_DIR>/settings.json` is
+   not verified here.
+2. The macOS open panel shows `~/.claude`-style dot-folders and starts in
+   the folder in use; the Tauri dialog and the typed path work on Windows
+   and on GNOME and KDE.
+3. Start PowerUp from a terminal that sets `CLAUDE_CONFIG_DIR` on Linux:
+   the hint shows, and Use It picks it.

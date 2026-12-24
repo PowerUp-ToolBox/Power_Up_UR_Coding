@@ -48,6 +48,10 @@ pub struct AppConfig {
     pub on_device_recognition: bool,
     pub audio_input_uid: Option<String>,
     pub audio_output_uid: Option<String>,
+    /// The Claude Code settings folder the hooks go into, kept verbatim;
+    /// `None` is Claude Code's home folder, `~/.claude` (DESIGN v2.71 A).
+    /// Each platform resolves it: only an absolute folder counts.
+    pub claude_config_dir: Option<String>,
     /// The Controller slot's pin; `None` is Automatic (DESIGN v2.7 B).
     pub controller_device_id: Option<String>,
     /// The profile the person picked by hand for a controller, by its
@@ -131,6 +135,7 @@ impl Default for AppConfig {
             on_device_recognition: false,
             audio_input_uid: None,
             audio_output_uid: None,
+            claude_config_dir: None,
             controller_device_id: None,
             controller_profiles: BTreeMap::new(),
             haptics_enabled: true,
@@ -265,6 +270,7 @@ pub fn load_config(bytes: &[u8]) -> ConfigLoad {
         on_device_recognition: flag("onDeviceRecognition", defaults.on_device_recognition),
         audio_input_uid: optional("audioInputUID"),
         audio_output_uid: optional("audioOutputUID"),
+        claude_config_dir: optional("claudeConfigDir"),
         controller_device_id: optional("controllerDeviceID"),
         controller_profiles: get("controllerProfiles")
             .and_then(Decoded::as_string_map)
@@ -330,6 +336,8 @@ struct ConfigFile<'a> {
     audio_input_uid: Option<&'a str>,
     #[serde(rename = "audioOutputUID", skip_serializing_if = "Option::is_none")]
     audio_output_uid: Option<&'a str>,
+    #[serde(rename = "claudeConfigDir", skip_serializing_if = "Option::is_none")]
+    claude_config_dir: Option<&'a str>,
     #[serde(rename = "claudePath", skip_serializing_if = "Option::is_none")]
     claude_path: Option<&'a str>,
     #[serde(rename = "controlMode")]
@@ -431,6 +439,7 @@ pub fn encode_config(config: &AppConfig) -> Result<String, CoreError> {
         acp_custom_command: &config.acp_custom_command,
         audio_input_uid: config.audio_input_uid.as_deref(),
         audio_output_uid: config.audio_output_uid.as_deref(),
+        claude_config_dir: config.claude_config_dir.as_deref(),
         claude_path: config.claude_path.as_deref(),
         control_mode: &config.control_mode,
         controller_device_id: config.controller_device_id.as_deref(),
@@ -528,6 +537,7 @@ mod tests {
             tts_voice_id: Some("v".into()),
             audio_input_uid: Some("i".into()),
             audio_output_uid: Some("o".into()),
+            claude_config_dir: Some("/k".into()),
             controller_device_id: Some("d".into()),
             controller_profiles: BTreeMap::from([("d".into(), "acme-pad".into())]),
             remote_cmux_workspace: Some("w".into()),
@@ -542,7 +552,7 @@ mod tests {
             .filter(|line| line.starts_with("  \"") && !line.starts_with("   "))
             .filter_map(|line| line.split('"').nth(1))
             .collect();
-        assert_eq!(keys.len(), 36, "{keys:?}");
+        assert_eq!(keys.len(), 37, "{keys:?}");
         let mut sorted = keys.clone();
         sorted.sort_unstable();
         assert_eq!(keys, sorted);
