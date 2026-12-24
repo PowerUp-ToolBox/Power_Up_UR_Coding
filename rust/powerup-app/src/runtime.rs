@@ -457,7 +457,7 @@ const CAPTURE_HAPTIC: (f64, f64) = (0.5, 0.05);
 const ERROR_BUZZ: (f64, f64) = (0.9, 0.06);
 const ERROR_BUZZ_GAP: Duration = Duration::from_millis(140);
 
-/// Settings → Buttons' test mode while it is on (DESIGN v2.55): the core's
+/// The button editor's test mode while it is on (DESIGN v2.55): the core's
 /// test state and the last press reported.
 #[derive(Debug, Clone, Default)]
 struct TestMode {
@@ -598,7 +598,7 @@ pub struct Runtime<
     battery: BTreeMap<String, PadPower>,
     /// Which control owns a hold-to-talk capture (the core's hold rule).
     hold: HoldState,
-    /// Settings → Buttons' test mode (DESIGN v2.55): `None` when off. While
+    /// The button editor's test mode (DESIGN v2.55): `None` when off. While
     /// on, presses step this state instead of `hold` and nothing runs.
     test_mode: Option<TestMode>,
     /// The light last shown: the slot, the status and the setting.
@@ -649,7 +649,8 @@ pub struct Runtime<
     /// that don't set one: no listener and no Install.
     read_back: Option<ReadBack>,
     /// Why the last Install or Remove Hooks failed, and what the last one
-    /// that worked did, for Settings → Remote → Read-back.
+    /// that worked did, for Settings → Where Input Goes → Claude Code
+    /// Hooks.
     hooks_error: Option<String>,
     hooks_notice: Option<String>,
     /// `CLAUDE_CONFIG_DIR` as this process saw it at start, shown only as
@@ -1728,7 +1729,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         out
     }
 
-    /// Settings → Buttons' Test buttons (DESIGN v2.55). Turning it on is
+    /// The button editor's Test buttons (DESIGN v2.55). Turning it on is
     /// refused while a capture runs or is being transcribed, so a live hold
     /// keeps its release; the window hears `test: None` and a notice.
     /// Turning it off drops the test state: a control still held then
@@ -3490,7 +3491,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.config.control_mode == "remote"
     }
 
-    /// Settings → Remote: the target kinds this system offers and cmux.
+    /// Settings → Where Input Goes: the target kinds this system offers
+    /// and cmux.
     fn remote_view(&self) -> UiRemote {
         let capabilities = self
             .linux
@@ -3509,8 +3511,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     // MARK: Hook read-back (DESIGN v2.58)
 
-    /// Settings → Remote → Read-back. The hooks' state is read here, when
-    /// Settings is built, never per poll.
+    /// Read-back (Where Input Goes → Claude Code Hooks and Plugins → Local
+    /// Listener). The hooks' state is read here, when Settings is built,
+    /// never per poll.
     fn read_back_view(&self) -> UiReadBack {
         let Some(read_back) = self.read_back.as_ref() else {
             return UiReadBack {
@@ -4007,12 +4010,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .collect()
     }
 
-    /// Settings → Buttons' profiles, each with the mapping its presses
-    /// resolve to: the built-ins (the gamepads, the keyboard, then the media
-    /// keys, DESIGN v2.62 D), then the profiles folder's files in load
-    /// order (DESIGN v2.60 D), then each connected registered device's
-    /// profile, newest first (DESIGN v2.63 D), each with the layout it
-    /// brought until one is stored and no picture.
+    /// The button editor's profiles (the device chips), each with the
+    /// mapping its presses resolve to: the built-ins (the gamepads, the
+    /// keyboard, then the media keys, DESIGN v2.62 D), then the profiles
+    /// folder's files in load order (DESIGN v2.60 D), then each connected
+    /// registered device's profile, newest first (DESIGN v2.63 D), each
+    /// with the layout it brought until one is stored and no picture.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
         let slot_profile = self.slot_pad().map(|pad| self.applied_profile(&pad));
         let slot_registered = self
@@ -4106,7 +4109,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .find(|pad| &pad.id == slot)
     }
 
-    /// Settings → Buttons' Profile for this controller (DESIGN v2.61 F):
+    /// The button editor's Profile for this controller (DESIGN v2.61 F):
     /// for the gamepad in the slot, what it uses, what was picked, and
     /// what can be: the three gamepad built-ins, then each file with
     /// element bindings that is on, or that it uses now.

@@ -892,7 +892,7 @@ fn a_stored_mapping_overrides_the_registered_default() {
         .flatten()
         .find(|profile| profile["id"] == "fake-pedal")
         .cloned()
-        .unwrap_or_else(|| panic!("no Buttons tab"));
+        .unwrap_or_else(|| panic!("no device chip for the pedal"));
     assert_eq!(tab["source"], "registered");
     assert_eq!(tab["inUse"], true);
     assert_eq!(tab["mapping"]["pedal"]["kind"], "pushToTalk");

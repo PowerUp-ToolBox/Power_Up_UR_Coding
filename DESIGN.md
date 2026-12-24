@@ -370,10 +370,12 @@ Behavior spec:
 @main struct PowerUpApp: App   // @StateObject AppState
 ```
 - `WindowGroup("PowerUp")` → `MainView().environmentObject(appState)` (+ its sub-objects as environmentObjects: configStore, controller, speech, tts, claude — inject ALL so views can observe any of them directly), min size 980×640.
-- `Settings` scene → `SettingsView()` with the same environment objects.
+- `Settings` scene → `SettingsView()` with the same environment objects. *(Superseded by v2.72 F.6, ADR 0019: there is no Settings scene; `WindowGroup("PowerUp", id: "main")` is the only scene, and the app menu's Settings… item (`SettingsMenuItem`) opens a drawer in the main window.)*
 - `.commands`: an app menu item "New Claude Session" (⌘N → appState.newSession()).
 
 ## Modules: MainUI / SettingsUI
+
+*(Superseded by v2.72, ADR 0019, where this places things and for the look: the main window is the Device first window (v2.72 A–D) with the v2.72 B tokens, and Settings is a drawer with five sections (v2.72 E–G), not a `TabView`; Buttons is no longer a section, its editor is always on screen. The rows' content is kept where v2.72 G lists it.)*
 
 Aesthetic: dark, premium "gamer-meets-developer" look. Dark gradient background
 (near-black blue), one accent (electric blue #3B82F6-ish), monospaced font for
@@ -390,10 +392,10 @@ capabilities (SF Symbols, gradients, materials). No external assets.
 
 **ComponentViews.swift**: the reusable bits used above (StatusPill, ControllerCard, BatteryGauge, TranscriptBubble, ToolRow, PTTIndicator, MappingLegendRow, card/background styles). Keep every view small. *(Amended by v2.59: the transcript views are gone; `ReplyText` draws the Last reply card's body.)*
 
-**SettingsView.swift** — `struct SettingsView: View`: `TabView` with tabs:
+**SettingsView.swift** — `struct SettingsView: View`: `TabView` with tabs *(superseded by v2.72 G: the drawer sections Devices, Voice, Where Input Goes, Feedback and Plugins; no `TabView`, no Buttons tab)*:
 - General: project dir (path + Choose…), model Picker (default/sonnet/opus/haiku/fable), permission mode Picker with one-line explanations (acceptEdits recommended; bypassPermissions row in red "auto-approves everything"), claude binary path override (TextField + auto-detected path shown), session id (read-only) + "New Session" button.
 - Voice: TTS enabled toggle, voice Picker from `tts.availableVoices`, rate Slider (0.3–0.7), max spoken chars Stepper, "Test voice" button; STT locale TextField ("en-US"), on-device toggle, speech auth status + "Request permissions" button.
-- Buttons: embeds `MappingView()`.
+- Buttons: embeds `MappingView()`. *(Superseded by v2.72 A.4 and C: the button editor is in the main window.)*
 - Feedback: haptics toggle, light bar toggle.
 
 **MappingView.swift** — `struct MappingView: View`: a List/Table of all `ControllerButton.allCases`: symbol + name | Picker of actions (none/pushToTalk/approve/reject/interrupt/stopSpeaking/replayLastReply/toggleTTS/newSession/showWindow/sendPrompt) | when `.sendPrompt`, an inline TextField editing the prompt text. Footer: "Reset to Defaults" button → `configStore.resetMappingToDefault()`. Live-highlight rows while their physical button is held (observe `controller` via a lightweight `@Published` last-pressed passthrough is NOT in the contract — instead highlight via `onButtonDown` is owned by AppState; MappingView just shows static rows. Keep it simple.). Edits write straight to `configStore.config.mapping`.
@@ -6410,7 +6412,9 @@ portal: `Capabilities.keys` is `unavailable`.
   (`linuxKeys`).
 - **Settings → Buttons → Keys.** The tab says "Unavailable — this desktop
   doesn't let apps hear the F13–F24 keys from the background" in place of
-  "Off" (`profileStatus`).
+  "Off" (`profileStatus`). (**Superseded by v2.72 C.1 and J**: the
+  button editor's notice is `profileOff`'s Linux note and the device chip
+  says "Unavailable here"; `profileStatus` is removed.)
 - **The saved setting.** It stays as it was, so the keys come back on a
   desktop that has the portal.
 
@@ -7385,8 +7389,9 @@ remote mode now works there, without hook read-back (G).
 cmux, app, frontmost:
 
 - cmux: available when a status check found it (PONG); before the first
-  check "PowerUp checks for cmux when this tab opens."; else the check's
-  detail.
+  check "PowerUp checks for cmux when this tab opens." (**superseded by
+  v2.72 I**: "PowerUp checks for cmux each time Where Input Goes
+  opens."); else the check's detail.
 - Windows: app and frontmost available; both notes name the elevated-window
   limit (Windows refuses typing into a window that runs as administrator
   unless PowerUp does too).
@@ -8766,7 +8771,9 @@ media key keeps playing music and changing the volume.
   - Settings → Devices → Media Keys' toggle is disabled with the reason
     (`view.js`'s `linuxMediaKeys`).
   - Buttons → Media Keys says "Unavailable — this desktop doesn't let apps
-    take the media keys" (`profileStatus`).
+    take the media keys" (`profileStatus`). (**Superseded by v2.72 C.1
+    and J**: `profileOff`'s Linux note and the chip's "Unavailable
+    here"; `profileStatus` is removed.)
   - Settings → Plugins shows `profile:media-keys` unavailable: "this
     desktop doesn't let apps take the media keys."
   - The saved setting is left as it is.
@@ -10536,8 +10543,9 @@ rules are kept unless this addendum says otherwise):
   control's own Button with its accessibility label are kept;
 - v2.55 C/D's test strip placement and v2.55 E's off triggers (H.4 adds to
   them; v2.55's meaning is kept);
-- v2.56 F (the cmux workspace list is refreshed on each opening of Where
-  Input Goes);
+- v2.56 E's cmux note before the first check (its new words are in I)
+  and v2.56 F (the cmux workspace list is refreshed on each opening of
+  Where Input Goes);
 - v2.58 E (Tauri reads Settings at start and on every change, H.3; the
   read-back rows are split between Where Input Goes and Plugins, G);
 - v2.60 E (the Profiles folder header moves into Plugins → Profiles);
@@ -10598,8 +10606,9 @@ Top to bottom:
 3. **Banners**, full width, in the warning style (warn background, warn
    border, warn text); a destructive request has a listening-red border.
    The permission banner keeps its ids (`#permission`,
-   `#permission-title`, `#permission-detail`, `#permission-allow`,
-   `#permission-deny`), roles and pinned text. macOS's
+   `#permission-icon`, `#permission-text`, `#permission-legend`,
+   `#permission-deny`, `#permission-allow`), roles (`role=alertdialog`,
+   `aria-labelledby="permission-text"`) and pinned text. macOS's
    `RemoteAXWarningBanner` takes the same style and gains an "Open Where
    Input Goes" button. While a drawer is open the permission banner moves
    into it (F.4).
@@ -10801,10 +10810,16 @@ under reduced motion (Tauri `prefers-reduced-motion`; macOS
 1. **Open** from a footer entry, from ⌘, (macOS) or Ctrl+, (Tauri), from
    Quick switches' "Presses go to", from the Accessibility banner's button
    and from the pointers the app draws ("Local Listener ›"). ⌘, and Ctrl+,
-   open the last section used, Devices the first time. Opening the section
-   already open, or ⌘, / Ctrl+, while a drawer is open, moves focus to the
-   drawer title and changes nothing else (no toggle). Opening sets test
-   mode off (H.4).
+   open the last section used, Devices the first time. Opening moves focus
+   into the drawer: Tauri focuses `#drawer-title` (an `h2` with
+   `tabindex="-1"`); macOS puts VoiceOver focus on the title
+   (`@AccessibilityFocusState`) and keyboard focus on **Done**
+   (`@FocusState`, set on the next turn of the main queue, once the
+   panel's buttons are in the tree), since a title is not a key-view stop
+   and the prompt field under the scrim is disabled. Opening the section
+   already open, or ⌘, / Ctrl+, while a drawer is open, moves focus the
+   same way and changes nothing else (no toggle; macOS bumps
+   `drawerFocusRequest`, F.7). Opening sets test mode off (H.4).
 2. **Close** with Done, a click on the scrim, or Escape (F.5). Focus goes
    back to the control that opened it (Tauri: the opener element if it is
    still in the document, else `#prompt`; macOS: the footer entry).
@@ -10848,49 +10863,68 @@ under reduced motion (Tauri `prefers-reduced-motion`; macOS
      attached. Otherwise the event passes on (an input method cancels its
      composition; an open panel cancels). `.keyboardShortcut(.cancelAction)`
      is not used (key-equivalent routing traps on macOS 26).
-6. **macOS Settings without a Settings scene.** Exactly two callers
-   reopen a closed main window through `reopenMainWindow()`: the ⌘,
-   chord and `showWindow()`. `openSettings(_:)` never reopens, and the
-   menu item opens the window itself, so the menu item and the reopen
-   closure can't call each other in a loop.
-   - `CommandGroup(replacing: .appSettings) { SettingsMenuItem(appState:
-     appState) }`: a small `View` with `@Environment(\.openWindow)` and an
-     `@ObservedObject var appState` passed in by `PowerUpApp` (a view
-     inside `.commands` does not inherit the scene's environment objects,
-     so it is never an `@EnvironmentObject`). Its "Settings…" button (⌘,
-     display only) calls `appState.openSettings(nil)` and then, when
-     `appState.mainWindow == nil`, `openWindow(id: "main")` itself. It
-     never calls `reopenMainWindow()`.
-   - `AppState.mainWindow` is a `weak var` that the main window registers
-     (`registerMainWindow(_:)`, from a window accessor) and that clears on
-     `NSWindow.willCloseNotification`.
-   - The ⌘, chord (`KeyboardCommand.openSettings`) calls
-     `openSettings(nil)` and then, with no main window, calls
-     `reopenMainWindow()`, a closure AppState holds (default: call the
-     main window's `openWindow(id: "main")`, which `MainWindowHooks`
-     captures into `AppState.mainWindowOpener` when the window appears, so
-     no AppKit menu routing runs; before any window captured one, perform
-     the app menu's "Settings…" item, found by its `,` key equivalent,
-     through `NSApp.sendAction`, which runs `SettingsMenuItem`'s button and
-     so `openWindow(id: "main")`; tests inject their own, and
-     `AppStateTestEnvironment.makeAppState` injects a no-op). The menu
-     item's second `openSettings(nil)` changes nothing (F.1).
-   - The main window disallows AppKit tabbing
-     (`NSWindow.allowsAutomaticWindowTabbing = false`, `tabbingMode =
-     .disallowed`, set when it registers): the drawer state is app-wide, so
-     a second tabbed window would draw the same drawer untracked.
-   - `showWindow()` (the pad's Show Window action) uses the same
-     `reopenMainWindow()` when `mainWindow` is nil.
+6. **macOS Settings without a Settings scene.** Every way into a drawer
+   goes through `openSettings(_:reopeningWindow:)` (F.7), which ends by
+   showing the main window: a registered one is brought to the front
+   (`NSApp.activate(ignoringOtherApps: true)`, deminiaturized if needed,
+   `makeKeyAndOrderFront`); with none, and `reopeningWindow` true (the
+   default), it calls `reopenMainWindow()`. So the ⌘, chord
+   (`KeyboardCommand.openSettings` → `openSettings(nil)`) reopens a
+   closed window; the other callers (the footer entries, Quick switches'
+   "Presses go to", the banners' and pointers' buttons) sit in the open
+   window and pass the default too. Only the Settings… menu item passes
+   `reopeningWindow: false`, because it opens the window itself; so the
+   menu item and the reopen closure can't call each other in a loop.
+   - `CommandGroup(replacing: .appSettings) { SettingsMenuItem()
+     .environmentObject(appState) }`: a small `View` with
+     `@Environment(\.openWindow)` and `@EnvironmentObject var appState`.
+     A view inside `.commands` does not inherit the scene's environment
+     objects, so `PowerUpApp` injects AppState with `.environmentObject`
+     there. Its "Settings…" button (⌘, display only, v2.6 C) notes
+     whether `appState.mainWindow` is nil, calls
+     `appState.openSettings(nil, reopeningWindow: false)`, and then, when
+     the window was closed, `openWindow(id: "main")`. It never calls
+     `reopenMainWindow()`.
+   - `reopenMainWindow` is a closure AppState holds (a `lazy var`; tests
+     inject their own, and `AppStateTestEnvironment.makeAppState` injects
+     a no-op). Its default, `openMainWindowDirectly()`, calls
+     `AppState.mainWindowOpener`: the main window's `openWindow(id:
+     "main")`, which `MainWindowHooks` captures when the window appears,
+     so no AppKit menu routing runs. Before any window captured one (a
+     launch that never showed the window), it performs the app menu's
+     "Settings…" item, found by its `,` key equivalent, through
+     `NSApp.sendAction`, which runs `SettingsMenuItem`'s button and so
+     `openWindow(id: "main")`. On that path the menu item's
+     `openSettings(nil, reopeningWindow: false)` finds the drawer the
+     caller already opened and only moves focus (F.1).
+   - `AppState.mainWindow` is a `private(set) weak var` that the main
+     window registers (`registerMainWindow(_:)`, from `MainWindowHooks`'s
+     window accessor; nil in a test). Registering disallows AppKit
+     tabbing (`NSWindow.allowsAutomaticWindowTabbing = false`,
+     `tabbingMode = .disallowed`: the drawer state is app-wide, so a
+     second tabbed window would draw the same drawer untracked) and
+     observes the window: `NSWindow.willCloseNotification` clears
+     `mainWindow`, closes the drawer and turns test mode off;
+     `didResignKeyNotification` calls `windowResignedKey()` (H.4).
+   - `showWindow()` (the pad's Show Window action) brings a registered
+     window to the front; with none it calls `reopenMainWindow()` and
+     then `closeSettings()`, since the menu-item fallback opens the drawer
+     on the way: Show Window shows only the window.
    - `openSettingsWindow()` is removed, and so is the Settings scene.
 7. **AppState** (macOS): `enum SettingsSection: String, CaseIterable {
    devices, voice, input, feedback, plugins }` (raw values are
    `ViewLogic.settingsSections` ids, pinned by a test);
    `@Published private(set) var shownSection: SettingsSection?`;
    `private(set) var lastSection: SettingsSection`;
-   `openSettings(_ section: SettingsSection?)` (nil means `lastSection`;
-   sets `shownSection` and `lastSection`; `setButtonsTestMode(false)`;
-   brings an existing main window to the front; it never reopens a closed
-   one, F.6); `closeSettings()`;
+   `@Published private(set) var drawerFocusRequest: Int`;
+   `openSettings(_ section: SettingsSection?, reopeningWindow: Bool =
+   true)` (`setButtonsTestMode(false)`; with a drawer shown and `section`
+   nil or the shown one, it bumps `drawerFocusRequest`, which the panel
+   observes to move focus in, F.1, and changes nothing else; otherwise
+   it sets `shownSection` and `lastSection` to `section`, nil meaning
+   `lastSection`; then it brings the main window to the front, or with
+   none and `reopeningWindow` true calls `reopenMainWindow()`, F.6);
+   `closeSettings()` (nothing when no drawer shows);
    `windowResignedKey()` (test mode off). The drawer overlay is its own
    subview observing AppState, so `MainView` does not re-render on a
    section change (v1.3 C). A `ButtonsEditorState` (`@MainActor`
@@ -11015,6 +11049,7 @@ Registered Devices).
 | "Edit in Settings → Buttons", "Open Settings → Buttons to assign them." | the main window's words: "Click a button on the picture to change it." | `ComponentViews.swift:690`, `MainView.swift:515` (M) |
 | "…in Buttons → Keys" / "…in Buttons → Media Keys" / "…Settings → Buttons → Media Keys…" | "…by picking Keys / Media Keys at the top of the window" | `settings.js:240/245` (T), `SettingsView.swift:686/736` (M) |
 | "Off — turn on in Settings → Devices" in `MappingView.swift:81` | removed: C.1's `profileOff` notice with its Turn On button replaces the caption | (M) |
+| "PowerUp checks for cmux when this tab opens." (v2.56 E, before the first cmux check) | "PowerUp checks for cmux each time Where Input Goes opens." | `powerup-app/src/remote.rs` (`remote_targets`, and its test) |
 
 Unchanged: "Settings → Devices", "Settings → Voice", every "System
 Settings" string, cmux's own "Settings → Automation", and the generated
@@ -11080,7 +11115,9 @@ docs change of the same stack.
   `ViewLogic.pictureHint(testMode:)`.
 - Changed: `controller-chip.json` (the empty-slot help, I).
 - `view.js` also exports `isCloseKey(event)` (F.5), unit-tested in
-  `view.test.js`. `ViewLogic` gains `profileTabs` and
+  `view.test.js`. It no longer exports `profileStatus` (the old tab
+  row's word, played by no fixture): `profileOff` (C.1) and the chips'
+  `status` say it now, and its `view.test.js` cases are gone. `ViewLogic` gains `profileTabs` and
   `profileTabTitle(id:displayName:)` (moved from `MappingView.tabs`) and
   `BatteryReading`, and stays Foundation-only.
 
@@ -11097,11 +11134,22 @@ pins the field's wire name. The Tauri and macOS layouts add their own
 tests (markup guards: every `$('id')` exists in `index.html` or an
 allowlist, no `style=` or `innerHTML`, the dialog and radiogroup roles;
 `KeyboardCommandTests` for Escape; `AppStateSettingsDrawerTests` through
-`AppStateTestEnvironment` for open, last section, idempotent ⌘,, the
-reopen seam (⌘, and `showWindow()` with no main window call the injected
-reopen once; `openSettings(_:)`, the menu item's path, never calls it),
-test mode off on open and on `windowResignedKey`, and `shouldConsume`).
-Ledger: HK-450.
+`AppStateTestEnvironment` for open, last section, idempotent ⌘, (it
+bumps `drawerFocusRequest`), the reopen seam (with no main window,
+`openSettings(_:)` calls the injected reopen once, as ⌘, does, and
+`openSettings(_:reopeningWindow: false)`, the menu item's path, never
+does; the pad's Show Window reopens once and leaves no drawer, also when
+the reopen opened one; the default reopen prefers the captured
+`mainWindowOpener` over the menu item), test mode off on open and on
+`windowResignedKey`, and `shouldConsume`). **The K.2 hand-check aid:**
+macOS `DeviceFirstSnapshotTests` renders, through
+`AppStateTestEnvironment` and with no window made and no app launched,
+the main window offscreen (1180×760, 980×640 and a tall 1180×1400 that
+shows the whole aside) and the Feedback and Plugins drawers, and writes
+them as PNGs to the test's temporary sandbox (deleted at tearDown) or,
+when `POWERUP_SNAPSHOT_DIR` is set, to that folder to keep for a person
+to look at; it asserts only each picture's size, so the look is still
+checked by eye. Ledger: HK-450.
 
 **K. Left for the maintainer** (macOS 14 and 26 launched as a bundle;
 Windows 11; one X11 and one Wayland desktop):
@@ -11143,6 +11191,16 @@ Windows 11; one X11 and one Wayland desktop):
     area), the traffic lights clear the status dot and sit level with the
     header, dragging on empty header space and full screen work; View has
     no Show Tab Bar.
+11. Windows High Contrast (a contrast theme on, CSS `forced-colors:
+    active`; Tauri's `@media (forced-colors: active)` block): the window
+    stays usable and every state stays visible in the system colours, in
+    a dark and a light contrast theme. The switches read on and off, the
+    selected device chip, list row, footer entry and Control Mode card
+    carry the `Highlight` outline, the selected key's stroke is
+    `Highlight`, the status and chip dots and the Light Bar Now swatch
+    keep their colours (`forced-color-adjust: none`) with the pending
+    ring, the hand-drawn selects read as fields with their arrow, and the
+    focus ring and the drawer's scrim and edge are visible.
 
 **L. Not built.** From the canvas: Open at login, the menu bar icon, the
 low battery setting, the Settings file, clicks that act as presses, "Try

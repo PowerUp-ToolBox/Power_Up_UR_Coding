@@ -3,7 +3,7 @@
 //! ADR 0013), the hold rule, the light and haptics on the slot's controller
 //! only, spoken replies, and Settings changes; and Settings → Devices'
 //! input level meter, Play Test Sound and Open Bluetooth Settings (DESIGN
-//! v2.53); Settings → Buttons' test mode (DESIGN v2.55); the profiles
+//! v2.53); the button editor's test mode (DESIGN v2.55); the profiles
 //! folder (DESIGN v2.60), always in a temp store root; and profile files'
 //! match rules applied when a gamepad connects (DESIGN v2.61); the
 //! controller chip's battery and the Last reply card's links (DESIGN

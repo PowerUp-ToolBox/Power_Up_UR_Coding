@@ -406,14 +406,14 @@ function feedback(settings) {
   const dot = lightBarDot();
   let now = null;
   if (dot) {
-    now = element('div', 'card light-now');
+    now = element('div', 'light-now');
     const swatch = element('span', 'light-swatch');
     swatch.dataset.live = dot;
     swatch.setAttribute('aria-hidden', 'true');
     now.append(swatch, element('span', 'light-now-text', `Light bar now: ${statusLabel(status)}`));
   }
   return [
-    now,
+    now && group('Light Bar Now', now),
     group('Controller Feedback',
       row('Haptic feedback', toggle('hapticsEnabled', values.hapticsEnabled)),
       row('Light bar', toggle('lightEnabled', values.lightEnabled)),
@@ -556,9 +556,9 @@ export function openSettings(section = null, opener = null) {
 
 /** The window's status: the editor follows it, and so does the Feedback
  * drawer's Light bar now card. */
-export function showStatus(next, permissionPending) {
+export function showStatus(next) {
   status = next;
-  editorStatus(next, permissionPending);
+  editorStatus(next);
   if (shownSection() === 'feedback') drawerRoot.redraw();
 }
 

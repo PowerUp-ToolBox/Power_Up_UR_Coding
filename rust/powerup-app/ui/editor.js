@@ -20,7 +20,6 @@ let openSection = () => {};
 let root = null;
 let current = null;
 let status = null;
-let permissionPending = false;
 // View state only; nothing is saved: the chip picked, the control last
 // clicked, and the Show as list switch.
 let pickedProfile = null;
@@ -76,11 +75,11 @@ export function targetLabel() {
 
 /** The light bar's colour as the status token it mirrors, or null when the
  * pad isn't showing one (DESIGN v2.72 C.2): only for the slot's DualSense,
- * connected, with Light bar on. */
+ * connected, with Light bar on. It follows the status alone, as the core's
+ * light colour does (an approval waiting doesn't change the light bar). */
 export function lightBarDot() {
   const dualsense = (current?.profiles ?? []).find((profile) => profile.id === 'dualsense');
   if (!dualsense?.inUse || !current?.values?.lightEnabled || !status?.controller?.connected) return null;
-  if (permissionPending) return 'working';
   return LIVE_DOTS[status?.status] ?? null;
 }
 
@@ -362,7 +361,7 @@ function promptBlock(profile, control, values) {
   const warning = element('p', 'prompt-warning');
   const starters = element('div', 'starters');
   starters.setAttribute('role', 'group');
-  starters.setAttribute('aria-label', 'Start from a prompt');
+  starters.setAttribute('aria-label', 'Start from');
   const pills = PROMPT_STARTERS.map((text, index) => {
     const pill = button(text, () => {
       input.value = text;
@@ -393,7 +392,7 @@ function promptBlock(profile, control, values) {
   follow();
   const tools = element('div', 'send-row');
   tools.append(help, sendNow);
-  block.append(label, input, warning, element('span', 'field-label', 'Or start from one of these'), starters, tools);
+  block.append(label, input, warning, element('span', 'field-label', 'Start from'), starters, tools);
   return block;
 }
 
@@ -596,9 +595,8 @@ export function showTestMode(test) {
 
 /** The window's status changed: the battery on the chip, where presses go
  * and the light bar's stroke follow, in place. */
-export function editorStatus(next, pending) {
+export function editorStatus(next) {
   status = next;
-  permissionPending = Boolean(pending);
   const label = $('editor-root')?.querySelector('.quick-target-label');
   if (label) label.textContent = targetLabel();
   updateLive();
