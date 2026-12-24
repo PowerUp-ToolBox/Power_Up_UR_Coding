@@ -295,7 +295,7 @@ fn an_error_outside_a_press_is_a_failure_line() {
         json!({"type": "adoptProject", "path": missing.clone()}),
     );
     let expected = format!("Claude Code · {missing} isn't a folder PowerUp can open.");
-    assert_eq!(lines(&runtime), [expected.clone()]);
+    assert_eq!(lines(&runtime), std::slice::from_ref(&expected));
     let feed = activity_events(&events);
     assert_eq!(feed.len(), 1, "{events:?}");
     assert_eq!(feed[0]["entries"][0]["kind"], "failure");
@@ -324,14 +324,14 @@ fn a_press_error_is_its_result_and_a_launch_error_its_own_line() {
     });
     let launched = lines(&runtime);
     assert_eq!(launched.len(), 1, "{launched:?}");
-    assert!(
-        launched[0].starts_with("opencode (ACP) · "),
-        "{launched:?}"
-    );
+    assert!(launched[0].starts_with("opencode (ACP) · "), "{launched:?}");
     tap(&mut runtime, "dpadUp");
     let after = lines(&runtime);
     assert_eq!(after.len(), 2, "{after:?}");
-    assert!(after[0].starts_with("D-Pad Up · Send prompt → "), "{after:?}");
+    assert!(
+        after[0].starts_with("D-Pad Up · Send prompt → "),
+        "{after:?}"
+    );
 }
 
 #[test]

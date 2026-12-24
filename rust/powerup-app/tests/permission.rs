@@ -167,7 +167,10 @@ fn the_approve_intent_arms_and_confirms_and_the_cards_replay_disarms() {
         json!({"type": "intent", "name": "replayLastReply"}),
     );
     let disarmed = banner(&replay).unwrap_or_else(|| panic!("{replay:?}"));
-    assert_eq!(disarmed["armed"], false, "the card's Replay disarms (HK-098)");
+    assert_eq!(
+        disarmed["armed"], false,
+        "the card's Replay disarms (HK-098)"
+    );
     assert_eq!(disarmed["name"], "Bash", "and the request stays");
 
     command(&mut runtime, json!({"type": "intent", "name": "approve"}));

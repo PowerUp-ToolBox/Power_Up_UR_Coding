@@ -171,7 +171,10 @@ fn a_prompt_streams_into_the_transcript() {
         "{texts:?}"
     );
     assert_eq!(snapshot["live"], "");
-    assert_eq!(snapshot["lastReply"], "Hi there.", "the card's text at first render");
+    assert_eq!(
+        snapshot["lastReply"], "Hi there.",
+        "the card's text at first render"
+    );
     assert!(snapshot.get("last_reply").is_none());
 }
 
