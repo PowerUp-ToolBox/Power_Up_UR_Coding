@@ -4,10 +4,13 @@
 //! are the whole surface the web view has.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 use powerup_app::ipc::{Snapshot, UiCommand, UiEvent, UiSettings, VoiceMode};
+use powerup_app::remote::{
+    own_window_check, RemoteJob, RemoteWorker, StdCommandRunner, SystemTypists,
+};
 use powerup_app::runtime::{Platform, Runtime, TranscribeJob};
 use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
@@ -374,6 +377,55 @@ fn transcribe(app: AppHandle, job: TranscribeJob) {
     });
 }
 
+/// The Remote Desktop portal's saved restore token (Linux), so the desktop
+/// doesn't ask again after a restart.
+#[cfg(target_os = "linux")]
+fn saved_restore_token() -> Option<String> {
+    powerup_platform_linux::LinuxPrefs::load(&linux_prefs_path()).remote_desktop_restore_token
+}
+#[cfg(not(target_os = "linux"))]
+fn saved_restore_token() -> Option<String> {
+    None
+}
+
+/// Remote mode's worker (DESIGN v2.56): one thread that runs each job in
+/// order, off the runtime's lock (a cmux call can take seconds, the
+/// portal's first press waits on the desktop's dialog), then hands the
+/// outcome back. The injectors are built in the thread, on first use.
+fn start_remote_worker(app: &AppHandle) -> mpsc::Sender<RemoteJob> {
+    let (sink, jobs) = mpsc::channel::<RemoteJob>();
+    let handle = app.clone();
+    let windows = app.clone();
+    std::thread::spawn(move || {
+        let mut worker = RemoteWorker::new(
+            StdCommandRunner,
+            SystemTypists::new(saved_restore_token()),
+            Box::new(|| StdProcesses::new().resolve("cmux")),
+        )
+        // "Whatever is in front" never types into PowerUp's own window: on
+        // Windows the OS says whose window is in front (native dialogs
+        // too), elsewhere the web view windows' focus.
+        .with_own_window_check(own_window_check(
+            powerup_platform_windows::foreground_is_own,
+            move || {
+                windows
+                    .webview_windows()
+                    .values()
+                    .any(|window| window.is_focused().unwrap_or(false))
+            },
+        ));
+        for job in jobs {
+            let outcome = worker.run(job);
+            let events = match handle.state::<Shared>().lock() {
+                Ok(mut runtime) => runtime.remote_done(outcome),
+                Err(_) => return,
+            };
+            emit(&handle, events);
+        }
+    });
+    sink
+}
+
 /// Fetches a speech model off the runtime's lock, reporting progress at
 /// most once a percent.
 fn download(app: AppHandle, id: String) {
@@ -495,6 +547,11 @@ fn main() {
                 .unwrap_or(true);
             if let Err(error) = build_tray(app, speaking) {
                 eprintln!("PowerUp runs without a tray icon: {error}");
+            }
+            // Before launch, so a remote-mode launch's cmux check runs.
+            let remote = start_remote_worker(app.handle());
+            if let Ok(mut runtime) = app.state::<Shared>().lock() {
+                runtime.set_remote_sink(remote);
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || {

@@ -7156,3 +7156,275 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
 
 The Windows and Linux hand checks are in `docs/community-testing.md`
 ("Settings → Buttons test mode checks").
+
+# v2.56 addendum — Remote Control in the Tauri app (#257)
+
+Issue #257; no spec step. It builds on v2.14 C (the route and the target
+choice are the injector's, not the core's), v2.32 (`WindowsInjector`),
+v2.45 (`X11Injector`), v2.46 (`PortalInjector`, `UinputInjector`,
+linux.json) and v2.55 (test mode diverts presses before any remote job).
+It adds one private app module (`powerup_app::remote`), one IPC command,
+two Setting keys and one Settings field. No core, ffi or Swift API
+changes, and no new dependency. **The change:** v2.37–v2.40 left every
+remote effect unhandled in the Tauri runtime (`carry_out`'s `_ => {}`);
+remote mode now works there, without hook read-back (G).
+
+**A. Carrying out the remote effects (`runtime.rs`).**
+
+- `SessionEffect::InjectText { text, submit }` and `InjectKey(key)` become
+  `RemoteJob::Text { text, submit, target }` and `RemoteJob::Key { key, target }`,
+  and `RefreshRemoteStatus` becomes `RemoteJob::Refresh { target }`. The
+  `RemoteTarget` is taken from the config **when the job is queued**
+  (`RemoteTarget::from_config(config, typing)`), so a Settings change never
+  redirects a job already waiting. On Linux it carries the probe's
+  `TypingPath`.
+- `RemoteTurnActiveChanged` and `RemoteFocusChanged` are stored;
+  `remote_turn_active` feeds `derived_is_working` for the pill and the
+  light (it was `false`). `ScheduleRemoteTurnCheck { after_seconds }` sets a
+  due `Instant`; `poll()` checks it, as it checks the second buzz, and runs
+  `session.remote_turn_check`.
+- `carry_out` keeps `_ => {}` only for the ACP harness's own effects,
+  `AnswerPermission` (the Claude adapter never asks) and `CancelSummary`
+  (no spoken summaries here yet), listed in a comment.
+- `launch()` queues a Refresh in remote mode, as macOS `refreshRemoteStatus`
+  does at launch.
+- `pub fn remote_done(&mut self, outcome: RemoteOutcome) -> Vec<UiEvent>`:
+  `Done { result: Err(text), .. }` appends an Error bubble (blank text is
+  `REMOTE_FAILED`, "Couldn't reach the remote session.") and the two-buzz
+  error haptic (macOS `reportRemoteFailure`); `Done { restore_token: Some(t), .. }`
+  saves `t` into linux.json **under the runtime's lock**, so it can't race
+  `set_uinput`'s load-modify-save of the same file; `Status(cmux)` stores
+  the cmux view and sends `SettingsChanged` when it changed. Then `finish`.
+- Two AppState rules are copied, because they are Swift's, not the core's:
+  - A draft capture that **began** in remote mode (`draft_targets_remote`,
+    macOS `pttDraftTargetsRemote`, HK-038: decided when the hold starts,
+    so a mode switch mid-hold changes nothing) is typed into the target without Enter,
+    with the System bubble `REMOTE_DICTATED` ("Dictated into the remote
+    session — send it with L1, ✕, or Enter there: …") and the capture cue,
+    instead of `UiEvent::Dictated` (macOS `stopRemoteDraftDictation`).
+  - `UiCommand::NothingToSend` in remote mode presses Enter in the target
+    with `REMOTE_ENTER_SENT` ("Sent the remote input (Enter).") and the
+    capture cue, instead of the error buzz (macOS `sendDraft`).
+- Jobs go to `remote_sink: Option<Sender<RemoteJob>>`. With none, or when
+  the worker is gone, they wait in order in `pending_remote`.
+  `pub fn set_remote_sink(&mut self, sink: Sender<RemoteJob>)` sends the
+  waiting ones first; `pub fn take_remote_jobs(&mut self) -> Vec<RemoteJob>`
+  hands them out (the tests).
+- Test mode (v2.55) returns before `deliver` and `carry_out`, so a test
+  press queues no job.
+
+**B. The worker (`main.rs`).**
+
+- `start_remote_worker` runs one thread fed by an mpsc channel. It is
+  registered with `set_remote_sink` in `setup`, **before** the launch
+  thread runs `launch()`, so the launch's Refresh is not lost. Jobs never
+  run under the runtime lock: a cmux call can take 10 s and the portal's
+  first press waits on the desktop's dialog. Later presses queue behind
+  them, in order, as macOS's serial `workQueue` does.
+- The thread builds `RemoteWorker::new(StdCommandRunner, SystemTypists::new(token), locator)`
+  inside itself (no injector has to be `Send`). After each job it locks
+  the runtime, calls `remote_done` and emits.
+- `SystemTypists` (in `remote.rs`) builds each injector on first use and
+  keeps it: `WindowsInjector` on Windows; on Linux `X11Injector` (Xtest),
+  `PortalInjector::new(token)` (Portal, the token from linux.json) or
+  `UinputInjector` (Uinput, only when the probe says the consent is given
+  and the device is writable), dropped when the path is no longer Uinput.
+  `Unsupported`, or a Linux probe not run yet, refuses with a sentence;
+  elsewhere (a macOS dev build) nothing types.
+- The portal's `restore_token()` is compared after each job; a new one
+  comes back in `RemoteOutcome::Done` (A).
+- **Never into PowerUp itself.** Typed into PowerUp's own prompt box, the
+  text and an auto-submit Enter would come straight back as a new remote
+  prompt, in a loop. So `RemoteWorker::with_own_window_check(check)` takes
+  a closure, which `main.rs` builds with `remote::own_window_check`. On
+  Windows it asks the OS: `powerup_platform_windows::foreground_is_own()`
+  is true when the process owning `GetForegroundWindow()` is
+  `GetCurrentProcessId()`, so a native dialog of PowerUp's (the folder
+  picker) counts too. A webview window's `is_focused()` can't be used
+  there: tao reads it from the top-level window's WM_SETFOCUS and
+  WM_KILLFOCUS, and wry moves the keyboard focus into WebView2's child
+  window, so it reads false while PowerUp is in front. On Linux it asks
+  whether any of the app's webview windows `is_focused()` (GTK's
+  `is_active`, a property of the toplevel window); off Windows
+  `foreground_is_own()` is always false. A Text or Key job for "Whatever
+  is in front" (`Injection(None)`) while it is true types nothing and
+  fails with `OWN_WINDOW_IN_FRONT` ("PowerUp's own window is in front —
+  click into your terminal first, then press again."), an Error bubble as
+  in A. A named window is the injector's to pick, and both leave PowerUp's own
+  windows out of the search: `WindowsInjector` skips windows of the
+  current process (`GetWindowThreadProcessId`), so the window it brings
+  forward is never PowerUp's; `X11Injector` skips windows whose
+  `_NET_WM_PID` is its own. The injectors don't check the window in front
+  themselves: that stays the worker's job, so an injector keeps typing into
+  a window of its own process when asked (`powerup-platform-windows`'
+  `tests/typing_window.rs` does exactly that). The portal and uinput have
+  no window list; the worker's check covers them.
+
+**C. Route and cmux (`powerup_app::remote`).** Swift's rules, copied:
+
+- `route(target_kind, app) -> Route { Cmux, Injection(Option<String>) }`:
+  frontmost is `Injection(None)`, app trims and blank is `None`, anything
+  else (cmux, an unknown kind) is `Cmux` (HK-208, HK-209).
+  `trimmed_or_none`, `target_arguments(workspace, surface)` (`--workspace`
+  before `--surface`, empty values skipped) and `auto_target_workspace`
+  (the selected row, else the first, else none) (HK-204).
+- `cmux_send_text`: `flatten_line_breaks`, then `escape_safe_segments`;
+  the target (a pinned workspace, or `list-workspaces` → `parse_workspaces`
+  → `auto_target_workspace`; a failed list gives `failure_message("Listing
+  cmux workspaces")`, an empty one "cmux has no open workspaces — open one,
+  or pick a workspace in Settings → Remote."); one `send <target> -- <segment>`
+  per segment, 30 ms apart; with `submit`, 120 ms, then `send-key <target> -- enter`.
+  `cmux_send_key` sends `enter`, `escape` or `shift+tab`. Every failure
+  goes through `failure_message` with macOS's action words.
+- `cmux_status` (a Refresh): `ping` (PONG, exit 0), then `list-workspaces`;
+  otherwise `failure_message("Reaching cmux")`, or `CMUX_MISSING`.
+- Deadlines: 6 s for `ping` and `list-workspaces`, 10 s for `send` and
+  `send-key`. Every run sets `CMUX_QUIET=1`, and `CMUX_SOCKET_PASSWORD`
+  when the config has a password. No UI edits the password or the surface;
+  hand-edited values are used.
+- `trait CommandRunner { fn run(&mut self, program: &Path, arguments: &[String], environment: &[(String, String)], timeout: Duration) -> CommandResult; fn pause(&mut self, pause: Duration) }`.
+  `StdCommandRunner`: stdin null, stdout and stderr drained on threads,
+  `try_wait` until the deadline, then kill; output still held by a
+  grandchild is waited for 2 s at most. A spawn failure is
+  `spawn_failed`.
+- cmux is found by a locator the app passes
+  (`StdProcesses::new().resolve("cmux")`), each time, so installing it later
+  works. A batch file (`resolve::is_batch_file`, `.cmd`/`.bat`) is refused
+  with a sentence: `cmd.exe` would read `&`, `|` and `%` in dictated text.
+- Injection: `drive::type_text(injector, text, submit, target)` and
+  `drive::key_plan` (Enter, Escape, and Tab with Shift for Shift+Tab, with
+  `injector.shift_held()`). An app name is `InjectionTarget::App(name)`,
+  otherwise `Foreground`. A `PlatformError` becomes its `Display` text.
+
+**D. IPC additions (exact).**
+
+- `UiCommand::RefreshRemote` (`{"type":"refreshRemote"}`).
+- `Setting::RemoteAppBundleId(Option<String>)` (`remoteAppBundleId`) and
+  `Setting::RemoteCmuxWorkspace(Option<String>)` (`remoteCmuxWorkspace`):
+  trimmed, blank is `None`. On Windows and Linux the "bundle id" field is a
+  window's program name or part of its title (the injectors'
+  `window_matches`); the config key is unchanged.
+- `UiSettingValues.remoteAppBundleId` and `.remoteCmuxWorkspace`.
+- `UiSettings.remote: UiRemote { targets: Vec<UiRemoteTarget { kind, available, note }>, cmux: UiRemoteCmux { checked, available, workspaces: Vec<UiWorkspace { reference, title, selected }>, detail } }`,
+  all camelCase.
+
+**E. Target availability (`remote_targets(os, linux, cmux)`).** In order
+cmux, app, frontmost:
+
+- cmux: available when a status check found it (PONG); before the first
+  check "PowerUp checks for cmux when this tab opens."; else the check's
+  detail.
+- Windows: app and frontmost available; both notes name the elevated-window
+  limit (Windows refuses typing into a window that runs as administrator
+  unless PowerUp does too).
+- Linux Xtest: both available. Portal: frontmost (the consent note); app
+  unavailable ("Wayland lets no app bring another's window forward…").
+  Uinput: as Portal. Unsupported: both unavailable with the probe's
+  message. No probe yet: both unavailable ("still checking").
+- Elsewhere: both unavailable.
+
+**F. Settings → Remote (`settings.js`, `view.js`).** The Control Mode
+picker offers Remote Control. The target kind picker comes from
+`remoteTargetRows(settings)`: a kind that doesn't work here is marked
+"unavailable here" and disabled, except the kind chosen now, so the select
+never snaps away; the chosen kind's note shows under it, amber when it
+doesn't work here. The app kind adds "Window or program name"; the cmux
+kind adds the workspace picker from `remoteWorkspaceRows(settings)`
+(Automatic first, then the listed ones as `workspaceName(reference, title)`,
+"11 · Build the app", and a pinned ref that isn't listed, marked "not open
+now") and Check cmux again. "Press Enter after sending text" is on. A
+Read-back note says replies aren't spoken and the light doesn't follow a
+remote turn yet. `settingValue` treats both new keys as optional (empty is
+null). Switching to the Remote tab, or opening Settings on it, sends
+`refreshRemote` once per visit. In the main window, `canSend(text, status)`
+is non-blank text and `canAcceptInput(status)` (a project folder, or remote
+mode), as macOS `canCompose`: remote mode needs no folder, and the pad's
+Send Prompt Box with text in the box sends it rather than falling through
+to `nothingToSend`'s Enter.
+
+**G. Not in this step.** Hook read-back: the protocol listener in the
+Tauri app, a `hook-relay` entry point, Install Hooks (writing Claude's
+settings file on Windows and Linux), the WebSocket intent and registration
+policy, and the focus chip. It needs an ADR and the maintainer's decision
+on whether and how it becomes its own ticket; until then
+`remote_turn_active` stays false here (no hook ever starts a remote turn),
+the light never goes amber in remote mode and replies aren't spoken, as on
+macOS without the hooks installed. No UI edits the cmux surface or the
+socket password.
+
+**H. Tests.** None finds or runs a real cmux, and none types into a real
+window.
+
+- `remote.rs` unit tests: the route and `trimmed_or_none` (HK-208,
+  HK-209); `target_arguments` and `auto_target_workspace` (HK-204);
+  `RemoteTarget::from_config`; a `FakeRunner` (argv, environment, deadlines
+  and pauses recorded, answers scripted) for one send then Enter only when
+  submitting, a pinned workspace with no list, Automatic listing first, an
+  unreadable or empty list sending nothing, every case of
+  `Tests/Fixtures/text-safety/segmentation.json` as sends with a pause
+  between, a leading dash after `--`, `CMUX_QUIET` always and the password
+  only when set, the key names, `failure_message` for an exit, a timeout
+  and Shift-Tab, a missing cmux and a `.cmd`/`.bat` shim refused without
+  running, and the status check; the core's `MockInjector` for
+  `typing_plan` on Foreground and `App(name)`, `key_plan(Tab, true, held)`
+  both ways and an injector error as text; a new restore token reported
+  once; the `remote_targets` matrix (Windows, X11, portal, uinput,
+  unsupported with the probe's message, Linux before the probe, macOS);
+  "Whatever is in front" refusing Text and Key jobs while PowerUp's own
+  window is in front, a named window still typed; `own_window_check`
+  picking the OS's answer on Windows and the webview's elsewhere (with
+  fakes). `powerup-platform-windows`' `tests/typing_window.rs` asserts
+  `foreground_is_own()` with its own edit box in front, a plain window of
+  the process like a native dialog, before typing into it.
+  Under `cfg(unix)`, `StdCommandRunner` runs a script the test writes, by
+  its absolute path: argv and `CMUX_QUIET` arrive, stdin is null, a run
+  past its deadline is killed, a missing program is a spawn failure.
+- `tests/remote.rs` (`Runtime::with_platform` with the core's mocks and
+  no sink): Send Prompt, Approve, Reject, Interrupt, Cycle Permission Mode
+  and New Session as jobs, with auto-submit both ways; a job keeps the
+  target it was queued with; switching to remote stops the session and
+  queues a Refresh; a failed job is an Error bubble and two buzzes; a
+  status check updates `settings().remote`; remote draft dictation, and a
+  draft going where its hold began across a mid-hold mode switch, both
+  ways (HK-038); a prompt sent in remote mode with no project folder;
+  NothingToSend in both modes; a test-mode press queues nothing; the new
+  settings round-trip and blank is null; a late sink gets the waiting jobs
+  and a gone one keeps them; a new portal token is saved beside the uinput
+  consent. `tests/devices.rs`'s `settings_ignore_values_outside_their_choices`
+  covers an unknown `remoteTargetKind` and both new keys; `ipc.rs` pins the
+  command and the two Setting keys.
+- node (`view.test.js`): `canSend` in remote mode with no folder;
+  `remoteTargetRows` marks unavailable kinds but
+  keeps the chosen one, `remoteWorkspaceRows` keeps a pinned ref that is
+  away, `workspaceName`, and `settingValue` of the new keys.
+- Ledger: the Evidence of HK-035, HK-038, HK-039, HK-204, HK-208 and HK-209 names the app's tests;
+  the rows stay "stays in Swift" (v2.14 C), because this is a private copy.
+
+**I. Left for the maintainer.**
+
+1. Windows 11: Whatever is in front, and A window or program with
+   `WindowsTerminal`, typing into Claude Code; Approve, Reject and Cycle
+   Permission Mode press Enter, Escape and Shift+Tab; an elevated terminal
+   gives the friendly refusal; with PowerUp's own window in front (click
+   into its prompt box first, so WebView2 has the keyboard focus), and
+   again with its project-folder picker open (Settings → General,
+   Choose…), Whatever is in front types nothing and says so, and a window
+   name that matches PowerUp's title (`PowerUp`) never picks PowerUp. No automated test runs this guard
+   against the real app window.
+2. X11: typing into gnome-terminal or xterm from a controller press, with
+   and without a window name; PowerUp in front types nothing.
+3. GNOME and KDE on Wayland: the consent prompt on the first press, then
+   no prompt after a restart (the restore token in linux.json).
+4. Sway: both typing kinds unavailable with the probe's message, and Use
+   cmux.
+5. uinput with the udev rule: Whatever is in front types; turning the
+   consent off stops it.
+6. The cmux TUI (or another cmux port) on Linux and Windows, in a
+   disposable workspace only: `ping`, the `list-workspaces` format, `send`
+   and `send-key` with `--workspace` and `--`, `shift+tab`, `CMUX_QUIET`
+   and `CMUX_SOCKET_PASSWORD`. None of it has been checked against a
+   non-macOS cmux.
+7. Whether hook read-back (G) becomes its own ticket.
+
+The Windows and Linux hand checks are in `docs/community-testing.md`
+("Remote Control checks").
