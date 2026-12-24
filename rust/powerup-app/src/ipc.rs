@@ -636,6 +636,10 @@ pub struct UiControllerChoice {
     /// A device a protocol client registered (DESIGN v2.63): it isn't a
     /// paired controller, so "Pair a Controller" still shows.
     pub registered: bool,
+    /// The profile it uses now (a gamepad's resolved profile, a registered
+    /// device's own), so a device chip knows a connected controller that
+    /// isn't in the slot (DESIGN v2.72 A); null for a pin that is away.
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -991,10 +995,11 @@ mod tests {
             connected: true,
             active: false,
             registered: true,
+            profile: Some(String::from("fake-pedal")),
         };
         assert_eq!(
             serde_json::to_string(&choice).unwrap(),
-            r#"{"id":"Registered/fake-pedal","name":"Fake Pedal","connected":true,"active":false,"registered":true}"#
+            r#"{"id":"Registered/fake-pedal","name":"Fake Pedal","connected":true,"active":false,"registered":true,"profile":"fake-pedal"}"#
         );
     }
 

@@ -2664,3 +2664,77 @@ fn a_link_that_fails_to_open_is_a_notice() {
         [json!({"type": "notice", "text": "Couldn't open the link: no browser answered"})]
     );
 }
+
+fn mic(uid: &str) -> AudioDevice {
+    AudioDevice {
+        uid: uid.to_owned(),
+        name: format!("Mic {uid}"),
+        is_default: false,
+    }
+}
+
+/// The window reads Settings on every change since DESIGN v2.72, so the
+/// microphones are listed at the first build and at each new meter lease
+/// (the Devices drawer opening), never per build (Linux runs `pactl`
+/// twice for a listing).
+#[test]
+fn the_microphones_are_listed_once_and_again_on_a_new_meter_lease() {
+    let mut runtime = runtime("inputs-cached", |_| {});
+    runtime.audio.devices = vec![mic("a")];
+    let uids = |runtime: &mut Test| -> Vec<String> {
+        runtime
+            .settings(Vec::new())
+            .inputs
+            .into_iter()
+            .map(|input| input.uid)
+            .collect()
+    };
+    assert_eq!(uids(&mut runtime), ["a"], "the first build lists them");
+    runtime.audio.devices = vec![mic("a"), mic("b")];
+    assert_eq!(
+        uids(&mut runtime),
+        ["a"],
+        "a later build reads the list it has"
+    );
+
+    let opened = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(
+        opened
+            .iter()
+            .any(|event| event["type"] == "settingsChanged"),
+        "a new lease lists them again and says the list changed: {opened:?}"
+    );
+    assert_eq!(uids(&mut runtime), ["a", "b"]);
+
+    runtime.audio.devices = vec![mic("c")];
+    let renewed = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(
+        renewed
+            .iter()
+            .all(|event| event["type"] != "settingsChanged"),
+        "a renewal lists nothing: {renewed:?}"
+    );
+    assert_eq!(uids(&mut runtime), ["a", "b"]);
+
+    command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    runtime.audio.devices = vec![mic("a"), mic("b")];
+    let same = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(
+        same.iter().all(|event| event["type"] != "settingsChanged"),
+        "an unchanged list is no change: {same:?}"
+    );
+}
+
+/// Each connected controller names the profile it uses, so a device chip
+/// can show one that is connected but not in the slot (DESIGN v2.72 A).
+#[test]
+fn each_controller_choice_names_its_profile() {
+    let mut runtime = runtime("choice-profile", |_| {});
+    connect(&mut runtime, "gamepad/DualSense Wireless Controller");
+    let rows = runtime.settings(Vec::new()).controllers;
+    let pad = rows
+        .iter()
+        .find(|row| row.id == "gamepad/DualSense Wireless Controller")
+        .unwrap_or_else(|| panic!("the pad is listed: {rows:?}"));
+    assert_eq!(pad.profile.as_deref(), Some("dualsense"));
+}

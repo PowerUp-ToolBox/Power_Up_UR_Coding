@@ -549,6 +549,12 @@ pub struct Runtime<
     outputs_listed_at: Option<Instant>,
     output_listing_due: bool,
     output_listing_in_flight: bool,
+    /// The Input slot's microphones as last listed (DESIGN v2.72 H): at
+    /// the first Settings build and at each new meter lease (the Devices
+    /// drawer opening), never per build, since the window now reads
+    /// Settings on every change and Linux lists them with two `pactl` runs.
+    /// `None` until a listing worked.
+    inputs: Option<Vec<AudioDevice>>,
     /// The chosen speaker's came-and-went notes (HK-046).
     output_availability: AvailabilityTracker,
     /// The profiles folder as last read (DESIGN v2.60): the kept files and
@@ -743,6 +749,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             outputs_listed_at: None,
             output_listing_due: false,
             output_listing_in_flight: false,
+            inputs: None,
             output_availability: AvailabilityTracker::default(),
             profile_load: ProfileLoad::default(),
             applied: BTreeMap::new(),
@@ -1131,10 +1138,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 let now = self.meter_now();
                 if on {
                     // A new lease (not a renewal) tries a failed device
-                    // again and lists the speakers again (DESIGN v2.66 D).
+                    // again and lists the speakers (DESIGN v2.66 D) and the
+                    // microphones (v2.72 H) again.
                     if !self.meter_until.is_some_and(|until| now < until) {
                         self.meter_failed = None;
                         self.ask_for_outputs();
+                        self.list_inputs(&mut out);
                     }
                     self.meter_until = Some(now + METER_LEASE);
                 } else {
@@ -1853,6 +1862,21 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             out.push(UiEvent::SettingsChanged);
         }
         out
+    }
+
+    /// Lists the microphones again (DESIGN v2.72 H). A failed listing keeps
+    /// the list as it was; a changed one tells the window to read Settings.
+    fn list_inputs(&mut self, out: &mut Vec<UiEvent>) {
+        let Ok(inputs) = self.audio.devices() else {
+            return;
+        };
+        if self.inputs.as_ref() != Some(&inputs) {
+            let known = self.inputs.is_some();
+            self.inputs = Some(inputs);
+            if known {
+                out.push(UiEvent::SettingsChanged);
+            }
+        }
     }
 
     /// Asks for a listing of the speakers, unless one is running: its
@@ -3156,6 +3180,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 connected: true,
                 active: self.slot.as_deref() == Some(pad.id.as_str()),
                 registered: is_registered_id(&pad.id),
+                profile: Some(if is_registered_id(&pad.id) {
+                    pad.profile_id.clone()
+                } else {
+                    self.applied_profile(pad).profile_id
+                }),
             })
             .collect();
         // A pin that is away stays listed, so the picker never snaps back
@@ -3171,12 +3200,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     connected: false,
                     active: false,
                     registered,
+                    profile: None,
                 });
             }
         }
+        if self.inputs.is_none() {
+            self.list_inputs(&mut Vec::new());
+        }
         let inputs = self
-            .audio
-            .devices()
+            .inputs
+            .clone()
             .unwrap_or_default()
             .into_iter()
             .map(|device| UiAudioChoice {
