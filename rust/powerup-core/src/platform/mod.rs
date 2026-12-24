@@ -157,6 +157,19 @@ pub trait SpeechSynthesizer {
     fn speak(&mut self, text: &str, voice: Option<&str>, rate: f64) -> PlatformResult<()>;
     fn stop(&mut self);
     fn is_speaking(&self) -> bool;
+    /// The speakers this voice can route to (DESIGN v2.66 A; macOS: the
+    /// Output devices in `AudioDeviceStore`). Empty means "the system
+    /// default only". Listing may take a second, so the app calls it off
+    /// its lock.
+    fn outputs(&self) -> PlatformResult<Vec<AudioDevice>> {
+        Ok(Vec::new())
+    }
+    /// Where the next `speak` goes (macOS
+    /// `TTSService.preferredOutputDeviceID`): `None` is the system default.
+    /// The runtime passes only a uid it last saw listed, else `None`
+    /// (HK-045). An adapter that can't reach the uid falls back to the
+    /// default itself, so a reply is never silent.
+    fn set_output(&mut self, _uid: Option<&str>) {}
 }
 
 // MARK: Injector

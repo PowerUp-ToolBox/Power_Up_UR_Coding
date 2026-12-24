@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   emptyState, fromSnapshot, reduce, statusLabel, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput, batteryGauge, replyLink,
-  controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
+  controllerRows, controllerNote, audioRows, outputNote, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   profilesFolderView, showsPairing, padProfileLine, padProfileRows,
   meterFraction, pairingLine, METER_CAPTION,
@@ -245,6 +245,18 @@ test('device, voice and choice rows keep what is stored', () => {
     .map((row) => row.value), ['', 'v1', 'v2']);
   assert.equal(withCurrent(MODEL_ROWS, 'claude-x')[0].label, 'claude-x — custom');
   assert.equal(withCurrent(MODEL_ROWS, 'opus'), MODEL_ROWS);
+});
+
+test('the Output note shows only for a picked speaker that is not listed', () => {
+  const outputs = [{ uid: 'usb', name: 'USB Headset', isDefault: false }];
+  assert.equal(outputNote(outputs, null), null, 'System Default');
+  assert.equal(outputNote(outputs, 'usb'), null, 'listed: in use');
+  assert.equal(outputNote(outputs, 'gone'),
+    'Your chosen speaker isn’t connected — replies and the test sound use the system default until it returns.');
+  assert.equal(outputNote([], 'gone'), null, 'no list: the default-speaker line says it');
+  assert.equal(outputNote(undefined, 'gone'), null);
+  assert.deepEqual(audioRows(outputs, 'gone').map((row) => row.label),
+    ['System Default', 'USB Headset', '(Disconnected device)'], 'the picker keeps the pick');
 });
 
 test('settings values are sent as the config stores them', () => {

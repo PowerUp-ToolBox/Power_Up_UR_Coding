@@ -35,8 +35,8 @@ me"; **Settings → Devices** writes them for you.
 | Key | Slot | Absent / `null` means | Otherwise |
 |---|---|---|---|
 | `controllerDeviceID` | Controller | **Automatic**: the most recently connected controller | the pinned controller's id, e.g. `"DualSense/DualSense Wireless Controller"` |
-| `audioInputUID` | Input | the system-default microphone | the chosen microphone's Core Audio UID |
-| `audioOutputUID` | Output | the system-default output | the chosen speaker's Core Audio UID |
+| `audioInputUID` | Input | the system-default microphone | the chosen microphone's id: on a Mac its Core Audio UID, on Windows `wavein:<n>` (the Microphones list of `powerup-dev devices`), on Linux its PulseAudio/PipeWire source name (`pactl list sources`) |
+| `audioOutputUID` | Output | the system-default output | the chosen speaker's id: on a Mac its Core Audio UID, on Windows the speech voice's (SAPI) output token id (`powerup-dev outputs`), on Linux its PulseAudio/PipeWire sink name (`pactl list sinks`) |
 
 A controller id is the controller's kind and name, with `#2`, `#3`, … added
 when an identical controller was already connected (macOS gives PowerUp no

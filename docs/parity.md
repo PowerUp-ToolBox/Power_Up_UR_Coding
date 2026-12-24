@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.65) say how each piece is built.
+later Tauri addenda (through v2.66) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -58,9 +58,9 @@ Status:
 | General → Model, Effort, Model Cycle, Permission Mode | Same | Done | |
 | General → Claude Binary | Same | Done | |
 | General → Session (New Session) | Same | Done | |
-| Devices → Controller, Input, Output | Same order | Differs: Output is the system default on this system | Pin, disconnect, return (ADR 0013) with two pads |
+| Devices → Controller, Input, Output | Same order | Done (DESIGN v2.66: an unplugged Output pick falls back to the default, with a note under the picker and in the transcript file) | Pin, disconnect, return (ADR 0013) with two pads; pin a USB headset as Output, unplug it: the note shows and replies play on the default; plug it back in and switch Settings tabs (or wait about 30 s): replies move back |
 | Devices → Input level meter | Same bar under Input | Done | Speak: the bar moves; switch tabs or hide the window: the microphone indicator goes away |
-| Devices → Play Test Sound | Same button beside Output | Differs: plays through the system default speaker | Press it with spoken replies off: the phrase plays |
+| Devices → Play Test Sound | Same button beside Output | Done (DESIGN v2.66) | Pick a speaker that isn't the default and press it with spoken replies off: the phrase plays on that speaker |
 | Devices → Registered Devices | Devices → Registered Devices (DESIGN v2.63) | Differs: a trusted device that isn't connected also has Remove, which takes its trust back | Run `docs/examples/fake-pedal.py` with the token: it is listed and in the Controller menu; pick it, press: refused with the feed line until you turn on May start the microphone; quit the script: the row says "— not connected", Remove takes it away |
 | Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
 | Devices → Media Keys | Devices → Media Keys (global shortcuts, DESIGN v2.62) | Differs: Windows and X11 only (Wayland and no display: unavailable, said on the switch); no Accessibility prompt; a key the desktop keeps is named under the switch | Turn on and give Play/Pause an action: it runs it and your music doesn't pause; Volume Up, left at None, still changes the volume; on Wayland the switch is off with the reason |

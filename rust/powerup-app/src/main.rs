@@ -526,16 +526,20 @@ fn key_source(app: &AppHandle, press: impl FnOnce(&mut AppRuntime) -> Vec<UiEven
 
 /// One command from the tray, as the window would send it.
 fn tray_command(app: &AppHandle, command: UiCommand) {
-    let (events, job, open_bluetooth, folder) = match app.state::<Shared>().lock() {
+    let (events, job, open_bluetooth, folder, list_outputs) = match app.state::<Shared>().lock() {
         Ok(mut runtime) => (
             runtime.command(command),
             runtime.take_job(),
             runtime.take_bluetooth(),
             runtime.take_profiles_folder(),
+            runtime.take_output_listing(),
         ),
         Err(_) => return,
     };
     emit(app, events);
+    if list_outputs {
+        list_speakers(app.clone());
+    }
     if let Some(job) = job {
         transcribe(app.clone(), job);
     }
@@ -605,6 +609,20 @@ fn build_tray(app: &tauri::App, speaking: bool) -> tauri::Result<()> {
     tray.build(app)?;
     app.manage(Tray { listen, speak });
     Ok(())
+}
+
+/// Lists the Output slot's speakers off the runtime's lock (DESIGN v2.66
+/// D: on Windows it is PowerShell and COM, about a second), with a voice
+/// of its own, then hands the list back.
+fn list_speakers(app: AppHandle) {
+    std::thread::spawn(move || {
+        let result = Speech::default().outputs();
+        let events = match app.state::<Shared>().lock() {
+            Ok(mut runtime) => runtime.outputs_listed(result),
+            Err(_) => return,
+        };
+        emit(&app, events);
+    });
 }
 
 /// Turns a finished capture into text off the runtime's lock, so replies
@@ -738,7 +756,7 @@ fn download(app: AppHandle, id: String) {
 
 #[tauri::command]
 fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Result<(), String> {
-    let (events, job, model, open_bluetooth, folder, url) = {
+    let (events, job, model, open_bluetooth, folder, url, list_outputs) = {
         let mut runtime = state.lock().map_err(|_| String::from(INTERNAL_ERROR))?;
         let events = runtime.command(command);
         (
@@ -748,9 +766,13 @@ fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Resu
             runtime.take_bluetooth(),
             runtime.take_profiles_folder(),
             runtime.take_link(),
+            runtime.take_output_listing(),
         )
     };
     emit(&app, events);
+    if list_outputs {
+        list_speakers(app.clone());
+    }
     if let Some(job) = job {
         transcribe(app.clone(), job);
     }
@@ -877,13 +899,19 @@ fn main() {
                 sync_shell(&handle);
                 loop {
                     std::thread::sleep(Duration::from_millis(15));
-                    let (events, job) = match state.lock() {
-                        Ok(mut runtime) => pump_tick(&mut runtime, controller_problem),
+                    let (events, job, list_outputs) = match state.lock() {
+                        Ok(mut runtime) => {
+                            let (events, job) = pump_tick(&mut runtime, controller_problem);
+                            (events, job, runtime.take_output_listing())
+                        }
                         Err(_) => return,
                     };
                     emit(&handle, events);
                     if let Some(job) = job {
                         transcribe(handle.clone(), job);
+                    }
+                    if list_outputs {
+                        list_speakers(handle.clone());
                     }
                 }
             });
