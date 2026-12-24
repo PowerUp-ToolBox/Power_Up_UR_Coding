@@ -44,13 +44,18 @@ pub type PlatformResult<T> = Result<T, PlatformError>;
 // MARK: Controller
 
 /// A connected controller as the platform reports it. `id` is stable while
-/// it stays connected; `profile_id` is one of the core's profile ids, the
-/// same on every OS (macOS: `ControllerService.Pad`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// it stays connected; `profile_id` is the built-in profile the adapter
+/// gave it, one of the core's profile ids, the same on every OS (macOS:
+/// `ControllerService.Pad`), and the one its `Control` events name
+/// controls of. `identity` is what a profile file's match rule is checked
+/// against (DESIGN v2.61): the raw name, and the vendor and product ids
+/// where the adapter knows them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConnectedDevice {
     pub id: String,
     pub profile_id: String,
     pub display_name: String,
+    pub identity: crate::profile_file::DeviceIdentity,
 }
 
 /// What a controller adapter reports.

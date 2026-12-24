@@ -392,4 +392,37 @@ final class ViewLogicTests: XCTestCase {
         XCTAssertEqual(ViewLogic.testPressLine(phase: .ended, effect: .endCapture, actionName: nil),
                        "Would stop recording")
     }
+
+    // MARK: Profile for this controller (DESIGN v2.61)
+
+    func testTheControllerProfileLineSaysWhichProfileAndWhy() {
+        let matched = PadProfile(profileID: "acme-pad", source: .matched, fileName: "acme.json",
+                                 reason: "Matched acme.json by name \"8BitDo*\"", elementControls: ["south": "jump"])
+        XCTAssertEqual(ViewLogic.controllerProfileLine(matched, profileName: "Acme Pad"),
+                       "Uses: Acme Pad — Matched acme.json by name \"8BitDo*\"")
+        let picked = PadProfile(profileID: "xbox", source: .picked, fileName: nil, reason: "Picked by hand",
+                                elementControls: [:])
+        XCTAssertEqual(ViewLogic.controllerProfileLine(picked, profileName: "Xbox"), "Uses: Xbox — Picked by hand")
+        XCTAssertEqual(ViewLogic.controllerProfileLine(PadProfile.builtIn("generic-gamepad"), profileName: "Other gamepad"),
+                       "Uses: Other gamepad — Built in for this kind of controller")
+        XCTAssertNil(ViewLogic.controllerProfileLine(nil, profileName: "Stream Deck"),
+                     "hidden for a registered device or an empty slot")
+    }
+
+    func testTheControllerProfileMenuOffersGamepadsAndFilesThatFit() {
+        func loaded(_ id: String, elements: [String: String]) -> LoadedProfile {
+            LoadedProfile(fileName: "\(id).json", file: ProfileFile(
+                profile: DeviceProfile(id: id, displayName: id, controls: []), defaultMapping: [:],
+                match: nil, reportJSON: nil, elementControls: elements))
+        }
+        let files = [loaded("acme-pad", elements: ["south": "jump"]), loaded("pedal", elements: [:]),
+                     loaded("old-pad", elements: ["south": "a"])]
+        var config = AppConfig.defaultConfig()
+        config.setPlugin(CoreBridge.pluginKey(.profile, "old-pad"), enabled: false)
+        XCTAssertEqual(ViewLogic.controllerProfileChoices(files: files, inUse: nil, config: config),
+                       ["dualsense", "xbox", "generic-gamepad", "acme-pad"],
+                       "a pedal file never fits a gamepad; an off file is hidden")
+        XCTAssertEqual(ViewLogic.controllerProfileChoices(files: files, inUse: "old-pad", config: config),
+                       ["dualsense", "xbox", "generic-gamepad", "acme-pad", "old-pad"], "unless it is in use")
+    }
 }

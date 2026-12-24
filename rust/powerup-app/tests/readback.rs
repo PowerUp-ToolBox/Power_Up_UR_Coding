@@ -284,6 +284,7 @@ fn connect_pad(runtime: &mut Test) {
         id: PAD.to_owned(),
         profile_id: String::from("dualsense"),
         display_name: String::from("DualSense"),
+        ..Default::default()
     };
     runtime.controllers.devices.insert(0, pad.clone());
     runtime

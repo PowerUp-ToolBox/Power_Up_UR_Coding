@@ -932,6 +932,28 @@ export function showsPairing(profileId) {
   return GAMEPAD_PROFILE_IDS.includes(profileId);
 }
 
+/** The Buttons tab's line about the gamepad in the slot (DESIGN v2.61 F):
+ * "Uses: <profile> — <why>", or '' when no gamepad is in the slot. The
+ * runtime sets `reason` only on the profile a gamepad uses. A built-in
+ * goes by its tab name, as in the menu and on macOS. */
+export function padProfileLine(profiles) {
+  const used = (profiles ?? []).find((profile) => profile.inUse && typeof profile.reason === 'string' && profile.reason);
+  return used ? `Uses: ${PROFILE_TABS[used.id] ?? used.displayName} — ${used.reason}` : '';
+}
+
+/** The Profile for this controller menu (DESIGN v2.61 F): Automatic
+ * (value ''), then the gamepad built-ins and the profile files that fit a
+ * gamepad. A pick that is no longer offered (its file is gone or off)
+ * stays listed, so the menu never seems to change it on its own. */
+export function padProfileRows(padProfile) {
+  if (!padProfile) return [];
+  const rows = [{ value: '', label: 'Automatic' }];
+  for (const choice of padProfile.choices ?? []) {
+    rows.push({ value: choice.id, label: PROFILE_TABS[choice.id] ?? choice.displayName });
+  }
+  return withCurrent(rows, padProfile.picked ?? null, (id) => `${id} — not available, so Automatic`);
+}
+
 /** The Buttons tabs: a profile that is off is hidden, except the one in
  * use or picked (DESIGN v2.28 D). */
 export function shownProfiles(profiles, plugins, pickedId) {

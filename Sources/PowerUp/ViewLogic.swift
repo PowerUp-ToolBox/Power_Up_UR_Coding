@@ -334,6 +334,25 @@ enum ViewLogic {
         ids.filter { id in config.isProfileEnabled(id) || keep.contains(id) }
     }
 
+    /// Settings → Buttons' line about the gamepad in the slot (DESIGN v2.61
+    /// F): "Uses: <profile> — <why>"; nil when the slot holds no
+    /// GameController pad (empty, or a registered device), so it is hidden.
+    static func controllerProfileLine(_ padProfile: PadProfile?, profileName: String) -> String? {
+        guard let padProfile else { return nil }
+        return "Uses: \(profileName) — \(padProfile.reason)"
+    }
+
+    /// The Profile for this controller menu after Automatic (DESIGN v2.61
+    /// F): the gamepad built-ins, then each profile file with element
+    /// bindings that is on, or that the pad uses now.
+    static func controllerProfileChoices(files: [LoadedProfile], inUse: String?,
+                                         config: AppConfig) -> [String] {
+        DeviceProfile.gamepadIDs + files
+            .filter { !$0.file.elementControls.isEmpty }
+            .filter { config.isProfileEnabled($0.id) || $0.id == inUse }
+            .map(\.id)
+    }
+
     /// The harness kinds Settings offers: `claude` when its adapter is on,
     /// `acp` while any ACP agent is on, and the selected kind always.
     static func shownHarnessKinds(config: AppConfig) -> [String] {

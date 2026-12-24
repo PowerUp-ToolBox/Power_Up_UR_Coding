@@ -4,8 +4,10 @@ import CoreHaptics
 
 /// Manages the connected controllers (DualSense or other extended gamepads)
 /// and the one in the Controller slot (DESIGN.md v2.7 addendum §B): each pad
-/// gets a built-in profile from its product category (DESIGN v2.20), its
-/// buttons are wired to that profile's control ids, and presses go out as
+/// gets a profile (`profileResolver`: a pick, a matching profile file, else
+/// the built-in profile its product category gives, DESIGN v2.20, v2.61),
+/// its buttons are wired by standard element and turned into that
+/// profile's control ids as they arrive, and presses go out as
 /// control-id events; plus light bar color, haptics, and battery
 /// polling — all for the active controller only. Every other connected pad
 /// is listed in `connected` for the Settings picker and is otherwise inert:
@@ -48,6 +50,17 @@ final class ControllerService: ObservableObject {
     /// stuck-hold releases. Lets AppState force-release a stranded hold
     /// (v2.7 §C).
     var onDisconnect: (() -> Void)?
+    /// The profile a pad uses (DESIGN v2.61 B): given the pad's id, what a
+    /// match rule sees, its built-in profile and the profile it uses now.
+    /// AppState answers through the core's `pad_profile`; nil (a bare
+    /// service in a test) gives every pad its built-in profile.
+    var profileResolver: ((_ padID: String, _ identity: DeviceIdentity, _ builtInID: String,
+                           _ current: String?) -> PadProfile)?
+
+    /// The profile of the GameController pad in the slot and why; nil with
+    /// the slot empty or holding a registered device.
+    @Published private(set) var activeProfile: PadProfile?
+
     /// Fired at most once per slot tenure when the active controller's polled
     /// battery first drops below the warning threshold while discharging.
     /// Carries the 0...1 level. Never fired for a pad outside the slot.
@@ -56,7 +69,7 @@ final class ControllerService: ObservableObject {
     /// One connected controller. `device` is nil for a simulated pad (test
     /// hooks), which then reports `simulatedBattery` instead.
     private struct Pad {
-        let info: ConnectedController
+        var info: ConnectedController
         let isDualSense: Bool
         let device: GCController?
         var simulatedBattery: (level: Float, state: GCDeviceBattery.State)?
@@ -65,6 +78,14 @@ final class ControllerService: ObservableObject {
         var registeredConnection: UInt64? = nil
         /// A registered device's control ids; only these are delivered.
         var registeredControls: Set<String> = []
+        /// What a profile file's match rule sees; nil for a registered
+        /// device, which keeps the profile it brought.
+        var identity: DeviceIdentity? = nil
+        /// The built-in profile the pad's kind gives (DESIGN v2.20).
+        var builtInProfileID: String = DeviceProfile.genericGamepadID
+        /// The profile it uses, with its element → control map; nil for a
+        /// registered device.
+        var profile: PadProfile? = nil
     }
 
     /// Connected controllers, most recently connected first.
@@ -141,12 +162,16 @@ final class ControllerService: ObservableObject {
         let profileID = Self.profileID(
             forProductCategory: controller.productCategory,
             isXboxGamepad: controller.extendedGamepad is GCXboxGamepad)
-        let pad = makePad(name: controller.vendorName ?? "Controller",
+        let name = controller.vendorName ?? "Controller"
+        // GameController reports no vendor or product id, so only a
+        // category or name rule can hold here (DESIGN v2.24 C).
+        let pad = makePad(name: name,
                           kind: controller.productCategory,
-                          profileID: profileID,
+                          builtInProfileID: profileID,
+                          identity: DeviceIdentity(productCategory: controller.productCategory, name: name),
                           isDualSense: controller.productCategory == GCProductCategoryDualSense,
                           device: controller)
-        wireButtons(on: controller, profileID: profileID)
+        wireButtons(on: controller)
         addPad(pad)
 
         // GameController often reports a nil/unpopulated `battery` in the same
@@ -165,17 +190,67 @@ final class ControllerService: ObservableObject {
         removePad(id: pad.info.id)
     }
 
-    /// The record of a new connection, with its id and picker name.
-    private func makePad(name: String, kind: String, profileID: String,
+    /// The record of a new connection, with its id, picker name and the
+    /// profile it uses.
+    private func makePad(name: String, kind: String, builtInProfileID: String, identity: DeviceIdentity,
                          isDualSense: Bool, device: GCController?) -> Pad {
-        let identity = Self.connectionIdentity(kind: kind, name: name,
-                                               taken: Set(pads.map(\.info.id)))
-        return Pad(info: ConnectedController(id: identity.id,
-                                             profileID: profileID,
-                                             displayName: identity.displayName),
+        let connection = Self.connectionIdentity(kind: kind, name: name,
+                                                 taken: Set(pads.map(\.info.id)))
+        let profile = resolve(padID: connection.id, identity: identity,
+                              builtInID: builtInProfileID, current: nil)
+        return Pad(info: ConnectedController(id: connection.id,
+                                             profileID: profile.profileID,
+                                             displayName: connection.displayName),
                    isDualSense: isDualSense,
                    device: device,
-                   simulatedBattery: nil)
+                   simulatedBattery: nil,
+                   identity: identity,
+                   builtInProfileID: builtInProfileID,
+                   profile: profile)
+    }
+
+    private func resolve(padID: String, identity: DeviceIdentity, builtInID: String,
+                         current: String?) -> PadProfile {
+        profileResolver?(padID, identity, builtInID, current) ?? PadProfile.builtIn(builtInID)
+    }
+
+    /// Works out every GameController pad's profile again (DESIGN v2.61):
+    /// after a Rescan of the profiles folder, a Plugins toggle or a pick
+    /// changed. Each pad's current profile is passed in, so one turned off
+    /// keeps the pad using it. When the slot's pad changes profile, the
+    /// controls it holds now mean other controls: they are released with
+    /// their old ids and `onDisconnect` fires, as on a slot change (v2.7 C).
+    func reapplyProfiles() {
+        var slotChanged = false
+        for index in pads.indices {
+            let pad = pads[index]
+            guard let identity = pad.identity else { continue }
+            let next = resolve(padID: pad.info.id, identity: identity,
+                               builtInID: pad.builtInProfileID, current: pad.profile?.profileID)
+            guard next != pad.profile else { continue }
+            pads[index].profile = next
+            if next.profileID != pad.info.profileID {
+                pads[index].info = ConnectedController(id: pad.info.id, profileID: next.profileID,
+                                                       displayName: pad.info.displayName)
+            }
+            // Only a change of what the buttons mean ends a hold; a new
+            // reason alone (a pick of the profile it already had) doesn't.
+            if pad.info.id == active?.id,
+               next.profileID != pad.profile?.profileID || next.elementControls != pad.profile?.elementControls {
+                slotChanged = true
+            }
+        }
+        let list = pads.map(\.info)
+        if list != connected { connected = list }
+        if activePad?.profile != activeProfile { activeProfile = activePad?.profile }
+        guard slotChanged else { return }
+        active = activePad?.info
+        let stuckButtons = pressedButtons
+        pressedButtons.removeAll()
+        for control in stuckButtons {
+            onControlUp?(control)
+        }
+        onDisconnect?()
     }
 
     /// A new connection, shared by a real connect and `simulateConnect`: it
@@ -226,6 +301,7 @@ final class ControllerService: ObservableObject {
         batteryWarningLatch.reset() // one warning per controller in the slot
 
         active = next
+        activeProfile = activePad?.profile
         isConnected = next != nil
         controllerName = next?.displayName
         isDualSense = activePad?.isDualSense ?? false
@@ -293,18 +369,26 @@ final class ControllerService: ObservableObject {
 
     // MARK: - Button wiring
 
-    /// Wires every standard element of the pad to its control on the pad's
-    /// profile, through the core's element table (`profile::control_for_element`),
-    /// so a button means the same control as on Windows and Linux. An element
-    /// the profile has no control for (a touchpad on a generic pad) is left
-    /// unwired.
-    private func wireButtons(on controller: GCController, profileID: String) {
+    /// The standard gamepad elements (the core's `profile::GAMEPAD_ELEMENTS`),
+    /// as `wireButtons` names GameController's inputs.
+    nonisolated static let elementNames = [
+        "south", "east", "west", "north", "dpad-up", "dpad-down", "dpad-left", "dpad-right",
+        "left-shoulder", "right-shoulder", "left-trigger", "right-trigger", "left-stick",
+        "right-stick", "back", "start", "guide", "touchpad",
+    ]
+
+    /// Wires every standard element of the pad by its name. Each press is
+    /// turned into a control of the pad's profile as it arrives, through the
+    /// pad's element map (the core's `profile::control_for_element` for a
+    /// built-in profile, a profile file's `element` keys for a file), so a
+    /// button means the same control as on Windows and Linux, and the
+    /// profile can change without rewiring. An element the profile has no
+    /// control for (a touchpad on a generic pad) reaches nothing.
+    private func wireButtons(on controller: GCController) {
         guard let gamepad = controller.extendedGamepad else { return }
 
         func wire(_ input: GCControllerButtonInput?, _ element: String) {
-            guard let input,
-                  let control = CoreBridge.control(forElement: element, profileID: profileID)
-            else { return }
+            guard let input else { return }
             // `controller` must be captured weakly: the handler is stored on the
             // controller's own inputs, so a strong capture is a retain cycle
             // that would leak every disconnected pad.
@@ -319,7 +403,7 @@ final class ControllerService: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, let controller,
                           let pad = self.pads.first(where: { $0.device === controller }) else { return }
-                    self.receive(control, pressed: pressed, from: pad.info.id)
+                    self.receiveElement(element, pressed: pressed, from: pad.info.id)
                 }
             }
         }
@@ -350,6 +434,13 @@ final class ControllerService: ObservableObject {
         } else if let dualShock = gamepad as? GCDualShockGamepad {
             wire(dualShock.touchpadButton, "touchpad")
         }
+    }
+
+    /// A standard element of a GameController pad, as its profile's control.
+    private func receiveElement(_ element: String, pressed: Bool, from padID: String) {
+        guard let pad = pads.first(where: { $0.info.id == padID }),
+              let control = pad.profile?.elementControls[element] else { return }
+        receive(control, pressed: pressed, from: padID)
     }
 
     /// Input from one connected pad, shared by the pads' input handlers and
@@ -581,17 +672,21 @@ final class ControllerService: ObservableObject {
     /// without any hardware, through the same path as a real connect (it
     /// becomes the most recent; the slot is re-selected). Nothing is held on
     /// a fresh connection. Returns the pad as `connected` lists it.
-    /// `profileID` nil gives the profile such a pad would get: the DualSense
-    /// one for a DualSense, `generic-gamepad` otherwise.
+    /// `profileID` nil gives the built-in profile such a pad would get: the
+    /// DualSense one for a DualSense, `generic-gamepad` otherwise; then
+    /// `profileResolver` decides, as for a real pad. `kind` is the product
+    /// category a match rule sees (nil: `DualSense` or `Gamepad`).
     @discardableResult
     func simulateConnect(name: String = "DualSense Wireless Controller",
                          isDualSense: Bool = true,
-                         profileID: String? = nil) -> ConnectedController {
-        let kind = isDualSense ? GCProductCategoryDualSense : "Gamepad"
+                         profileID: String? = nil,
+                         kind: String? = nil) -> ConnectedController {
+        let kind = kind ?? (isDualSense ? GCProductCategoryDualSense : "Gamepad")
         let pad = makePad(name: name,
                           kind: kind,
-                          profileID: profileID ?? Self.profileID(forProductCategory: kind,
-                                                                 isXboxGamepad: false),
+                          builtInProfileID: profileID ?? Self.profileID(forProductCategory: kind,
+                                                                        isXboxGamepad: false),
+                          identity: DeviceIdentity(productCategory: kind, name: name),
                           isDualSense: isDualSense,
                           device: nil)
         addPad(pad)
@@ -604,6 +699,14 @@ final class ControllerService: ObservableObject {
     func simulateControl(_ control: String, pressed: Bool, on id: String? = nil) {
         guard let padID = id ?? active?.id else { return }
         receive(control, pressed: pressed, from: padID)
+    }
+
+    /// Test hook: a standard gamepad element (`south`, `right-trigger`) of a
+    /// connected pad (`id`; nil means the active one), turned into its
+    /// profile's control as a real input handler's press is.
+    func simulateElement(_ element: String, pressed: Bool, on id: String? = nil) {
+        guard let padID = id ?? active?.id else { return }
+        receiveElement(element, pressed: pressed, from: padID)
     }
 
     /// `simulateControl` for a DualSense button, whose control id is the

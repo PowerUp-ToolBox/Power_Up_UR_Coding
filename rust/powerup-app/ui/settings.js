@@ -12,6 +12,7 @@ import {
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
   remoteTargetRows, remoteWorkspaceRows, readBackRows, profilesFolderView, showsPairing,
+  padProfileLine, padProfileRows,
 } from './view.js';
 
 const TABS = [
@@ -538,9 +539,32 @@ function buttons(settings) {
   foot.append(note('Edits apply immediately and save automatically.'),
     button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'secondary danger'));
   return [
-    section('Buttons', head, testStrip(), !profile.inUse && showsPairing(profile.id) ? pairing(profile.id, settings.platform, false) : null),
+    section('Buttons', head, padProfile(settings), testStrip(),
+      !profile.inUse && showsPairing(profile.id) ? pairing(profile.id, settings.platform, false) : null),
     section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, body, foot),
   ];
+}
+
+/** Which profile the gamepad in the slot uses and why, and the menu that
+ * picks one by hand for that controller (DESIGN v2.61 F); nothing with
+ * no gamepad in the slot. */
+function padProfile(settings) {
+  const menu = settings.padProfile;
+  if (!menu) return null;
+  const box = element('select');
+  for (const choice of padProfileRows(menu)) {
+    const option = element('option', '', choice.label);
+    option.value = choice.value;
+    box.append(option);
+  }
+  box.value = menu.picked ?? '';
+  box.dataset.key = 'controller-profile';
+  box.addEventListener('change', () => send({
+    type: 'setControllerProfile', device: menu.device, profile: box.value === '' ? null : box.value,
+  }));
+  const wrap = element('div', 'settings-field');
+  wrap.append(row('Profile for this controller', box), note(padProfileLine(settings.profiles)));
+  return wrap;
 }
 
 /** The Test buttons switch, what test mode does and the last press's line
