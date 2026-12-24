@@ -360,6 +360,69 @@ fn a_picked_speaker_gets_its_own_speech_dispatcher() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A real daemon with no client exits after `-t` seconds, and the first
+/// reply may come much later than that. So PowerUp connects as soon as the
+/// socket is there, not at the first reply. Here the scripted daemon gives
+/// up after about a second and a half with no client; the test owns the
+/// socket (a script can't make one) and tells the daemon when PowerUp has
+/// connected.
+#[test]
+fn a_picked_speakers_daemon_is_held_before_the_first_reply() {
+    let _turn = turn();
+    let dir = folder("held");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+    let pids = dir.join("pids");
+    let connected = dir.join("connected");
+    let idle = dir.join("idle");
+    let daemon = script(
+        &dir,
+        "speech-dispatcher",
+        &format!(
+            "echo $$ >> '{pids}'\ni=0\nwhile [ ! -e '{connected}' ]; do\n  i=$((i+1))\n  if [ $i -gt 15 ]; then echo idle > '{idle}'; exit 0; fi\n  sleep 0.1\ndone\nexec sleep 30",
+            pids = pids.display(),
+            connected = connected.display(),
+            idle = idle.display()
+        ),
+    );
+    let spd = script(&dir, "spd-say", "exit 0");
+    let socket = dir.join(format!("speechd-{}.sock", std::process::id()));
+    let listener = {
+        let (pids, socket, connected) = (pids.clone(), socket.clone(), connected.clone());
+        std::thread::spawn(move || {
+            wait_until("the daemon to start", || pids.exists());
+            let listener =
+                std::os::unix::net::UnixListener::bind(&socket).unwrap_or_else(|e| panic!("{e}"));
+            listener
+                .set_nonblocking(true)
+                .unwrap_or_else(|e| panic!("{e}"));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if let Ok((stream, _)) = listener.accept() {
+                    std::fs::write(&connected, "").unwrap_or_else(|e| panic!("{e}"));
+                    return Some(stream);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            None
+        })
+    };
+    let mut voice = SpeechDispatcher::with_programs(spd, Some(daemon), None, dir.clone());
+    voice.set_output(Some("bluez_output.AA"));
+    let held = listener.join().unwrap_or_else(|_| panic!("the listener"));
+    assert!(
+        held.is_some(),
+        "PowerUp connects to its daemon with no reply yet"
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    let pid = lines(&pids).first().cloned().unwrap_or_default();
+    assert!(!idle.exists(), "the daemon never idled out");
+    assert!(alive(&pid), "the daemon still runs");
+    drop(voice);
+    assert!(!alive(&pid), "drop stops the daemon");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Whether the process with this pid is still running.
 fn alive(pid: &str) -> bool {
     !pid.is_empty()

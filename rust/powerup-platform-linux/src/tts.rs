@@ -20,7 +20,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::sync::Arc;
 use std::sync::Mutex;
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 use powerup_core::platform::{
     AudioDevice, PlatformError, PlatformResult, SpeechSynthesizer, Voice,
@@ -29,8 +33,9 @@ use powerup_core::platform::{
 use crate::capture::{find, parse_sinks, run};
 
 /// How long the private daemon waits with no client before it exits
-/// (`-t`). PowerUp holds a connection open while it runs, so this only
-/// ends a daemon a crashed PowerUp left behind.
+/// (`-t`). PowerUp connects as soon as its socket is there and holds
+/// that connection while it runs, never only at the first reply, so this
+/// only ends a daemon a crashed PowerUp left behind.
 pub const DAEMON_IDLE_SECONDS: u32 = 300;
 
 /// The private daemon's arguments: in the foreground (`-s`, so it is
@@ -115,27 +120,80 @@ pub fn parse_voices(listing: &str) -> Vec<Voice> {
         .collect()
 }
 
+/// How long PowerUp waits for a new private daemon's socket before it
+/// stops trying to hold a connection to it (a daemon that never makes
+/// one has failed; the next reply starts it again).
+#[cfg(unix)]
+const HOLD_WAIT: Duration = Duration::from_secs(60);
+
+/// The connection PowerUp holds to its private daemon, so `-t` never
+/// ends it while PowerUp runs; and whether that daemon was stopped.
+#[cfg(unix)]
+#[derive(Default)]
+struct Held {
+    stream: Option<std::os::unix::net::UnixStream>,
+    stopped: bool,
+}
+
+/// Connects to the daemon once its socket is there, without waiting for
+/// a reply: a daemon with no client exits after `-t` seconds, and the
+/// first reply may come much later. Gives up when the daemon is stopped
+/// or after `HOLD_WAIT`.
+#[cfg(unix)]
+fn hold_when_ready(socket: &Path, held: &Mutex<Held>) {
+    let deadline = Instant::now() + HOLD_WAIT;
+    loop {
+        if socket.exists() {
+            if let Ok(stream) = std::os::unix::net::UnixStream::connect(socket) {
+                if let Ok(mut held) = held.lock() {
+                    if !held.stopped && held.stream.is_none() {
+                        held.stream = Some(stream);
+                    }
+                }
+                return;
+            }
+        }
+        let stopped = held.lock().map_or(true, |held| held.stopped);
+        if stopped || Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The private daemon PowerUp runs for a picked speaker.
 struct Daemon {
     child: Child,
     socket: PathBuf,
     pid_file: PathBuf,
-    /// The connection PowerUp holds while it runs, so the daemon never
-    /// idles out under it; made once the socket is there.
+    /// The connection PowerUp holds while it runs, made by a thread of its
+    /// own as soon as the socket is there (`hold_when_ready`).
     #[cfg(unix)]
-    held: Option<std::os::unix::net::UnixStream>,
+    held: Arc<Mutex<Held>>,
 }
 
 impl Daemon {
+    /// Starts holding a connection to it as soon as its socket is there.
+    #[cfg(unix)]
+    fn hold(&self) {
+        let socket = self.socket.clone();
+        let held = Arc::clone(&self.held);
+        let _ = std::thread::Builder::new()
+            .name(String::from("powerup-speechd-hold"))
+            .spawn(move || hold_when_ready(&socket, &held));
+    }
+
     /// Whether the daemon is running and its socket is there (it then
-    /// takes connections); holds a connection the first time it is.
+    /// takes connections); holds a connection if the thread hasn't yet.
     fn ready(&mut self) -> bool {
         if !matches!(self.child.try_wait(), Ok(None)) || !self.socket.exists() {
             return false;
         }
         #[cfg(unix)]
-        if self.held.is_none() {
-            self.held = std::os::unix::net::UnixStream::connect(&self.socket).ok();
+        if let Ok(mut held) = self.held.lock() {
+            if held.stream.is_none() {
+                held.stream = std::os::unix::net::UnixStream::connect(&self.socket).ok();
+            }
         }
         true
     }
@@ -146,7 +204,10 @@ impl Daemon {
 
     fn stop(mut self) {
         #[cfg(unix)]
-        drop(self.held.take());
+        if let Ok(mut held) = self.held.lock() {
+            held.stopped = true;
+            drop(held.stream.take());
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.socket);
@@ -257,8 +318,12 @@ impl SpeechDispatcher {
             socket,
             pid_file,
             #[cfg(unix)]
-            held: None,
+            held: Arc::default(),
         });
+        #[cfg(unix)]
+        if let Some(daemon) = &self.daemon {
+            daemon.hold();
+        }
     }
 
     fn stop_daemon(&mut self) {

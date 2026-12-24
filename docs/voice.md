@@ -202,9 +202,11 @@ see that PowerUp hears the microphone you picked before you dictate.
 
 Next to the Output picker, **Play Test Sound** speaks a short phrase
 through the Output speaker, the same way replies are spoken, even when
-spoken replies are off. If the speaker you picked isn't connected, a line
-under the picker says so, and the test and replies use the system default
-until it returns.
+spoken replies are off. If the speaker you picked isn't connected, the
+test and replies use the system default until it returns, and the
+transcript notes when it goes and when it's back. On a Mac the picker
+shows it as "(Disconnected device)"; on Windows and Linux a line under the
+picker says so.
 
 On Windows and Linux the Output picker lists the speakers the voice can
 reach:

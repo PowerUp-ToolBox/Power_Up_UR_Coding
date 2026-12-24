@@ -6746,7 +6746,8 @@ existing cross-module API changes shape.
 4. Linux (GNOME and KDE): the bar moves, the right Bluetooth panel opens,
    and the meter stops when the window is hidden to the tray.
 5. Play Test Sound plays through the pinned Output on macOS and the
-   default speaker on Windows and Linux.
+   default speaker on Windows and Linux. (Superseded by v2.66 D: Windows
+   and Linux play through the Output pick too.)
 
 The hand checks are in `docs/community-testing.md` ("Settings → Devices
 checks").
@@ -9333,7 +9334,11 @@ make the sound. So `PULSE_SINK` set on `spd-say` does nothing, and
     and `Drop` kill it and remove its socket and pid file.
   - PowerUp holds one connection to it open while it runs, so `-t 300`
     never ends it under PowerUp; the timeout only ends a daemon a crashed
-    PowerUp left behind.
+    PowerUp left behind. The connection is made by a thread of its own
+    (`hold_when_ready`) as soon as the socket is there, never only at the
+    first reply, which may come more than 300 s later. The thread gives up
+    when the daemon is stopped, or after 60 s with no socket (a failed
+    daemon; the next reply starts it again).
   - `spd-say` runs with `SPEECHD_ADDRESS=unix_socket:<sock>`
     (`speak_environment`), for `speak` and for the `-C` cancel of that
     utterance.
@@ -9422,7 +9427,10 @@ default speaker." `audioRows` still adds "(Disconnected device)".
   `PULSE_SINK`; a reply before its socket goes to the default; speak and
   `-C` go to the private socket; the same pick keeps it, another restarts
   it, `None` and drop stop it; a missing daemon program speaks on the
-  default.
+  default. `a_picked_speakers_daemon_is_held_before_the_first_reply`:
+  its scripted daemon exits after about 1.5 s with no client (a short
+  `-t`), and PowerUp connects with no reply asked for, so it keeps
+  running.
 - App `devices.rs` units (the Swift `AudioDeviceTests` cases) and
   `tests/devices.rs` `the_speaker_list_is_listed_off_the_lock_when_it_is_wanted`,
   `replies_and_the_test_sound_go_to_the_listed_pick_else_the_default` and
