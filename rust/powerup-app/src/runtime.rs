@@ -2852,7 +2852,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// Settings → Buttons' profiles, each with the mapping its presses
-    /// resolve to: the built-ins, then the profiles folder's files in load
+    /// resolve to: the built-ins (the gamepads, the keyboard, then the media
+    /// keys, DESIGN v2.62 D), then the profiles folder's files in load
     /// order (DESIGN v2.60 D), each with its file's layout until one is
     /// stored and no picture.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {

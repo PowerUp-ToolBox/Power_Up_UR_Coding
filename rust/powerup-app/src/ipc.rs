@@ -173,7 +173,7 @@ pub struct UiProfile {
     /// The controller in the slot has this profile.
     pub in_use: bool,
     /// An input source that is turned off (the keyboard profile until its
-    /// keys are on).
+    /// keys are on, the media keys until theirs are, DESIGN v2.62 D).
     pub off: bool,
     /// The profile drawn as plain shapes (DESIGN v2.54), or null when it has
     /// none: the editor then shows the list.
