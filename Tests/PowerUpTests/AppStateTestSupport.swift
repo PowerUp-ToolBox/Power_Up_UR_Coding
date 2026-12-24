@@ -82,6 +82,7 @@ final class AppStateTestEnvironment {
                       controller: ControllerService? = nil,
                       keySource: KeySourceService? = nil,
                       mediaKeySource: KeySourceService? = nil,
+                      profileLibrary: ProfileLibrary? = nil,
                       speech: SpeechService? = nil,
                       tts: TTSService? = nil,
                       claude: ClaudeService? = nil,
@@ -99,6 +100,9 @@ final class AppStateTestEnvironment {
                      profileID: DeviceProfile.mediaKeysID, tap: FakeKeyTap(),
                      access: FakeInputMonitoringAccess(granted: false),
                      controlForKeyCode: KeySourceService.mediaControl(forKeyType:)),
+                 // Never the real ~/Library/Application Support/PowerUp/Profiles.
+                 profileLibrary: profileLibrary
+                     ?? ProfileLibrary(directory: directory.appendingPathComponent("Profiles", isDirectory: true)),
                  speech: speech,
                  tts: tts,
                  claude: claude,

@@ -71,6 +71,82 @@ final class ControllerProfileTests: XCTestCase {
 
         XCTAssertEqual(events, ["down rt", "up rt"])
     }
+
+    // MARK: Profile files (DESIGN v2.61)
+
+    private static let acmePad = PadProfile(profileID: "acme-pad", source: .matched, fileName: "acme.json",
+                                            reason: "Matched acme.json by name \"8BitDo*\"",
+                                            elementControls: ["south": "jump", "east": "dash"])
+
+    func testElementsReachTheControlsOfTheProfileAPadUses() {
+        let controller = ControllerService()
+        var useFile = false
+        controller.profileResolver = { _, _, builtInID, _ in
+            useFile ? Self.acmePad : PadProfile.builtIn(builtInID)
+        }
+        controller.simulateConnect(name: "8BitDo Pro 2", isDualSense: false)
+        var events: [String] = []
+        controller.onControlDown = { events.append("down \($0)") }
+        controller.onControlUp = { events.append("up \($0)") }
+        controller.simulateElement("south", pressed: true)
+        controller.simulateElement("south", pressed: false)
+        XCTAssertEqual(events, ["down button-1", "up button-1"], "the built-in table first")
+        XCTAssertEqual(controller.activeProfile?.source, .builtIn)
+
+        useFile = true
+        controller.reapplyProfiles()
+        XCTAssertEqual(controller.active?.profileID, "acme-pad")
+        XCTAssertEqual(controller.connected.first?.profileID, "acme-pad")
+        XCTAssertEqual(controller.activeProfile, Self.acmePad)
+        events.removeAll()
+        controller.simulateElement("south", pressed: true)
+        controller.simulateElement("south", pressed: false)
+        controller.simulateElement("north", pressed: true)
+        XCTAssertEqual(events, ["down jump", "up jump"], "the file's controls; an unbound element reaches nothing")
+    }
+
+    func testAProfileChangeReleasesWhatTheSlotPadHoldsByItsOldIDs() {
+        let controller = ControllerService()
+        var useFile = false
+        controller.profileResolver = { _, _, builtInID, _ in
+            useFile ? Self.acmePad : PadProfile.builtIn(builtInID)
+        }
+        controller.simulateConnect(name: "8BitDo Pro 2", isDualSense: false)
+        var events: [String] = []
+        controller.onControlDown = { events.append("down \($0)") }
+        controller.onControlUp = { events.append("up \($0)") }
+        controller.onDisconnect = { events.append("slot") }
+        controller.simulateElement("right-trigger", pressed: true)
+
+        controller.reapplyProfiles()
+        XCTAssertEqual(events, ["down right-trigger"], "nothing changed, so the hold stays")
+
+        useFile = true
+        controller.reapplyProfiles()
+        XCTAssertEqual(events, ["down right-trigger", "up right-trigger", "slot"])
+        controller.simulateElement("right-trigger", pressed: false)
+        XCTAssertEqual(events.count, 3, "the late release means nothing on the new profile")
+    }
+
+    func testAPadOutsideTheSlotChangesProfileWithoutTouchingTheSlot() {
+        let controller = ControllerService()
+        var useFile = false
+        controller.profileResolver = { padID, _, builtInID, _ in
+            useFile && padID.contains("8BitDo") ? Self.acmePad : PadProfile.builtIn(builtInID)
+        }
+        controller.simulateConnect(name: "8BitDo Pro 2", isDualSense: false)
+        controller.simulateConnect()
+        var released = 0
+        controller.onControlUp = { _ in released += 1 }
+        controller.onDisconnect = { released += 1 }
+        controller.simulateButton(.r2, pressed: true)
+
+        useFile = true
+        controller.reapplyProfiles()
+        XCTAssertEqual(controller.active?.profileID, "dualsense")
+        XCTAssertEqual(controller.connected.map(\.profileID), ["dualsense", "acme-pad"])
+        XCTAssertEqual(released, 0)
+    }
 }
 
 /// An Xbox pad through the AppState seam: its own layout works before
