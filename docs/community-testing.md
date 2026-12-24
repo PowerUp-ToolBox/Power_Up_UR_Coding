@@ -291,6 +291,19 @@ reply card, the Activity feed and the prompt box.
 - [ ] A reply with `**bold**`, `` `code` `` and a link draws them; a
       long reply scrolls inside the card, and the Activity feed still
       has room on a small window.
+- [ ] Ask for a reply with links (for example "Give me the links to the
+      Rust and Python home pages, one as a Markdown link and one bare, and
+      a mailto: link"). Clicking an https link opens your default browser
+      (DESIGN v2.64); Tab to it and press Enter does the same. The
+      `mailto:` link only shows its address when you hover over it.
+      Dragging across a link to select text doesn't open it.
+- [ ] Linux without `xdg-open` and `gio` on the `PATH` (a minimal box):
+      clicking a link shows "Couldn't open the link: …" over the prompt box.
+- [ ] A DualSense over USB, then over Bluetooth (on Linux, with the udev
+      rule): the controller chip shows a battery percent within a moment,
+      a bolt while it charges, amber under 35% and red under 15%. Unplug
+      it and plug it back in: the gauge never shows the old reading. An
+      Xbox pad's chip shows "--%".
 - [ ] The prompt box grows to three lines at most; Shift+Enter makes a
       new line.
 - [ ] The project's transcript file in `%APPDATA%\PowerUp` (Linux:

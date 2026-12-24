@@ -102,6 +102,39 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .chip[data-tint="amber"] { --tint: var(--amber); }
 .chip[data-tint="danger"] { --tint: var(--danger); }
 .chip[data-tint="tertiary"] { --tint: var(--text-3); color: var(--text-2); }
+/* The controller chip with its battery (DESIGN v2.64 A): the name gives
+   way before the gauge does. */
+.chip.has-battery { display: inline-flex; align-items: center; gap: 6px; max-width: 300px; }
+.chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* The macOS BatteryGauge: a 26×13 outline, a fill up to 22px, a cap. */
+.battery { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.battery-shell {
+  position: relative;
+  width: 26px;
+  height: 13px;
+  border: 1px solid var(--text-3);
+  border-radius: 3.5px;
+}
+.battery-fill {
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--success);
+}
+.battery-fill[data-tint="danger"] { background: var(--danger); }
+.battery-fill[data-tint="amber"] { background: var(--amber); }
+.battery-cap { width: 2px; height: 5px; margin-left: -4.5px; border-radius: 1px; background: var(--text-3); }
+.battery-bolt {
+  width: 6px;
+  height: 9px;
+  background: var(--success);
+  clip-path: polygon(60% 0, 0 58%, 42% 58%, 30% 100%, 100% 40%, 56% 40%);
+}
+.battery-percent { color: var(--text-2); }
+.battery-percent.unknown { color: var(--text-3); }
 
 .project-bar, .permission {
   margin: 12px 16px 0;
@@ -185,6 +218,9 @@ button.small { padding: 3px 10px; font-size: 12px; }
   background: rgba(0, 0, 0, 0.3);
 }
 .reply-body .link { color: var(--accent-bright); text-decoration: underline; }
+/* A web link opens in the default browser (DESIGN v2.64 C). */
+.reply-body .link.opens { cursor: pointer; }
+.reply-body .link.opens:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 1px; border-radius: 2px; }
 .reply-empty { margin: 0; color: var(--text-2); }
 
 /* The activity feed (DESIGN v2.57; open in the main pane since v2.59),

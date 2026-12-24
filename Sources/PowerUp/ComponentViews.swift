@@ -377,26 +377,19 @@ struct WarningBanner: View {
 
 // MARK: - Battery
 
-/// Little battery pill: outline, proportional fill, percentage, charging bolt.
+/// Little battery pill: outline, proportional fill, percentage, charging
+/// bolt. What it shows is `ViewLogic.batteryGauge` (DESIGN v2.64), the rule
+/// the Tauri app's view.js plays from the same table.
 struct BatteryGauge: View {
     let level: Float?
     var isCharging: Bool = false
 
-    private var clamped: CGFloat {
-        guard let level else { return 0 }
-        return CGFloat(min(max(level, 0), 1))
-    }
-
-    private var tint: Color {
-        if isCharging { return Theme.success }
-        switch clamped {
-        case ..<0.15: return Theme.danger
-        case ..<0.35: return Theme.amber
-        default: return Theme.success
-        }
+    private var gauge: ViewLogic.BatteryGaugeView {
+        ViewLogic.batteryGauge(level: level.map(Double.init), isCharging: isCharging)
     }
 
     var body: some View {
+        let gauge = gauge
         HStack(spacing: 6) {
             HStack(spacing: 1.5) {
                 RoundedRectangle(cornerRadius: 3.5, style: .continuous)
@@ -404,30 +397,25 @@ struct BatteryGauge: View {
                     .frame(width: 26, height: 13)
                     .overlay(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(tint)
-                            .frame(width: max(2, 22 * clamped), height: 9)
+                            .fill(gauge.tint.color)
+                            .frame(width: max(2, 22 * CGFloat(gauge.fraction ?? 0)), height: 9)
                             .padding(.leading, 2)
-                            .opacity(level == nil ? 0 : 1)
+                            .opacity(gauge.fraction == nil ? 0 : 1)
                     }
                 Capsule()
                     .fill(Theme.textTertiary)
                     .frame(width: 2, height: 5)
             }
-            if isCharging {
+            if gauge.charging {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Theme.success)
             }
-            Text(percentText)
+            Text(gauge.percent)
                 .font(Theme.monoSmall)
-                .foregroundStyle(level == nil ? Theme.textTertiary : Theme.textSecondary)
+                .foregroundStyle(gauge.fraction == nil ? Theme.textTertiary : Theme.textSecondary)
         }
-        .help(isCharging ? "Controller is charging" : "Controller battery")
-    }
-
-    private var percentText: String {
-        guard let level else { return "--%" }
-        return "\(Int((min(max(level, 0), 1) * 100).rounded()))%"
+        .help(gauge.help)
     }
 }
 
@@ -738,12 +726,18 @@ struct AllButtonsSheet: View {
 
 /// A reply drawn with one level of inline Markdown (bold, italic, inline
 /// code, links), line breaks kept, selectable (DESIGN v2.59 B.6). The Last
-/// reply card uses it; the stored text is never shortened.
+/// reply card uses it; the stored text is never shortened. A link opens
+/// only when it is a web address (DESIGN v2.64 C).
 struct ReplyText: View {
     let text: String
 
     var body: some View {
         Text(Theme.markdown(text))
+            // Only a web address opens (DESIGN v2.64 C); SwiftUI's default
+            // would open any scheme a reply wrote.
+            .environment(\.openURL, OpenURLAction { url in
+                ViewLogic.opensReplyLink(url) ? .systemAction : .discarded
+            })
             .font(.system(size: 12.5))
             .foregroundStyle(Theme.textPrimary)
             .textSelection(.enabled)

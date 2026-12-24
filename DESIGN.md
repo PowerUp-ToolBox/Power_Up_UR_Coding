@@ -5562,7 +5562,8 @@ request, which the Claude adapter never emits (HK-092).
   emphasis, code, strikethrough and links, with whitespace kept. Every
   run is set as `textContent`. A link shows its address as a tooltip and
   is not followed, because following it would load the page in place of
-  the app.
+  the app. (Superseded by v2.64 C: a web link opens in the default
+  browser, through the app, never as an `<a href>`.)
 
 **D. Tests:**
 
@@ -8069,8 +8070,9 @@ from the window's state.
    overflow: auto`, redrawn only when the text changes so a long reply
    keeps its scroll. No `innerHTML`, and no URL literal in the card's
    strings (`no_socket.rs` forbids both); a link shows its text with the
-   address as its tooltip, as before. The UIs never shorten the stored
-   text.
+   address as its tooltip, as before (superseded by v2.64 C and D: a web
+   link opens in the default browser, and the Markdown follows Apple's
+   parser). The UIs never shorten the stored text.
 7. The button calls `appState.handle(card.replay.intent)` on macOS and
    `intent(name)` on Tauri. Like every on-screen button it records no
    activity line (v2.57 C). As an intent it disarms an armed destructive
@@ -8913,3 +8915,165 @@ on Windows 11 and Ubuntu (deb and AppImage), `docs/community-testing.md`
 4. A `sendPrompt` intent client sends a prompt.
 5. Copy in Read-back on WebKitGTK: the token reaches the clipboard, or the
    field is selected.
+
+# v2.64 addendum — Battery gauge, clickable links and Markdown parity in the Windows and Linux main window (#274)
+
+Issue #274. It builds on v2.37 C (the window), v2.39 (the shared view
+tables), v2.53 (Open Bluetooth Settings, whose take-then-open-off-the-lock
+pattern a link follows) and v2.59 B.6 (the Last reply card's Markdown). It
+supersedes v2.37 C's "A link … is not followed" and v2.59 B.6's "a link
+shows its text with the address as its tooltip, as before". No ADR: there
+is no new crate (only two features on the existing `windows-sys`, so
+`Cargo.lock` and `rust/THIRD-PARTY-LICENSES.md` don't change), no new
+module and no protocol change; `openLink` is one more variant of the app's
+own IPC, as `openBluetoothSettings` was. **The change:** the controller
+chip draws the battery on Windows and Linux, a web link in the Last reply
+card opens in the default browser on all three systems (only a web link,
+also on macOS), and the card's Markdown reads what Apple's parser reads.
+
+**A. The battery gauge** (shared table `view/battery-gauge.json`).
+
+- `ViewLogic.batteryGauge(level: Double?, isCharging:)` and view.js
+  `batteryGauge({level, charging})` return `{percent, fraction, tint, help,
+  charging}`. The level is clamped to 0-1 and rounded to a whole percent
+  (schoolbook rounding); `percent` is "57%", or "--%" with no reading.
+  `fraction` is the clamped level, or null with no reading (the fill is
+  hidden, as macOS draws it at opacity 0).
+- The tint is `success` while charging; otherwise `danger` under 15%,
+  `amber` under 35%, else `success`; `tertiary` with no reading, when only
+  the percent shows, in the dimmest text. **The change:** the thresholds
+  are judged on the percent shown, not the raw level. GameController's
+  Float 0.35 is 0.3499999940 as a Double, so macOS drew "35%" amber; now
+  both apps draw it green. `BatteryGauge` converts its Float to Double and
+  draws exactly what it drew before otherwise.
+- `help` is "Controller is charging" or "Controller battery".
+- HK-359: the gauge rounds (0.1996 reads 20%) where the low-battery
+  warning truncates. The table pins it.
+- `headerChips`' controller chip carries `battery` only while
+  `status.controller.connected`, as macOS `ControllerInfoChip` draws it;
+  null otherwise. app.js draws `span.battery` (title = help): a 26×13
+  outline holding the fill (width `max(2, 22 × fraction)` px, set through
+  CSSOM, which `style-src 'self'` allows), the cap, a CSS-drawn bolt while
+  charging, and the percent.
+
+**B. Battery reports.** No adapter sent `ControllerEvent::Battery` before,
+so the gauge would always have read "--%".
+
+- `powerup_core::platform::gamepad::dualsense_battery(report)` reads the
+  status byte at offset 52 of a DualSense input report's body, as
+  `hid-playstation` does: index 53 of USB report `0x01` (64 bytes or more),
+  index 54 of Bluetooth report `0x31`. The short Bluetooth report (`0x01`
+  under 64 bytes) has none.
+- The low nibble n is the level, `min(n × 10 + 5, 100)` percent; the high
+  nibble the charge state: 0 discharging, 1 charging, 2 full (1.0, not
+  charging). Any other state (voltage, temperature or charging errors) is
+  no reading, which keeps the last one.
+- `BatteryTracker` (one per pad) passes a reading on only when it differs
+  from the last, because reports arrive hundreds of times a second and each
+  `Battery` event redraws the status. Both `controllers.rs` adapters keep
+  one in each pad and push `ControllerEvent::Battery` after the report's
+  presses. A pad's tracker goes with the pad; the runtime drops its reading
+  on `Disconnected` (as before).
+- Only the DualSense read as HID reports: on Windows its HID path, on
+  Linux its hidraw path. A DualSense read through evdev (no udev rule),
+  an Xbox pad and a generic gamepad report no battery yet and show "--%".
+
+**C. Links** (shared table `view/reply-link.json`, `{href}` →
+`{opens}`).
+
+- A link opens when it is a web address: `http` or `https` written out
+  with its two slashes, a host, and no user name or password. view.js
+  `replyLink(href)` also requires the typed form (`URL` forgives
+  `https:host` and `https:///path`, Foundation doesn't) and no backslash,
+  then returns `new URL(href).href`, always ASCII, or null. macOS
+  `ViewLogic.opensReplyLink(_:)` checks Foundation's URL. Only the answer
+  is pinned: the two normalize differently.
+- app.js gives an opening link a `span.link.opens` with `role="link"`,
+  `tabindex="0"` and its address as the tooltip; a click (not the one that
+  ends a drag to select text) or Enter sends `{type: 'openLink', url}`.
+  Never an `<a href>`, which would load the page in place of the app.
+  Another link keeps the plain span with its tooltip.
+- `UiCommand::OpenLink { url }`: the runtime checks it again with a
+  private `web_link()` (printable ASCII with no space, `"`, `<`, `>` or
+  backslash; at most 2048 bytes; `http://` or `https://`, then an
+  authority that isn't empty, doesn't start with `:` and has no `@`). A URL
+  that fails is dropped without a word. One that passes is stored; pub
+  `take_link() -> Option<String>` takes it once, and `link_failed(error)`
+  is `UiEvent::Notice` "Couldn't open the link: {error}" over the prompt
+  box.
+- main.rs `command` takes `take_link()` with the job, the Bluetooth flag
+  and the profiles folder, and opens it off the lock on a thread of its
+  own. The tray sends no links.
+- The openers: Windows `powerup_platform_windows::devices::open_link`
+  (`ShellExecuteW` "open", `SW_SHOWNORMAL`, COM initialized apartment-
+  threaded for that thread; no `rundll32` or `cmd`, so no shell reads the
+  address; features `Win32_UI_Shell` and `Win32_System_Com`). Linux
+  `bluetooth::open_target` (v2.60's `xdg-open`, else `gio open`, stdio
+  null, reaped on a thread).
+- No activity line (v2.57 C). The capabilities file and the CSP don't
+  change, so the web view gains no permission; view.js and app.js still
+  hold no URL literal (`no_socket.rs`).
+- **The change on macOS:** `ReplyText` sets `.environment(\.openURL,
+  OpenURLAction { ViewLogic.opensReplyLink($0) ? .systemAction : .discarded })`.
+  SwiftUI's default opened any scheme a reply wrote (`file:`, a custom
+  app's scheme); now only a web address opens there too.
+
+**D. Markdown** (shared table `view/reply-markdown.json`, `{text}` →
+runs). Apple's parser (`Theme.markdown`, `.inlineOnlyPreservingWhitespace`)
+was captured first, and `inlineMarkdown` now reads what it reads:
+
+- escapes of any ASCII punctuation (a backslash before anything else is
+  kept);
+- character references: decimal, hex (`&#0;`, surrogates and anything past
+  U+10FFFF read U+FFFD) and the common named ones (a rarer name shows as
+  typed);
+- code spans keep CommonMark's rules: line breaks read as spaces, and one
+  space either side goes when both are there;
+- `~one~` tilde strikes through as `~~two~~` does; three are text;
+- links: brackets balance in the label, a destination is `<…>` or has
+  balanced parentheses and escapes, an optional title in `"…"`, `'…'` or
+  `(…)`, an empty destination is text, and the label is plain text;
+- images show their alt text;
+- `<scheme:…>` and `<e-mail>` autolinks;
+- GitHub's bare links: `http://`, `https://` and `ftp://` addresses (not
+  glued to a letter; a host with no underscore in its last two parts),
+  `www.` addresses (as http; the scheme is joined from two strings because
+  `no_socket.rs` bans the literal, and it is only ever an `openLink`
+  href), and e-mail addresses (with `mailto:`), each without its trailing
+  punctuation, an unmatched `)` or a trailing reference.
+- The table holds only cases both apps agree on (61 at capture). Still
+  one level: a style inside a style (`**a *b* c**`, `**[x](…)**`) shows as
+  typed in the outer run, where Apple nests them. That, Foundation's href
+  normalization (an internationalized host, a space in a `<…>`
+  destination) and the rarer named references are recorded in
+  docs/parity.md row 28.
+
+**E. Tests.**
+
+- Core `gamepad.rs`: `the_battery_is_read_from_the_status_byte`,
+  `the_battery_byte_sits_one_further_on_bluetooth`,
+  `the_battery_tracker_passes_on_changes_only`.
+- `rust/powerup-app/tests/devices.rs`:
+  `a_battery_report_reaches_the_controller_chip` (the slot's pad only,
+  cleared on disconnect), `a_link_is_taken_once_and_only_a_web_address`,
+  `a_link_that_fails_to_open_is_a_notice`. `ipc.rs`: `openLink` parses.
+  No test opens a URL.
+- Swift `ViewFixtureTests`: `testBatteryGaugeTable` (also through a Float),
+  `testReplyLinkTable`, `testReplyMarkdownTable` (Apple's runs mapped to
+  the run model). Node `view-fixtures.test.js` plays the three tables;
+  `view.test.js` pins the chip's battery, `replyLink`'s ASCII address and
+  what the run model can't share.
+- Ledger: HK-359 becomes covered; HK-442 (links) and HK-443 (DualSense
+  battery).
+
+**F. Left for the maintainer.**
+
+1. A DualSense over USB and over Bluetooth on Windows 11 and on Linux
+   (hidraw, with the udev rule): the chip shows a percent within a report
+   or two, the bolt while charging, and the level moves as it charges.
+2. An Xbox pad on both: the chip shows "--%".
+3. Click an https link in the Last reply card on Windows, GNOME and KDE:
+   the default browser opens it. A `file:` or `mailto:` link does nothing.
+4. On a Linux box without `xdg-open` or `gio`, a click shows "Couldn't
+   open the link: …" over the prompt box.
+5. On macOS, a `file:` link in a reply no longer opens.

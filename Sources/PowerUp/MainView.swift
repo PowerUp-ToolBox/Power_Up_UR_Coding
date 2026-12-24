@@ -928,7 +928,7 @@ private struct PromptBoxBar: View {
     }
 }
 
-private extension ViewLogic.ChipTint {
+extension ViewLogic.ChipTint {
     var color: Color {
         switch self {
         case .success: return Theme.success

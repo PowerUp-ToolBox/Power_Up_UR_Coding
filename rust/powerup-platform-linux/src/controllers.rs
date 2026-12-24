@@ -59,8 +59,8 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use powerup_core::platform::gamepad::{
-        dualsense_output_report, dualsense_pressed, is_dualsense, ControlTracker, Transport,
-        DUALSENSE_CALIBRATION_FEATURE,
+        dualsense_output_report, dualsense_pressed, is_dualsense, BatteryTracker, ControlTracker,
+        Transport, DUALSENSE_CALIBRATION_FEATURE,
     };
     use powerup_core::platform::{ConnectedDevice, ControllerEvent, ControllerHost};
     use powerup_core::profile::DUALSENSE_PROFILE_ID;
@@ -196,6 +196,8 @@ mod imp {
         hid_parent: Option<PathBuf>,
         link: Link,
         tracker: ControlTracker,
+        /// A DualSense's battery as last reported (hidraw only).
+        battery: BatteryTracker,
         light: [f64; 3],
         rumble: f64,
         rumble_until: Option<Instant>,
@@ -441,6 +443,7 @@ mod imp {
                         sequence: 0,
                     },
                     tracker: ControlTracker::default(),
+                    battery: BatteryTracker::default(),
                     light: [0.0; 3],
                     rumble: 0.0,
                     rumble_until: None,
@@ -526,6 +529,7 @@ mod imp {
                         effect: None,
                     },
                     tracker: ControlTracker::default(),
+                    battery: BatteryTracker::default(),
                     light: [0.0; 3],
                     rumble: 0.0,
                     rumble_until: None,
@@ -543,7 +547,7 @@ mod imp {
                         let Some(pad) = self.pads.iter_mut().find(|pad| pad.path == path) else {
                             continue;
                         };
-                        let held = match &mut pad.link {
+                        let (held, battery) = match &mut pad.link {
                             Link::Hidraw { transport, .. } => {
                                 let Some(held) = dualsense_pressed(&bytes) else {
                                     continue;
@@ -552,13 +556,13 @@ mod imp {
                                     *transport =
                                         Some(Transport::from_input_report_length(bytes.len()));
                                 }
-                                held
+                                (held, pad.battery.update(&bytes))
                             }
                             Link::Input { state, .. } => {
                                 for event in parse_events(&bytes, TIME_SIZE) {
                                     state.apply(event);
                                 }
-                                state.held()
+                                (state.held(), None)
                             }
                         };
                         for (control, pressed) in pad.tracker.update(&held) {
@@ -566,6 +570,15 @@ mod imp {
                                 device: pad.device.id.clone(),
                                 control: control.to_owned(),
                                 pressed,
+                            });
+                        }
+                        // Only a change (DESIGN v2.64 B): reports come
+                        // hundreds of times a second.
+                        if let Some((level, charging)) = battery {
+                            events.push(ControllerEvent::Battery {
+                                device: pad.device.id.clone(),
+                                level,
+                                charging,
                             });
                         }
                     }
