@@ -55,10 +55,11 @@ here, and is the checklist to run before a release.
 
 Not here yet:
 - Remote Control (typing into another app).
-- ACP agents.
+- ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- Media keys, registered devices and plugins.
+- Media keys, registered devices and a profiles folder for your own
+  profiles.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to

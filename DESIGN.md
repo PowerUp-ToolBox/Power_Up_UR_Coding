@@ -6434,3 +6434,52 @@ Spec #109 step 4.4.3. It builds on v2.28 and v2.29.
 1. Turn Xbox off: its Buttons tab goes, unless an Xbox pad is in use.
 2. Media Keys shows why it is unavailable.
 
+# v2.52 addendum — ACP harnesses unavailable in the Tauri Plugins tab (#253)
+
+Issue #253; no spec step. It amends v2.51 A's list of plugins this app
+can't run. No cross-module API changes: `UiPlugin`, `InventoryInput`,
+`inventory()`, `harness_ids()` and `plugin_key()` keep their shapes.
+
+**A. The list.**
+
+- `Runtime::plugins()` also marks every ACP harness unavailable: one
+  entry per `harness:acp:<agent>`, beside `profile:media-keys` and the
+  conditional `profile:keyboard`.
+- The ids come from `powerup_core::inventory::harness_ids()`, keeping
+  the ones that start with `acp:`, keyed with
+  `plugin_key(PluginKind::Harness, id)`. No agent names are written in
+  the app, so an agent added to the core's `ACP_AGENTS` is marked too.
+- The reason is "the Windows and Linux app runs Claude Code only for
+  now." It matches `carry_out`, which refuses
+  `SessionEffect::StartHarness { harness: HarnessKind::Acp, .. }` with
+  "ACP agents aren't in this version of the app yet."
+- `harness:claude` is untouched: it is on or off as the config says.
+
+**B. What the user sees.**
+
+- Unavailable outranks off (v2.28 A), so a `harness:acp:*` already saved
+  in `disabledPlugins` reads unavailable. The saved key is kept, not
+  rewritten, and applies again once the mark is removed.
+- The row's switch is disabled, with "Unavailable here: the Windows and
+  Linux app runs Claude Code only for now." in amber (v2.51 B). No web
+  view code changes.
+- The Settings → General harness picker is unchanged: it already
+  disables "ACP agent (coming to this app)" (v2.51 C).
+
+**C. When it goes.** The change that makes the Tauri runtime run ACP
+agents removes the mark in the same commit. A comment at the
+`StartHarness { harness: HarnessKind::Acp, .. }` arm says so.
+
+**D. Tests.**
+
+- App (`tests/devices.rs`, `acp_harnesses_are_unavailable_until_this_app_runs_them`):
+  the four `harness:acp:*` rows, in the core's order, are unavailable
+  with the reason; `harness:claude` is on; an ACP key saved in
+  `disabledPlugins` still reads unavailable and stays saved.
+- node (`ui-tests/view.test.js`): `pluginProblem` gives the
+  "Unavailable here: …" words for an ACP harness row.
+
+**E. Left for the maintainer.** On Windows and Linux:
+
+1. Settings → Plugins → Harnesses shows Claude Code on, and the four ACP
+   rows with their switches disabled and the reason in amber.
