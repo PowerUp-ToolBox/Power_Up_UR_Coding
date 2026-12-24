@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - MappingView
 
 struct MappingView: View {
+    @EnvironmentObject var appState: AppState
     @EnvironmentObject var configStore: ConfigStore
     @EnvironmentObject var controller: ControllerService
 
@@ -10,6 +11,11 @@ struct MappingView: View {
     /// DualSense when it is empty). Each profile keeps its own mapping, so
     /// editing one never touches another (DESIGN v2.20).
     @State private var pickedProfileID: String?
+
+    /// The control last clicked on the picture, and the Show as list switch
+    /// (DESIGN v2.54). View state only; nothing is saved.
+    @State private var selectedControlID: String?
+    @State private var showsList = false
 
     /// The built-in profiles' tabs, in order.
     private static let tabs: [(id: String, title: String)] = [
@@ -22,7 +28,26 @@ struct MappingView: View {
         DeviceProfile.shown(forProfileID: pickedProfileID ?? controller.active?.profileID)
     }
 
+    /// The controls the editor shows: on the keyboard profile, only the keys
+    /// macOS can hear (F13–F20).
+    private var shownControls: [ControlDescriptor] {
+        profile.id == DeviceProfile.keyboardID ? profile.controls.filter(\.isReachableOnMac) : profile.controls
+    }
+
+    /// The profile's picture; nil for a registered device, so it gets the list.
+    private var picture: ProfilePicture? {
+        ProfilePicture.builtIn(forProfileID: profile.id)
+    }
+
+    private func editor(listChosen: Bool) -> (mode: ViewLogic.MappingEditorMode, selected: String?) {
+        ViewLogic.mappingEditor(pictureControlIDs: picture?.controls.map(\.controlID),
+                                controlIDs: shownControls.map(\.id), picked: selectedControlID,
+                                listChosen: listChosen)
+    }
+
     var body: some View {
+        let editor = editor(listChosen: showsList)
+        let canShowPicture = self.editor(listChosen: false).mode == .picture
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Picker("Controller", selection: profileSelection) {
@@ -51,20 +76,31 @@ struct MappingView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Button(editor.mode == .picture || !canShowPicture ? "Show as list" : "Show picture") {
+                    showsList.toggle()
+                }
+                .controlSize(.small)
+                .disabled(!canShowPicture)
+                .help(canShowPicture ? "Switch between the picture and a list of every control."
+                                     : "This device has no picture, so its controls are listed.")
             }
             .padding(12)
             .background(SettingsPalette.background)
 
-            List {
-                ForEach(profile.id == DeviceProfile.keyboardID
-                        ? profile.controls.filter(\.isReachableOnMac) : profile.controls) { control in
-                    MappingRow(control: control, profileID: profile.id, configStore: configStore)
-                        .listRowBackground(SettingsPalette.card)
-                        .listRowSeparatorTint(SettingsPalette.border)
+            if editor.mode == .picture, let picture {
+                pictureEditor(picture, selectedID: editor.selected)
+            } else {
+                List {
+                    ForEach(shownControls) { control in
+                        MappingRow(control: control, profileID: profile.id, configStore: configStore,
+                                   canAcceptInput: appState.canAcceptInput, sendNow: sendNow)
+                            .listRowBackground(SettingsPalette.card)
+                            .listRowSeparatorTint(SettingsPalette.border)
+                    }
                 }
+                .scrollContentBackground(.hidden)
+                .background(SettingsPalette.background)
             }
-            .scrollContentBackground(.hidden)
-            .background(SettingsPalette.background)
 
             Divider()
 
@@ -85,17 +121,97 @@ struct MappingView: View {
         .background(SettingsPalette.background)
     }
 
+    /// The picture beside the selected control's name and editor.
+    private func pictureEditor(_ picture: ProfilePicture, selectedID: String?) -> some View {
+        let mapping = configStore.config.effectiveMapping(forProfile: profile.id)
+        return ScrollView {
+            HStack(alignment: .top, spacing: 16) {
+                DevicePictureView(picture: picture, controls: shownControls, selectedID: selectedID,
+                                  actionName: { ActionKind.summary(of: mapping[$0.id] ?? .none) },
+                                  select: { selectedControlID = $0 })
+                    .frame(maxWidth: .infinity)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    if let control = shownControls.first(where: { $0.id == selectedID }) {
+                        HStack(spacing: 10) {
+                            Image(systemName: Theme.symbol(for: control, profileID: profile.id))
+                                .font(.title3)
+                                .foregroundStyle(SettingsPalette.accent)
+                            Text(control.displayName)
+                                .font(.headline)
+                        }
+                        ControlActionEditor(control: control, profileID: profile.id, configStore: configStore,
+                                            canAcceptInput: appState.canAcceptInput, sendNow: sendNow)
+                    }
+                }
+                .padding(12)
+                .frame(width: 250, alignment: .leading)
+                .background(SettingsPalette.card, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(16)
+        }
+        .background(SettingsPalette.background)
+    }
+
+    /// Send now: a real send into the session, as pressing the button would.
+    private func sendNow(_ text: String) {
+        appState.handle(.sendPrompt(text))
+    }
+
     private var profileSelection: Binding<String> {
-        Binding(get: { profile.id }, set: { pickedProfileID = $0 })
+        Binding(get: { profile.id }, set: {
+            pickedProfileID = $0
+            selectedControlID = nil
+        })
     }
 }
 
 // MARK: - Row
 
+/// One control in the list: its symbol and name beside the shared editor.
 private struct MappingRow: View {
     let control: ControlDescriptor
     let profileID: String
     @ObservedObject var configStore: ConfigStore
+    let canAcceptInput: Bool
+    let sendNow: (String) -> Void
+    /// Drawn as an outline while the control is held; for a later test mode.
+    var isHeld = false
+
+    var body: some View {
+        ControlActionEditor(control: control, profileID: profileID, configStore: configStore,
+                            canAcceptInput: canAcceptInput, sendNow: sendNow, promptIndent: 40) {
+            Image(systemName: Theme.symbol(for: control, profileID: profileID))
+                .font(.title3)
+                .foregroundStyle(SettingsPalette.accent)
+                .frame(width: 28)
+
+            Text(control.displayName)
+                .fontWeight(.medium)
+        }
+        .padding(.vertical, 4)
+        .overlay {
+            if isHeld {
+                RoundedRectangle(cornerRadius: 6).stroke(SettingsPalette.accent, lineWidth: 2)
+            }
+        }
+    }
+}
+
+// MARK: - The shared editor
+
+/// A control's action menu and, for Send Prompt, its prompt box, starters,
+/// Send now and warning. The list rows and the picture's detail pane both use
+/// it, so every edit saves through `setAction(_:onProfile:control:)` as
+/// before (DESIGN v2.54).
+private struct ControlActionEditor<Header: View>: View {
+    let control: ControlDescriptor
+    let profileID: String
+    @ObservedObject var configStore: ConfigStore
+    let canAcceptInput: Bool
+    let sendNow: (String) -> Void
+    var promptIndent: CGFloat = 0
+    @ViewBuilder var header: () -> Header
 
     private var actionBinding: Binding<Action> {
         Binding(
@@ -126,15 +242,9 @@ private struct MappingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Image(systemName: Theme.symbol(for: control, profileID: profileID))
-                    .font(.title3)
-                    .foregroundStyle(SettingsPalette.accent)
-                    .frame(width: 28)
+                header()
 
-                Text(control.displayName)
-                    .fontWeight(.medium)
-
-                Spacer()
+                Spacer(minLength: 0)
 
                 Picker("", selection: kindBinding) {
                     Section("Conversation") {
@@ -167,20 +277,158 @@ private struct MappingRow: View {
                 }
                 .labelsHidden()
                 .frame(width: 220)
+                .accessibilityLabel("\(control.displayName) action")
             }
 
             if kindBinding.wrappedValue == .sendPrompt {
-                TextField("Prompt text", text: promptTextBinding)
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.leading, 40)
+                promptTools
+                    .padding(.leading, promptIndent)
             }
         }
-        .padding(.vertical, 4)
+    }
+
+    /// The prompt box, Start from…, Send now and the empty-prompt warning.
+    private var promptTools: some View {
+        let text = promptTextBinding.wrappedValue
+        let view = ViewLogic.promptEditor(text: text, canAcceptInput: canAcceptInput)
+        return VStack(alignment: .leading, spacing: 6) {
+            TextField("Prompt text", text: promptTextBinding)
+                .textFieldStyle(.roundedBorder)
+            HStack(spacing: 8) {
+                Menu("Start from…") {
+                    ForEach(ViewLogic.promptStarters, id: \.self) { starter in
+                        Button(starter) { actionBinding.wrappedValue = .sendPrompt(starter) }
+                    }
+                }
+                .fixedSize()
+                Button("Send now") { sendNow(text) }
+                    .disabled(!view.canSend)
+                    .help(view.sendHelp)
+            }
+            .controlSize(.small)
+            if let warning = view.warning {
+                Text(warning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
     }
 
     /// One tagged menu row, built from the kind so the label/tag can never drift.
     private func actionRow(_ kind: ActionKind) -> some View {
         Text(kind.displayName).tag(kind)
+    }
+}
+
+extension ControlActionEditor where Header == EmptyView {
+    init(control: ControlDescriptor, profileID: String, configStore: ConfigStore,
+         canAcceptInput: Bool, sendNow: @escaping (String) -> Void) {
+        self.init(control: control, profileID: profileID, configStore: configStore,
+                  canAcceptInput: canAcceptInput, sendNow: sendNow, header: { EmptyView() })
+    }
+}
+
+// MARK: - The picture
+
+/// A built-in profile drawn as plain shapes (DESIGN v2.54): the body's
+/// outline, and one button per shown control that selects it. Scaled with
+/// aspect fit; the canvas is cropped below the last drawn control, so the
+/// macOS Keys picture (F21–F24 left out) has no empty row.
+private struct DevicePictureView: View {
+    let picture: ProfilePicture
+    /// The controls the editor shows; only these are drawn.
+    let controls: [ControlDescriptor]
+    let selectedID: String?
+    /// Drawn with an outline while held; for a later test mode.
+    var heldControlIDs: Set<String> = []
+    let actionName: (ControlDescriptor) -> String
+    let select: (String) -> Void
+
+    var body: some View {
+        let drawn = picture.controls.filter { shape in controls.contains { $0.id == shape.controlID } }
+        let height = ViewLogic.pictureHeight(picture, drawn: drawn.map(\.controlID))
+        GeometryReader { geometry in
+            let scale = min(geometry.size.width / CGFloat(picture.width),
+                            geometry.size.height / CGFloat(max(height, 1)))
+            let left = (geometry.size.width - CGFloat(picture.width) * scale) / 2
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(picture.body.enumerated()), id: \.offset) { _, part in
+                    let size = CGSize(width: CGFloat(part.width) * scale, height: CGFloat(part.height) * scale)
+                    outline(part.shape, size: size)
+                        .frame(width: size.width, height: size.height)
+                        .position(x: left + (CGFloat(part.x) + CGFloat(part.width) / 2) * scale,
+                                  y: (CGFloat(part.y) + CGFloat(part.height) / 2) * scale)
+                }
+                ForEach(drawn) { shape in
+                    if let control = controls.first(where: { $0.id == shape.controlID }) {
+                        controlButton(shape, control: control, scale: scale)
+                            .position(x: left + (CGFloat(shape.x) + CGFloat(shape.width) / 2) * scale,
+                                      y: (CGFloat(shape.y) + CGFloat(shape.height) / 2) * scale)
+                    }
+                }
+            }
+        }
+        .aspectRatio(CGFloat(picture.width) / CGFloat(max(height, 1)), contentMode: .fit)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Controls")
+    }
+
+    private func controlButton(_ shape: ProfilePicture.Control, control: ControlDescriptor,
+                               scale: CGFloat) -> some View {
+        let selected = shape.controlID == selectedID
+        let held = heldControlIDs.contains(shape.controlID)
+        let width = CGFloat(shape.width) * scale
+        let height = CGFloat(shape.height) * scale
+        let fontSize = min(14, CGFloat(shape.height) * 0.6,
+                           CGFloat(shape.width) / (CGFloat(max(1, shape.label.count)) * 0.62)) * scale
+        return Button {
+            select(shape.controlID)
+        } label: {
+            ZStack {
+                filled(shape.shape, size: CGSize(width: width, height: height),
+                       fill: selected ? SettingsPalette.accent : Color.white.opacity(0.08),
+                       stroke: held || selected ? Color.white.opacity(0.9) : Color.white.opacity(0.35),
+                       lineWidth: held ? 2.5 : 1)
+                Text(shape.label)
+                    .font(.system(size: max(fontSize, 6)))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .padding(.horizontal, 1)
+            }
+            .frame(width: width, height: height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(control.displayName) — \(actionName(control))")
+        .accessibilityLabel(control.displayName)
+        .accessibilityValue(actionName(control))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The body's fill is opaque, so the shell drawn over the grips hides
+    /// their tops.
+    private static let bodyFill = Color(red: 0.08, green: 0.1, blue: 0.15)
+
+    private func outline(_ shape: ProfilePicture.Shape, size: CGSize) -> some View {
+        filled(shape, size: size, fill: Self.bodyFill, stroke: Color.white.opacity(0.3), lineWidth: 1.5,
+               cornerRadius: 18)
+    }
+
+    /// A shape filled and outlined. A capsule is a rounded rectangle with
+    /// half its short side as the radius, as the Tauri app draws it.
+    @ViewBuilder
+    private func filled(_ shape: ProfilePicture.Shape, size: CGSize, fill: Color, stroke: Color,
+                        lineWidth: CGFloat, cornerRadius: CGFloat = 5) -> some View {
+        switch shape {
+        case .circle:
+            Ellipse().fill(fill).overlay(Ellipse().strokeBorder(stroke, lineWidth: lineWidth))
+        case .roundedRect, .capsule:
+            let radius = shape == .capsule ? min(size.width, size.height) / 2
+                : min(cornerRadius, min(size.width, size.height) / 4)
+            RoundedRectangle(cornerRadius: radius).fill(fill)
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(stroke, lineWidth: lineWidth))
+        }
     }
 }
 
@@ -258,6 +506,12 @@ private enum ActionKind: String, CaseIterable, Identifiable, Hashable {
         case .pushToTalkDraft: self = .pushToTalkDraft
         case .sendDraft: self = .sendDraft
         }
+    }
+
+    /// What an action does, in the menu's words; a prompt shows its text.
+    static func summary(of action: Action) -> String {
+        if case .sendPrompt(let text) = action, !text.isEmpty { return "Send Prompt: \(text)" }
+        return ActionKind(action: action).displayName
     }
 
     /// Builds the `Action` for this kind, reusing `current`'s prompt

@@ -223,6 +223,7 @@ contract change.
 | `ControllerSlot.swift` | Controller slot (`ControllerSlotSelector`) and hold (`HoldTracker`) value types; the rules run in the Rust core |
 | `ControllerPicker.swift` | Pure rows and caption for the Settings → Devices Controller picker |
 | `ViewLogic.swift` | Pure view rules extracted from MainView/ComponentViews (#126; DESIGN v2.7 §F) |
+| `ProfilePicture.swift` | A built-in profile's Picture as plain value types, cached from the core; the conversion is in `CoreBridge.swift`, so this file never imports the core (DESIGN v2.54) |
 | `RemoteControlService.swift` | Routes text/keys to cmux or keyboard injection: the route and target choice, running cmux, Accessibility typing; the text safety rules (flattening, escape-safe segments, the workspace list, failure messages) are the core's |
 | `RemoteListener.swift` | The loopback listener's sockets for the Claude Code hook posts and the protocol (`/ws`): NWListener and NWConnection on one queue, the timers, carrying out the core's effects in order; the messages, framing and connection policy are the core's |
 | `HookInstaller.swift` | Installs/manages hooks in `~/.claude/settings.json`: paths and test seams, file reads, backup, the settings writer, the script file; the merge, command, script text and install state are the core's |

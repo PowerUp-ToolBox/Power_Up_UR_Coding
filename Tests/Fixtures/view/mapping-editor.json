@@ -1,0 +1,172 @@
+{
+  "description": "Settings → Buttons' editor mode and selection (DESIGN v2.54, #254). Input is {pictureControlIds, controlIds, picked, listChosen}: the ids the profile's picture draws (null when it has none), the ids the editor shows, the control last clicked and the Show as list switch. Expected is {mode, selected}: the picture when the switch is off, a picture exists and it draws every shown control (and there is at least one); else the list. selected is the pick when it is shown, else the first shown control, else null.",
+  "function": "ViewLogic.mappingEditor(pictureControlIDs:controlIDs:picked:listChosen:) (Tauri: mappingEditor) — input {pictureControlIds, controlIds, picked, listChosen}, expected {mode, selected}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testMappingEditorTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two Buttons editors choosing the same mode.",
+  "cases": [
+    {
+      "name": "a picture of every control opens on the picture",
+      "input": {
+        "pictureControlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "controlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "picked": null,
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "picture",
+        "selected": "cross"
+      },
+      "reason": "A built-in profile opens in picture mode with its first control selected, so its action is already beside the picture."
+    },
+    {
+      "name": "a picked control is kept",
+      "input": {
+        "pictureControlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "controlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "picked": "square",
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "picture",
+        "selected": "square"
+      },
+      "reason": "Clicking a control selects it; a redraw (a saved edit) keeps the pick."
+    },
+    {
+      "name": "a pick that isn't shown falls back to the first",
+      "input": {
+        "pictureControlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "controlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "picked": "r2",
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "picture",
+        "selected": "cross"
+      },
+      "reason": "A pick from another profile's tab never selects a control this profile lacks."
+    },
+    {
+      "name": "no picture is the list",
+      "input": {
+        "pictureControlIds": null,
+        "controlIds": [
+          "key-1",
+          "key-2"
+        ],
+        "picked": null,
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "list",
+        "selected": "key-1"
+      },
+      "reason": "A registered device or a profile file has no picture, so its editor is always the list."
+    },
+    {
+      "name": "a picture missing a shown control is the list",
+      "input": {
+        "pictureControlIds": [
+          "cross",
+          "circle"
+        ],
+        "controlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "picked": null,
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "list",
+        "selected": "cross"
+      },
+      "reason": "A control the picture can't show could never be edited there, so the whole profile uses the list."
+    },
+    {
+      "name": "a picture that draws more than is shown is still the picture",
+      "input": {
+        "pictureControlIds": [
+          "f13",
+          "f14",
+          "f21"
+        ],
+        "controlIds": [
+          "f13",
+          "f14"
+        ],
+        "picked": null,
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "picture",
+        "selected": "f13"
+      },
+      "reason": "macOS shows only F13–F20 of the Keys picture; keys it leaves out don't stop the picture."
+    },
+    {
+      "name": "Show as list wins and keeps the pick",
+      "input": {
+        "pictureControlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "controlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "picked": "circle",
+        "listChosen": true
+      },
+      "expected": {
+        "mode": "list",
+        "selected": "circle"
+      },
+      "reason": "The list is always one switch away (keyboard and VoiceOver users), and going back to the picture keeps the control picked."
+    },
+    {
+      "name": "no controls is the list with nothing selected",
+      "input": {
+        "pictureControlIds": [
+          "cross",
+          "circle",
+          "square"
+        ],
+        "controlIds": [],
+        "picked": null,
+        "listChosen": false
+      },
+      "expected": {
+        "mode": "list",
+        "selected": null
+      },
+      "reason": "An empty profile has nothing to draw or select."
+    }
+  ]
+}

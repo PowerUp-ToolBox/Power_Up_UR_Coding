@@ -100,6 +100,36 @@ final class DeviceFixtureTests: XCTestCase {
         }
     }
 
+    // MARK: profile-pictures.json
+
+    private struct PictureExpected: Decodable, Equatable {
+        let width: Int
+        let height: Int
+        let bodyParts: Int
+        let controlIds: [String]
+    }
+
+    func testProfilePictureTable() throws {
+        let fileName = "profile-pictures.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: BuiltInInput.self, expected: PictureExpected?.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        XCTAssertFalse(file.cases.isEmpty)
+        for fixtureCase in file.cases {
+            let id = fixtureCase.input.profileID
+            let actual = ProfilePicture.builtIn(forProfileID: id).map {
+                PictureExpected(width: $0.width, height: $0.height, bodyParts: $0.body.count,
+                                controlIds: $0.controls.map(\.controlID))
+            }
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+            // The cache and the bridge give the same picture.
+            XCTAssertEqual(CoreBridge.builtInPicture(profileID: id), ProfilePicture.builtIn(forProfileID: id),
+                           "\(fileName) case \(fixtureCase.name)")
+        }
+    }
+
     // MARK: element-controls.json
 
     private struct ElementInput: Decodable {

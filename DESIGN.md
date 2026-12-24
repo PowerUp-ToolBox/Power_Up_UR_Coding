@@ -6740,3 +6740,208 @@ existing cross-module API changes shape.
 
 The hand checks are in `docs/community-testing.md` ("Settings → Devices
 checks").
+
+# v2.54 addendum — The Buttons editor's Pictures (#254)
+
+Issue #254; no spec step. It adds one core module (`picture`), one uniffi
+export, one IPC field (`UiProfile.picture`) and two view tables. The mapping
+model, the config and the `setAction` paths don't change: the picture is a
+new way to pick the control whose action the existing editor changes. No
+ADR: like `inventory`, the module is data the UIs read, with no new
+dependency or protocol.
+
+**A. Core (`powerup_core::picture`).**
+
+- Types, all `Serialize` in camelCase (`profileId`, `controlId`):
+  - `pub enum PictureShape { Circle, RoundedRect, Capsule }`, written
+    `"circle"`, `"roundedRect"`, `"capsule"`.
+  - `pub struct PicturePart { pub shape: PictureShape, pub x: u16, pub y: u16, pub width: u16, pub height: u16 }`:
+    a piece of the body's outline, drawn and never picked.
+  - `pub struct PictureControl { pub control_id: String, pub shape: PictureShape, pub x: u16, pub y: u16, pub width: u16, pub height: u16, pub label: String }`.
+  - `pub struct ProfilePicture { pub profile_id: String, pub width: u16, pub height: u16, pub body: Vec<PicturePart>, pub controls: Vec<PictureControl> }`.
+- `pub fn built_in_picture(profile_id: &str) -> Option<ProfilePicture>`:
+  `Some` for the five `BUILT_IN_PROFILE_IDS`, compared exactly; `None` for
+  any other id. It is total.
+- The pictures, from const tables keyed by the ids in `profile.rs`:
+  - The gamepads share a 400 × 240 canvas and a body (a rounded shell and
+    two capsule grips). Triggers and bumpers sit on top, the d-pad is four
+    arms, the face buttons a diamond, the sticks circles, the centre
+    buttons capsules. The DualSense adds the touchpad and the PS button.
+    The Xbox pad has its offset sticks (left stick high, d-pad low).
+    The generic gamepad keeps the DualSense's places without the
+    touchpad, labelled 1–6, LT/RT, LS/RS, Select, Start and Home.
+  - Keyboard: 290 × 160, F13–F16, F17–F20 and F21–F24 as three rows of
+    four keys, no body.
+  - Media keys: 430 × 60, one row of six keys labelled Play, Next, Prev,
+    Vol+, Vol− and Mute, no body.
+- Invariants, pinned by the module's unit tests: each picture draws its
+  profile's controls exactly once, **in the profile's order** (so the
+  picture's Tab order is the list's); every shape lies inside the canvas;
+  no two control rects overlap; every label is non-empty. Triggers stay
+  buttons (no analog view), and no stick directions are drawn: profiles
+  have none.
+- Units are abstract integers; the UIs scale them with aspect fit. The
+  picture is data about how a profile looks, never a mapping, and the
+  config never stores it. Plain shapes only: no product art.
+
+**B. Bridge and macOS.**
+
+- `powerup-core-ffi` (`picture.rs`): `CorePictureShape` (enum),
+  `CorePicturePart`, `CorePictureControl` and `CoreProfilePicture`
+  (records) mirroring A, and
+  `#[uniffi::export] fn built_in_picture(profile_id: String) -> Result<Option<CoreProfilePicture>, CoreBridgeError>`,
+  run inside `contain`.
+- `ProfilePicture.swift` (new; Foundation only, it never imports the core):
+  `struct ProfilePicture: Equatable { profileID, width, height, body: [Part], controls: [Control] }`
+  with `enum Shape { circle, roundedRect, capsule }`, `Part` and
+  `Control` (`controlID`, `shape`, rect, `label`; `Identifiable`).
+  `static func builtIn(forProfileID:) -> ProfilePicture?` reads a
+  dictionary built once from the core for `DeviceProfile.builtInIDs`; any
+  other id (a registered device) is nil.
+- `CoreBridge.swift`: `static func builtInPicture(profileID:) -> ProfilePicture?`
+  beside `builtInProfile(id:)` (`call("builtInPicture", fallback: nil)`),
+  and the conversion as a `fileprivate` init there.
+- `ViewLogic` (appended, Foundation only):
+  `enum MappingEditorMode: String { picture, list }`,
+  `mappingEditor(pictureControlIDs:controlIDs:picked:listChosen:) -> (mode:, selected:)`,
+  `promptStarters`, `promptEditor(text:canAcceptInput:) -> (warning:, canSend:, sendHelp:)`
+  and `pictureHeight(_:drawn:) -> Int`, which crops the canvas below the
+  last drawn control and the body, keeping the bottom margin.
+- `MappingView.swift`: `MappingRow` is split into a private
+  `ControlActionEditor` (the action, kind and prompt bindings and the
+  grouped `Picker`, saving through `config.setAction(_:onProfile:control:)`
+  as before) and a thin row wrapper. A private `DevicePictureView` draws
+  the picture (a `GeometryReader`, aspect fit, the body stroked, each shown
+  control a plain `Button` with its label, accent when selected, with
+  `.accessibilityLabel(displayName)`, `.accessibilityValue(action)` and
+  `.help`). Picture mode is an `HStack` of the picture and a detail pane
+  (the control's symbol and name, then `ControlActionEditor`); list mode is
+  the old `List`. `MappingView` gains `@EnvironmentObject appState`,
+  `@State selectedControlID` (cleared when the profile tab changes) and
+  `@State showsList`. The keyboard filter (`isReachableOnMac`) stays, so
+  the Keys picture draws F13–F20 and is cropped to two rows.
+
+**C. Tauri.**
+
+- `UiProfile` gains `picture: Option<ProfilePicture>` (A's JSON; `null`
+  when there is none). `Runtime::profiles()` sets
+  `built_in_picture(&profile.id)`. The profile list is unchanged: four
+  tabs, still no Media Keys (v2.51 A). No new command: Send now sends the
+  existing `intent { name: "sendPrompt", text }`.
+- `view.js`: `PROFILE_TABS['media-keys']` (named for a later tab),
+  `pictureControls(profile)` (the picture's controls that are among the
+  profile's, in drawing order), `mappingEditor`, `promptEditor` and
+  `PROMPT_STARTERS`, all pure. `actionFor` now starts Send Prompt from
+  "Continue" when the control had no earlier text, as macOS's
+  `ActionKind.makeAction(preserving:)` does (E).
+- `settings.js`: module state `pickedControl` (cleared by the profile tabs)
+  and `listChosen`. One `actionEditor(profile, control, values)` builds the
+  menu and, for Send Prompt, the prompt box, a Start from… `<select>`,
+  Send now and the warning, for both the list rows and the detail pane; its
+  messages are the old `setAction` ones. The prompt box is never redrawn
+  while focused (`render()`), so Send now and the warning follow its `input`
+  event in place. `picture()` builds an SVG: the root is a copy of
+  `index.html`'s `<template id="picture-template"><svg class="picture">`
+  (the HTML parser gives it the SVG namespace, so no namespace URL is
+  written in the UI code, which `tests/no_socket.rs` forbids) and the rest
+  come from `createElementNS` with its namespace. Body parts are
+  `rect`/`ellipse` (a capsule is a `rect` whose radius is half its short
+  side; macOS draws it the same way), each control a
+  `<g role="button" tabindex="0" aria-label aria-pressed data-key="pic:<id>" data-control="<id>">`,
+  text only through `textContent`, no style attribute (the CSP has
+  `style-src 'self'`; the label's size is the `font-size` presentation
+  attribute). Click, Enter or Space selects. A Show as list / Show picture
+  button sits in the tab row. List rows carry `data-control` too.
+- `style.css`: `.mapping-picture`, `.picture`, `.picture-body`,
+  `.picture-control` (hover, `:focus-visible`, `[aria-pressed=true]` in
+  `--accent`), `.picture-label`, `.picture-detail`, `.prompt-editor`,
+  `.prompt-tools`, `.prompt-warning` (amber).
+- Windows and Linux draw all of F13–F24.
+
+**D. View rules, per UI (v2.11 C), pinned by `Tests/Fixtures/view/`.**
+
+- `mappingEditor({pictureControlIds, controlIds, picked, listChosen}) -> {mode, selected}`
+  (`mapping-editor.json`): the mode is `"picture"` only when `listChosen`
+  is false, a picture exists, there is at least one shown control and the
+  picture draws every one of them; else `"list"`. `selected` is `picked`
+  when it is a shown control, else the first shown control, else `null`
+  (kept in list mode, so switching back keeps it).
+- `promptEditor({text, canAcceptInput}) -> {warning, canSend, sendHelp}`
+  (`prompt-editor.json`; the same shape in both UIs). An empty or
+  whitespace prompt gives "This button sends nothing until it has a
+  prompt." and `canSend` false. `canSend` also needs `canAcceptInput` (a
+  project folder, or remote mode). `sendHelp` is "Write a prompt to send
+  it.", "Choose a project folder to send it." or "Sends this prompt now, as
+  pressing the button would.", in that order.
+- The starters are a separate constant (`ViewLogic.promptStarters`,
+  `PROMPT_STARTERS`): "Continue" and the DualSense d-pad's four default
+  prompts. The table's `expected` holds them too, added by each runner, so
+  both UIs offer the same five.
+
+**E. Behaviour.**
+
+- Both editors open in picture mode when D allows it; Show as list keeps
+  the list one click away (keyboard and screen-reader users), and Show
+  picture is off when the profile can't have one.
+- Changing the profile tab clears the selection.
+- Registered devices and profile files have no picture, so they always
+  use the list. (Profile files don't reach the Buttons editor yet on either
+  app; the rule is general so they get the list when they do.)
+- **Send now is a real send**, not a preview: `appState.handle(.sendPrompt(text))`
+  on macOS and the `intent` command on Tauri, as a press of the button
+  would. It is off without a prompt or without somewhere for input to go.
+  The maintainer chose this: the button was first called Try it, and it
+  is named Send now so nobody takes it for a preview.
+- Choosing Send Prompt for a control with no earlier text fills
+  "Continue" in both editors (macOS `ActionKind.makeAction(preserving:)`,
+  Tauri `actionFor`). **The change:** Tauri used to leave the box empty,
+  so the warning showed at once. Text the control already had is kept.
+- **A hook for a later test mode:** `MappingRow` takes `isHeld` and
+  `DevicePictureView` takes `heldControlIDs` (both off today); in Tauri the
+  list rows and the picture's controls carry `data-control="<id>"` so
+  classes can be toggled in place without `render()`. A test mode that says
+  "nothing is sent" must also disable Send now.
+
+**F. Tests.**
+
+- Core: `picture.rs`'s unit tests (A's invariants, camelCase, unknown ids
+  and `"Dualsense"` are `None`); `tests/device.rs` `profile_picture_cases`
+  plays `Tests/Fixtures/device/profile-pictures.json` (canvas, body part
+  count and control ids, checked against `built_in_profile`).
+- ffi: `picture.rs` `the_bridge_draws_the_built_in_pictures` (DualSense 18,
+  Xbox and generic 17, keyboard 12, media keys 6; `"nope"` is none).
+- Swift: `DeviceFixtureTests.testProfilePictureTable` (through the cache and
+  the bridge), `ViewFixtureTests.testMappingEditorTable` and
+  `testPromptEditorTable`, and `ViewLogicTests` (the Keys picture keeps
+  F13–F20 and crops the F21–F24 row; a gamepad keeps its whole canvas; a
+  registered profile has no picture and gets the list; every built-in
+  picture draws its profile's controls).
+- App (`tests/devices.rs`,
+  `each_buttons_profile_carries_a_picture_of_its_controls`): every
+  `UiProfile` has a picture whose control ids equal its controls (Keys has
+  twelve), and the JSON has `picture.controls[0].controlId`.
+- node: `view-fixtures.test.js` registers
+  `'mapping-editor.json': (input) => mappingEditor(input)` and
+  `'prompt-editor.json': (input) => ({ ...promptEditor(input), starters: PROMPT_STARTERS })`;
+  `view.test.js` pins `pictureControls`, a `picture: null` profile reading
+  as the list, the Media Keys tab name, and `actionFor` starting Send
+  Prompt from "Continue" when there was no earlier text.
+- Ledger: HK-434.
+
+**G. Left for the maintainer.**
+
+1. Approve the plain-shape geometry (no "Device first" artboard was
+   available to match) on macOS and in the Tauri web view, at the Settings
+   window's minimum size (640 wide on macOS): nothing clipped, the tab row
+   with Show as list still fits beside the 520-wide segmented picker.
+2. Decided: Send now (first called Try it) is a real send, not a preview.
+3. On macOS and Windows: click ✕/A on the picture, change it to Send
+   Prompt, pick a starter, press Send now with a project open, then press the
+   button on the pad.
+4. Turn on VoiceOver (macOS) or Narrator (Windows) and Orca (Linux): each
+   control on the picture reads its name and action; Show as list works
+   from the keyboard. Check SVG focus and Enter/Space in WebView2 and
+   WebKitGTK.
+
+The Windows and Linux hand checks are in `docs/community-testing.md`
+("Settings → Buttons picture checks").

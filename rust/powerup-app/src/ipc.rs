@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use powerup_core::action::Action;
 use powerup_core::intent::{Intent, VoiceCaptureMode};
+use powerup_core::picture::ProfilePicture;
 use powerup_core::profile::DeviceProfile;
 use powerup_core::session::PendingPermission;
 use powerup_core::transcript::TranscriptKind;
@@ -147,6 +148,9 @@ pub struct UiProfile {
     /// An input source that is turned off (the keyboard profile until its
     /// keys are on).
     pub off: bool,
+    /// The profile drawn as plain shapes (DESIGN v2.54), or null when it has
+    /// none: the editor then shows the list.
+    pub picture: Option<ProfilePicture>,
 }
 
 /// One setting the Settings window changes, by its config key. A value
