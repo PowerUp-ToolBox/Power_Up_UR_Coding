@@ -23,7 +23,10 @@ use powerup_app::runtime::{
 use powerup_app::store::{default_root, Store};
 use powerup_app::summary::{SummaryJob, SUMMARY_TIMEOUT};
 use powerup_app::voice::find_engine;
-use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
+use powerup_core::platform::{
+    AudioInput, ControllerHost, InputMeter, ModelStore, ProcessHost, SpeechRecognizer,
+    SpeechSynthesizer,
+};
 use powerup_platform_linux::KeysPath;
 use powerup_platform_windows::{CurlModelStore, StdProcesses, WhisperRecognizer};
 
@@ -206,6 +209,27 @@ fn controller_problem(controllers: &Controllers) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 fn controller_problem(_controllers: &Controllers) -> Option<String> {
     None
+}
+
+/// One tick of the pump, under the lock: what the pads, registered
+/// devices and harness did, the controller doctor's message, and the
+/// capture job a hold's release (or a device gone mid-hold) ended, for
+/// the app to transcribe off the lock as `key_source` does.
+fn pump_tick<P, A, C, S, M>(
+    runtime: &mut Runtime<P, A, C, S, M>,
+    problem: impl FnOnce(&C) -> Option<String>,
+) -> (Vec<UiEvent>, Option<TranscribeJob>)
+where
+    P: ProcessHost,
+    A: AudioInput,
+    C: ControllerHost,
+    S: SpeechSynthesizer,
+    M: InputMeter,
+{
+    let mut events = runtime.poll();
+    let problem = problem(runtime.controller_host());
+    events.extend(runtime.set_controller_problem(problem));
+    (events, runtime.take_job())
 }
 
 const INTERNAL_ERROR: &str = "PowerUp hit an internal error; restart it.";
@@ -853,16 +877,14 @@ fn main() {
                 sync_shell(&handle);
                 loop {
                     std::thread::sleep(Duration::from_millis(15));
-                    let events = match state.lock() {
-                        Ok(mut runtime) => {
-                            let mut events = runtime.poll();
-                            let problem = controller_problem(runtime.controller_host());
-                            events.extend(runtime.set_controller_problem(problem));
-                            events
-                        }
+                    let (events, job) = match state.lock() {
+                        Ok(mut runtime) => pump_tick(&mut runtime, controller_problem),
                         Err(_) => return,
                     };
                     emit(&handle, events);
+                    if let Some(job) = job {
+                        transcribe(handle.clone(), job);
+                    }
                 }
             });
             Ok(())
@@ -883,7 +905,107 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use powerup_core::config::AppConfig;
+    use powerup_core::platform::mock::{
+        MockAudioInput, MockControllers, MockInputMeter, MockProcesses, MockSynthesizer,
+    };
+    use powerup_core::platform::{ConnectedDevice, ControllerEvent};
     use powerup_core::profile::{KEYBOARD_CONTROL_IDS, MEDIA_KEYS_CONTROL_IDS};
+
+    type Mocked =
+        Runtime<MockProcesses, MockAudioInput, MockControllers, MockSynthesizer, MockInputMeter>;
+
+    const PAD: &str = "dualsense/DualSense";
+
+    /// A runtime on the core's mocks with one pad connected; the project
+    /// folder is a fresh temp folder, and no store is made.
+    fn mocked(name: &str) -> Mocked {
+        let folder =
+            std::env::temp_dir().join(format!("powerup-app-pump-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+        let config = AppConfig {
+            project_dir: powerup_app::runtime::placed_folder(&folder.to_string_lossy()),
+            ..AppConfig::default()
+        };
+        let platform = Platform {
+            processes: MockProcesses::default(),
+            audio: MockAudioInput {
+                samples: vec![0.1; 16_000],
+                ..Default::default()
+            },
+            controllers: MockControllers::default(),
+            speech: MockSynthesizer::default(),
+            meter: MockInputMeter::default(),
+        };
+        let mut runtime = Runtime::with_platform(platform, config, None);
+        runtime.launch();
+        let pad = ConnectedDevice {
+            id: PAD.to_owned(),
+            profile_id: String::from("dualsense"),
+            display_name: powerup_app::devices::display_name_for_id(PAD),
+            ..Default::default()
+        };
+        runtime.controllers.devices.push(pad.clone());
+        runtime
+            .controllers
+            .events
+            .push_back(ControllerEvent::Connected(pad));
+        pump_tick(&mut runtime, |_| None);
+        runtime
+    }
+
+    fn hold(runtime: &mut Mocked, pressed: bool) {
+        runtime
+            .controllers
+            .events
+            .push_back(ControllerEvent::Control {
+                device: PAD.to_owned(),
+                control: String::from("r2"),
+                pressed,
+            });
+    }
+
+    #[test]
+    fn the_pump_takes_the_job_a_held_press_ends() {
+        let mut runtime = mocked("release");
+        hold(&mut runtime, true);
+        let (_, job) = pump_tick(&mut runtime, |_| None);
+        assert!(job.is_none(), "still recording");
+        hold(&mut runtime, false);
+        let (_, job) = pump_tick(&mut runtime, |_| None);
+        assert_eq!(
+            job.map(|job| job.samples.len()),
+            Some(16_000),
+            "the release is transcribed now, not at the next command"
+        );
+        assert!(runtime.take_job().is_none(), "taken once");
+    }
+
+    #[test]
+    fn the_pump_takes_the_job_a_device_gone_mid_hold_ends() {
+        let mut runtime = mocked("gone");
+        hold(&mut runtime, true);
+        pump_tick(&mut runtime, |_| None);
+        runtime.controllers.devices.clear();
+        runtime
+            .controllers
+            .events
+            .push_back(ControllerEvent::Disconnected { id: PAD.to_owned() });
+        let (_, job) = pump_tick(&mut runtime, |_| None);
+        assert!(job.is_some(), "what was said is kept and transcribed");
+    }
+
+    #[test]
+    fn the_pump_reports_the_controller_doctor() {
+        let mut runtime = mocked("doctor");
+        let (events, _) = pump_tick(&mut runtime, |_| Some(String::from("No access")));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, UiEvent::SettingsChanged)),
+            "Settings is told: {events:?}"
+        );
+    }
 
     #[test]
     fn the_shortcut_tables_are_the_profiles_controls_in_order() {
