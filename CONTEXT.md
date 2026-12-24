@@ -93,6 +93,19 @@ _Avoid_: button (as the general term), input, key (as the general term)
 Whether a control just began (pressed) or ended (released).
 _Avoid_: state, event type, down/up
 
+**Registered device**:
+A controller a protocol client presents over the PowerUp protocol: it sends
+a profile, then its controls' phases. It joins the Controller menu as
+`Registered/<profile id>`, fills the Controller slot only when a person picks
+it (Automatic never does), and leaves with its connection.
+_Avoid_: virtual controller, plugin device, script pad
+
+**Trust**:
+A person's permission for a registered device's profile to start the
+microphone (`trustedDeviceProfiles`, by profile id). Without it the device's
+hold actions are refused; its other actions need none.
+_Avoid_: pairing, authorization (that is the token's), allow-list
+
 ### Meaning
 
 **Intent**:

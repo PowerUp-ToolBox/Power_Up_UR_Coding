@@ -177,6 +177,14 @@ jobs:
       - name: Lint
         run: cargo clippy -p powerup-app --all-targets --locked -- -D warnings
 
+      # tests/protocol.rs runs docs/examples/fake-pedal.py against the
+      # app's listener on a random port; with CI set, a missing Python
+      # fails it instead of skipping.
+      - name: Python for the fake pedal
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Test
         run: cargo test -p powerup-app --locked
 

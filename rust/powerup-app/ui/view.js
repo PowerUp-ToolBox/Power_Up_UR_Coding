@@ -864,7 +864,35 @@ export function readBackRows(settings) {
     error: view.error ?? null,
     notice: view.error ? null : (view.notice ?? null),
     note: `Installing adds PowerUp to ${path} (a backup is made first). Start a new Claude Code session afterwards.`,
+    // The token a script says hello with (DESIGN v2.63 E); null with none.
+    token: typeof view.token === 'string' && view.token ? view.token : null,
+    tokenNote: 'Scripts and devices that connect over the PowerUp protocol say hello with this token. Keep it private: it lets a local program send prompts and approve permissions.',
   };
+}
+
+// MARK: Settings → Devices → Registered Devices (DESIGN v2.63 E)
+
+export const REGISTERED_DEVICES_NOTE = 'A script or plugin can present itself as a controller over the PowerUp protocol. It does nothing until you pick it in the Controller menu above, and it can’t start the microphone until you allow it here.';
+export const NO_REGISTERED_DEVICE = 'No device is registered right now.';
+
+/** The Registered Devices rows (macOS `RegisteredDevicesSection`): the
+ * runtime's list (connected ones first, then trusted ones that aren't),
+ * each with its detail line, and Remove for a trusted one that isn't
+ * connected, which takes its trust back. */
+export function registeredDeviceRows(settings) {
+  return (settings?.registeredDevices ?? []).map((device) => ({
+    profileId: device.profileId,
+    name: device.name,
+    detail: device.connected ? device.profileId : `${device.profileId} — not connected`,
+    trusted: Boolean(device.trusted),
+    canRemove: !device.connected && Boolean(device.trusted),
+  }));
+}
+
+/** Whether Settings → Devices shows Pair a Controller: while no paired
+ * controller is connected. A registered device isn't one (DESIGN v2.63). */
+export function showsPairController(controllers) {
+  return !(controllers ?? []).some((pad) => pad.connected && !pad.registered);
 }
 
 /** Settings → Devices' F13–F24 switch on Linux: unavailable without X11

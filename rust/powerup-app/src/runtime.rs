@@ -9,7 +9,7 @@
 //! voice), so the tests drive it with the core's mocks and the app with the
 //! real ones (DESIGN v2.40).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -28,7 +28,7 @@ use powerup_core::mapping::{
 };
 use powerup_core::picture::built_in_picture;
 use powerup_core::platform::claude_driver::ClaudeDriver;
-use powerup_core::platform::drive::{rumble_active, show_status};
+use powerup_core::platform::drive::{light_color, rumble_active, show_status};
 use powerup_core::platform::speaking::pick_voice;
 use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE};
 use powerup_core::platform::{
@@ -40,15 +40,15 @@ use powerup_core::profile::{
     KEYBOARD_CONTROL_IDS, KEYBOARD_PROFILE_ID, MEDIA_KEYS_CONTROL_IDS, MEDIA_KEYS_PROFILE_ID,
 };
 use powerup_core::profile_file::{
-    load_profiles, pad_profile, pad_profile_reason, PadProfile, ProfileLoad,
+    load_profiles, pad_profile, pad_profile_reason, PadProfile, ProfileFile, ProfileLoad,
 };
-use powerup_core::protocol::listener::{HookPost, MIN_PORT};
-use powerup_core::protocol::message::{ServerMessage, SessionMessage};
+use powerup_core::protocol::listener::{ConnectionId, HookPost, MIN_PORT};
+use powerup_core::protocol::message::{DeviceState, Haptic, ServerMessage, SessionMessage};
 use powerup_core::session::{
     ConfigChange, HarnessSnapshot, HookEvent, PendingPermission, RemoteKey, SessionContext,
     SessionEffect, SessionMachine, SessionSettings, TranscriptKind,
 };
-use powerup_core::slots::{select_active_controller, ConnectedController};
+use powerup_core::slots::{connection_identity, select_active_controller, ConnectedController};
 use powerup_core::speech::spoken_reply;
 use powerup_core::status::{derived_is_working, derived_status, model_chip_label, AppStatus};
 use powerup_core::transcript::TranscriptEntry;
@@ -58,8 +58,8 @@ use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
 use crate::ipc::{
     intent_from_command, Setting, Snapshot, UiAction, UiActivity, UiAudioChoice, UiCommand,
     UiController, UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress,
-    UiReadBack, UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus, UiTestMode, UiVoice,
-    UiVoiceChoice, VoiceMode,
+    UiReadBack, UiRegisteredDevice, UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus,
+    UiTestMode, UiVoice, UiVoiceChoice, VoiceMode,
 };
 use crate::readback::{label_cwd, placed_path, ReadBack, ReadBackEvent};
 use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
@@ -137,6 +137,15 @@ pub const MEDIA_KEY_HOLD_PREFIX: &str = "media-keys/";
 fn is_key_hold(owner: &str) -> bool {
     owner.starts_with(KEY_HOLD_PREFIX) || owner.starts_with(MEDIA_KEY_HOLD_PREFIX)
 }
+
+/// The kind a registered device's id starts with (macOS
+/// `ControllerService.registeredKind`): `Registered/<profile id>`, so a pin
+/// finds the same script's device again and it never equals a pad's id.
+pub const REGISTERED_KIND: &str = "Registered";
+
+/// What the feed says when a registered device's hold is refused (macOS
+/// `AppState.untrustedHoldRefusal`, DESIGN v2.26 C).
+pub const UNTRUSTED_HOLD: &str = "may not start the microphone — allow it in Settings → Devices";
 
 /// The notice when two holds cancel a recording (#175).
 pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
@@ -413,6 +422,18 @@ impl TestMode {
     }
 }
 
+/// A device a protocol client registered (DESIGN v2.63 D): its
+/// Controller id, the profile file it brought, when it registered, and
+/// which of its controls are down (the pad's de-dup, macOS `receive`).
+#[derive(Debug, Clone)]
+struct ScriptDevice {
+    id: String,
+    display_name: String,
+    file: ProfileFile,
+    order: u64,
+    down: BTreeSet<String>,
+}
+
 /// The platform adapters a runtime drives.
 pub struct Platform<P, A, C, S, M = NoMeter> {
     pub processes: P,
@@ -475,6 +496,20 @@ pub struct Runtime<
     keys_taken: Vec<String>,
     /// The controller in the Controller slot.
     slot: Option<String>,
+    /// The devices protocol clients registered, by connection (DESIGN
+    /// v2.63 D), and the next registration's order.
+    registered: BTreeMap<ConnectionId, ScriptDevice>,
+    registration_order: u64,
+    /// Every profile file a registration brought, by profile id, in memory
+    /// only, so Buttons and the feed still name its controls after the
+    /// device leaves (macOS `DeviceProfile.registered`).
+    registered_profiles: BTreeMap<String, ProfileFile>,
+    /// What registered devices last heard (macOS `lastDeviceStateKey`).
+    device_state_key: Option<String>,
+    /// The status and the session protocol clients last heard (macOS
+    /// `status` and `lastSessionBroadcastKey`).
+    broadcast_status: Option<AppStatus>,
+    broadcast_session: Option<SessionMessage>,
     /// The last battery report of each connected controller.
     battery: BTreeMap<String, (f64, bool)>,
     /// Which control owns a hold-to-talk capture (the core's hold rule).
@@ -609,6 +644,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             profiles_folder_problem: None,
             keys_taken: Vec::new(),
             slot: None,
+            registered: BTreeMap::new(),
+            registration_order: 0,
+            registered_profiles: BTreeMap::new(),
+            device_state_key: None,
+            broadcast_status: None,
+            broadcast_session: None,
             battery: BTreeMap::new(),
             hold: HoldState::default(),
             test_mode: None,
@@ -960,7 +1001,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 action,
             } => {
                 if let Some(action) = action.core() {
-                    let fallback = self.file_default_mapping(&profile).cloned();
+                    let fallback = self.own_layout(&profile).cloned();
                     set_action_with(
                         &mut self.config,
                         &profile,
@@ -987,6 +1028,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             }
             UiCommand::ResetMapping { profile } => {
                 reset_mapping(&mut self.config, &profile);
+                self.save_config(&mut out);
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
+            UiCommand::SetDeviceTrust { profile, trusted } => {
+                self.config =
+                    powerup_core::inventory::set_device_trusted(&self.config, &profile, trusted);
                 self.save_config(&mut out);
                 out.push(UiEvent::SettingsChanged);
                 Vec::new()
@@ -1274,13 +1322,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// The end of a delivery: a deferred effort restart, the header if it
-    /// changed, then the input level meter.
+    /// changed, the session if protocol clients haven't heard it, then the
+    /// input level meter.
     fn finish(&mut self, out: &mut Vec<UiEvent>) {
         if std::mem::take(&mut self.effort_restart_due) {
             let effects = self.session.deferred_effort_restart(&self.context());
             self.carry_out(effects, out);
         }
         self.update_status(out);
+        self.broadcast_session_if_changed();
         self.sync_meter(out);
     }
 
@@ -1488,13 +1538,58 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.profile_load = load;
     }
 
-    /// A kept profile file's `defaultMapping`, by profile id.
-    fn file_default_mapping(&self, profile_id: &str) -> Option<&DeviceMapping> {
+    /// The profile file a profile id has, when it isn't a built-in one
+    /// (DESIGN v2.63 D): the registered device in the slot's, else a kept
+    /// profiles-folder file's, else a connected registered device's (the
+    /// newest), else one a registration brought earlier. As on macOS
+    /// `activeAction`, a registration takes a file's place only while it
+    /// holds the slot, so a script that nobody picked never changes how a
+    /// pad on that file resolves its buttons (ADR 0013). No registration
+    /// has a built-in id: the core refuses one at `registerDevice`
+    /// (`malformed_profile`), so a built-in profile is never stood in for.
+    fn own_profile(&self, profile_id: &str) -> Option<&ProfileFile> {
+        self.registration_for(profile_id)
+            .or_else(|| self.file_profile(profile_id))
+            .or_else(|| self.registered_profiles.get(profile_id))
+    }
+
+    /// A kept profiles-folder file with this id.
+    fn file_profile(&self, profile_id: &str) -> Option<&ProfileFile> {
         self.profile_load
             .profiles
             .iter()
             .find(|loaded| loaded.file.profile.id == profile_id)
-            .map(|loaded| &loaded.file.default_mapping)
+            .map(|loaded| &loaded.file)
+    }
+
+    /// The connected registration that stands for a profile id in
+    /// [`Runtime::own_profile`]: the one in the slot, else, when no
+    /// profiles-folder file has the id, the newest connected one.
+    fn registration_for(&self, profile_id: &str) -> Option<&ProfileFile> {
+        let slot = self.slot.as_deref();
+        let matching = self
+            .registered
+            .values()
+            .filter(|device| device.file.profile.id == profile_id);
+        if let Some(slotted) = matching
+            .clone()
+            .find(|device| Some(device.id.as_str()) == slot)
+        {
+            return Some(&slotted.file);
+        }
+        if self.file_profile(profile_id).is_some() {
+            return None;
+        }
+        matching
+            .max_by_key(|device| device.order)
+            .map(|device| &device.file)
+    }
+
+    /// The `defaultMapping` of [`Runtime::own_profile`]: the layout a
+    /// profile brought, used while nothing is stored for it.
+    fn own_layout(&self, profile_id: &str) -> Option<&DeviceMapping> {
+        self.own_profile(profile_id)
+            .map(|file| &file.default_mapping)
     }
 
     /// The profile a connected gamepad uses (the core's `pad_profile`):
@@ -1553,22 +1648,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// A control's name in the feed: its profile's display name ("R2
-    /// Trigger", a profile file's own name), else its id.
+    /// Trigger", a profile file's or a registered device's own name, "Pedal"),
+    /// else its id.
     fn control_name(&self, profile_id: &str, control: &str) -> String {
-        let file = self
-            .profile_load
-            .profiles
-            .iter()
-            .find(|loaded| loaded.file.profile.id == profile_id)
-            .and_then(|loaded| {
-                loaded
-                    .file
-                    .profile
-                    .controls
-                    .iter()
-                    .find(|descriptor| descriptor.id == control)
-                    .map(|descriptor| descriptor.display_name.clone())
-            });
+        let file = self.own_profile(profile_id).and_then(|file| {
+            file.profile
+                .controls
+                .iter()
+                .find(|descriptor| descriptor.id == control)
+                .map(|descriptor| descriptor.display_name.clone())
+        });
         file.unwrap_or_else(|| control_name(profile_id, control))
     }
 
@@ -1637,6 +1726,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.update_status(out);
     }
 
+    /// The header when it changed, the light, then what protocol clients
+    /// hear (macOS `updateStatus`): the status when it changed, and each
+    /// registered device its state (DESIGN v2.63 C, D).
     fn update_status(&mut self, out: &mut Vec<UiEvent>) {
         let status = self.status();
         self.show_light();
@@ -1646,6 +1738,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 status: Box::new(status),
             });
         }
+        let app_status = self.app_status();
+        if self.broadcast_status != Some(app_status) {
+            self.broadcast_status = Some(app_status);
+            if let Some(read_back) = self.read_back.as_mut() {
+                read_back.broadcast(&ServerMessage::Status(app_status));
+            }
+        }
+        self.send_device_states(None);
     }
 
     fn feed(&mut self, events: Vec<HarnessEvent>, out: &mut Vec<UiEvent>) {
@@ -2109,7 +2209,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     };
                     mapped.clone()
                 };
-                let action = match self.file_default_mapping(&profile) {
+                let action = match self.own_layout(&profile) {
                     Some(fallback) => {
                         effective_mapping_with(&self.config, &profile, Some(fallback))
                             .get(&control)
@@ -2120,24 +2220,61 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                         resolve_action_or_default(&self.config.device_mappings, &profile, &control)
                     }
                 };
-                let phase = if pressed {
-                    ControlPhase::Began
-                } else {
-                    ControlPhase::Ended
-                };
-                if self.report_test_press((&profile, &control), &control, &action, phase, out) {
-                    return;
-                }
-                let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
-                let step = self.hold.step(&action, &control, phase, toggle_active);
-                self.hold = step.state;
-                if phase == ControlPhase::Began {
-                    let name = self.control_name(&profile, &control);
-                    self.dispatch_press(&name, &action, step.effect, out);
-                } else {
-                    self.run_hold_effect(step.effect, out);
-                }
+                self.slot_press(&profile, &control, action, pressed, None, out);
             }
+        }
+    }
+
+    /// One press or release of the controller in the slot, a pad's or a
+    /// registered device's (macOS `handleControlDown`/`Up`): test mode
+    /// reports it first (v2.55); a registered device's hold action whose
+    /// profile isn't trusted is refused with `untrusted_device` and a feed
+    /// line, and starts nothing (v2.26 C); otherwise the hold rule and the
+    /// action run.
+    fn slot_press(
+        &mut self,
+        profile: &str,
+        control: &str,
+        action: Action,
+        pressed: bool,
+        registered: Option<ConnectionId>,
+        out: &mut Vec<UiEvent>,
+    ) {
+        let phase = if pressed {
+            ControlPhase::Began
+        } else {
+            ControlPhase::Ended
+        };
+        if self.report_test_press((profile, control), control, &action, phase, out) {
+            return;
+        }
+        if let Some(connection) = registered {
+            let trusted = self
+                .config
+                .trusted_device_profiles
+                .iter()
+                .any(|id| id == profile);
+            if phase == ControlPhase::Began && action.is_hold() && !trusted {
+                if let Some(read_back) = self.read_back.as_mut() {
+                    read_back.untrusted_hold(connection);
+                }
+                let name = self.control_name(profile, control);
+                self.record_press(&name, &action, out, |runtime, _| {
+                    runtime.gather(ActivityStep::Refused {
+                        reason: UNTRUSTED_HOLD.to_owned(),
+                    })
+                });
+                return;
+            }
+        }
+        let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
+        let step = self.hold.step(&action, control, phase, toggle_active);
+        self.hold = step.state;
+        if phase == ControlPhase::Began {
+            let name = self.control_name(profile, control);
+            self.dispatch_press(&name, &action, step.effect, out);
+        } else {
+            self.run_hold_effect(step.effect, out);
         }
     }
 
@@ -2145,8 +2282,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// first, and the pin (the core's `select_active_controller`). When the
     /// slot's controller leaves or changes, a hold it owns ends and keeps
     /// what was said (HK-031).
+    ///
+    /// A registered device is a candidate only while it is the pin: Automatic
+    /// never picks one, so a script can't take the slot by connecting last
+    /// (ADR 0013, DESIGN v2.26 A, macOS `selectActive`).
     fn sync_slot(&mut self, out: &mut Vec<UiEvent>) {
-        let connected: Vec<ConnectedController> = self
+        let pinned = self.config.controller_device_id.clone();
+        let mut connected: Vec<ConnectedController> = self
             .controllers
             .connected()
             .into_iter()
@@ -2156,13 +2298,27 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 display_name: pad.display_name,
             })
             .collect();
+        connected.extend(
+            self.script_devices()
+                .into_iter()
+                .filter(|device| pinned.as_deref() == Some(device.id.as_str()))
+                .map(|device| ConnectedController {
+                    id: device.id.clone(),
+                    profile_id: device.file.profile.id.clone(),
+                    display_name: device.display_name.clone(),
+                }),
+        );
         let active =
-            select_active_controller(&connected, self.config.controller_device_id.as_deref())
-                .map(|pad| pad.id.clone());
+            select_active_controller(&connected, pinned.as_deref()).map(|pad| pad.id.clone());
         if active == self.slot {
             return;
         }
         self.release_slot_hold(out);
+        // What a registered device held belonged to the slot it left (macOS
+        // clears `pressedButtons` on a slot change).
+        for device in self.registered.values_mut() {
+            device.down.clear();
+        }
         self.slot = active;
         self.update_status(out);
     }
@@ -2211,12 +2367,38 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
     }
 
+    /// The name of a pinned controller that is away, the same in the
+    /// picker and the header chip's note: a registered device's is the
+    /// profile it brought this run, with its `#N` ordinal as " N" (as
+    /// `register_device` names it); any other id reads as
+    /// `display_name_for_id` does.
+    fn away_name(&self, pinned: &str) -> String {
+        let profile = pinned
+            .strip_prefix(REGISTERED_KIND)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(|rest| {
+                rest.split_once('#')
+                    .map_or((rest, None), |(id, n)| (id, Some(n)))
+            })
+            .and_then(|(id, ordinal)| {
+                self.registered_profiles
+                    .get(id)
+                    .map(|file| (file.profile.display_name.clone(), ordinal))
+            });
+        match profile {
+            Some((name, Some(ordinal))) => format!("{name} {ordinal}"),
+            Some((name, None)) => name,
+            None => crate::devices::display_name_for_id(pinned),
+        }
+    }
+
     fn controller_chip(&self) -> UiController {
-        let connected = self.controllers.connected();
+        let connected = self.connected_devices();
         let pinned_away_note = pinned_away_note(
             &connected,
             self.slot.as_deref(),
             self.config.controller_device_id.as_deref(),
+            |pinned| self.away_name(pinned),
         );
         let Some(pad) = self
             .slot
@@ -2256,8 +2438,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.shown_light = Some(shown);
     }
 
-    /// One cue on the slot's controller, when haptics are on.
+    /// One cue on the slot's controller, when haptics are on: a pad
+    /// rumbles; a registered device hears it in its `deviceState` (macOS
+    /// `haptic(intensity:duration:)`, DESIGN v2.27 B).
     fn haptic(&mut self, (intensity, seconds): (f64, f64)) {
+        if self.slot_registered().is_some() {
+            if self.config.haptics_enabled {
+                self.send_device_states(Some(Haptic { intensity, seconds }));
+            }
+            return;
+        }
         rumble_active(
             &mut self.controllers,
             self.slot.as_deref(),
@@ -2363,7 +2553,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             remote_cmux_workspace: config.remote_cmux_workspace.clone(),
         };
         let pinned = config.controller_device_id.clone();
-        let connected: Vec<ConnectedDevice> = self.controllers.connected();
+        let connected: Vec<ConnectedDevice> = self.connected_devices();
         let mut controllers: Vec<UiControllerChoice> = connected
             .iter()
             .map(|pad| UiControllerChoice {
@@ -2371,17 +2561,22 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 name: pad.display_name.clone(),
                 connected: true,
                 active: self.slot.as_deref() == Some(pad.id.as_str()),
+                registered: is_registered_id(&pad.id),
             })
             .collect();
         // A pin that is away stays listed, so the picker never snaps back
-        // to Automatic on its own (HK-048).
+        // to Automatic on its own (HK-048). A registered device's is named
+        // by the profile it brought, when one did this run.
         if let Some(pinned) = pinned {
             if !connected.iter().any(|pad| pad.id == pinned) {
+                let registered = is_registered_id(&pinned);
+                let name = self.away_name(&pinned);
                 controllers.push(UiControllerChoice {
-                    name: crate::devices::display_name_for_id(&pinned),
+                    name,
                     id: pinned,
                     connected: false,
                     active: false,
+                    registered,
                 });
             }
         }
@@ -2436,8 +2631,217 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             can_show_profiles_folder: self.profiles_folder_available && self.store.is_some(),
             profiles_folder_problem: self.profiles_folder_problem.clone(),
             keys_taken: self.keys_taken.clone(),
+            registered_devices: self.registered_device_rows(),
             remote: self.remote_view(),
         }
+    }
+
+    // MARK: Registered devices (DESIGN v2.26, v2.27, v2.63 D)
+
+    /// The registered devices, newest registration first.
+    fn script_devices(&self) -> Vec<&ScriptDevice> {
+        let mut devices: Vec<&ScriptDevice> = self.registered.values().collect();
+        devices.sort_by_key(|device| std::cmp::Reverse(device.order));
+        devices
+    }
+
+    /// Every connected controller: the adapter's pads, most recent first,
+    /// then the registered devices, newest first (the Controller picker,
+    /// the chip and the pinned-away note read it).
+    fn connected_devices(&self) -> Vec<ConnectedDevice> {
+        let mut connected = self.controllers.connected();
+        connected.extend(
+            self.script_devices()
+                .into_iter()
+                .map(|device| ConnectedDevice {
+                    id: device.id.clone(),
+                    profile_id: device.file.profile.id.clone(),
+                    display_name: device.display_name.clone(),
+                    identity: powerup_core::profile_file::DeviceIdentity {
+                        name: device.display_name.clone(),
+                        ..Default::default()
+                    },
+                }),
+        );
+        connected
+    }
+
+    /// The connection of the registered device in the slot, if one is.
+    fn slot_registered(&self) -> Option<ConnectionId> {
+        let slot = self.slot.as_deref()?;
+        self.registered
+            .iter()
+            .find(|(_, device)| device.id == slot)
+            .map(|(connection, _)| *connection)
+    }
+
+    /// A protocol client registered a device (macOS `addRegisteredDevice`):
+    /// a Controller candidate under `Registered/<profile id>` (`#N` for a
+    /// second instance), live only once picked. Registering again on the
+    /// same connection replaces it.
+    fn register_device(
+        &mut self,
+        connection: ConnectionId,
+        file: ProfileFile,
+        out: &mut Vec<UiEvent>,
+    ) {
+        self.registered.remove(&connection);
+        self.sync_slot(out);
+        let mut taken: BTreeSet<String> = self
+            .controllers
+            .connected()
+            .into_iter()
+            .map(|pad| pad.id)
+            .collect();
+        taken.extend(self.registered.values().map(|device| device.id.clone()));
+        let (id, _) = connection_identity(REGISTERED_KIND, &file.profile.id, &taken);
+        let display_name = match id.rsplit_once('#') {
+            Some((_, ordinal)) => format!("{} {ordinal}", file.profile.display_name),
+            None => file.profile.display_name.clone(),
+        };
+        self.registration_order += 1;
+        self.registered_profiles
+            .insert(file.profile.id.clone(), file.clone());
+        self.registered.insert(
+            connection,
+            ScriptDevice {
+                id,
+                display_name,
+                file,
+                order: self.registration_order,
+                down: BTreeSet::new(),
+            },
+        );
+        self.sync_slot(out);
+        self.update_status(out);
+        out.push(UiEvent::SettingsChanged);
+    }
+
+    /// A registered device's connection is gone (macOS
+    /// `removeRegisteredDevice`): it leaves the list, and when it held the
+    /// slot, a hold it owned ends with what was said (v2.26 D, story 8).
+    fn device_gone(&mut self, connection: ConnectionId, out: &mut Vec<UiEvent>) {
+        if self.registered.remove(&connection).is_none() {
+            return;
+        }
+        self.sync_slot(out);
+        self.update_status(out);
+        out.push(UiEvent::SettingsChanged);
+    }
+
+    /// A press or release from a registered device (macOS
+    /// `registeredControl`): ignored unless the device is in the slot and
+    /// the control is one of its profile's; repeats are dropped. Its action
+    /// is what is stored for its profile, else the whole layout its
+    /// registration brought (DESIGN v2.63 D), so Buttons shows what it does.
+    fn registered_control(
+        &mut self,
+        connection: ConnectionId,
+        control: &str,
+        phase: ControlPhase,
+        out: &mut Vec<UiEvent>,
+    ) {
+        let pressed = phase == ControlPhase::Began;
+        let slot = self.slot.clone();
+        let Some(device) = self.registered.get_mut(&connection) else {
+            return;
+        };
+        if slot.as_deref() != Some(device.id.as_str())
+            || !device.file.profile.controls.iter().any(|c| c.id == control)
+        {
+            return;
+        }
+        let fresh = if pressed {
+            device.down.insert(control.to_owned())
+        } else {
+            device.down.remove(control)
+        };
+        if !fresh {
+            return;
+        }
+        let profile = device.file.profile.id.clone();
+        let action =
+            effective_mapping_with(&self.config, &profile, Some(&device.file.default_mapping))
+                .get(control)
+                .cloned()
+                .unwrap_or(Action::None);
+        self.slot_press(&profile, control, action, pressed, Some(connection), out);
+    }
+
+    /// Sends each registered device its state (macOS `sendDeviceStates`,
+    /// DESIGN v2.27 B): when the slot, the status, the light or the set of
+    /// devices changed, and with every cue. The device in the slot gets the
+    /// light a pad there would show and the cue; any other is dark and
+    /// feels nothing.
+    fn send_device_states(&mut self, haptic: Option<Haptic>) {
+        if self.registered.is_empty() || self.read_back.is_none() {
+            return;
+        }
+        let active = self.slot_registered();
+        let status = self.app_status();
+        let color = light_color(status, self.config.light_enabled);
+        let connections: Vec<ConnectionId> = self.registered.keys().copied().collect();
+        let key = format!(
+            "{}|{}|{color:?}|{connections:?}",
+            active.map_or_else(|| String::from("-"), |c| c.to_string()),
+            status.name(),
+        );
+        if haptic.is_none() && self.device_state_key.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        self.device_state_key = Some(key);
+        let Some(read_back) = self.read_back.as_mut() else {
+            return;
+        };
+        for connection in connections {
+            let in_slot = Some(connection) == active;
+            if haptic.is_some() && !in_slot {
+                continue;
+            }
+            read_back.device_state(
+                connection,
+                &DeviceState {
+                    status,
+                    light: if in_slot { color } else { [0.0, 0.0, 0.0] },
+                    haptic: if in_slot { haptic.clone() } else { None },
+                },
+            );
+        }
+    }
+
+    /// Settings → Devices → Registered Devices (macOS
+    /// `RegisteredDevicesSection.rows`): the connected devices by profile
+    /// id, newest first, then the trusted profiles that aren't connected,
+    /// so a grant can always be taken back.
+    fn registered_device_rows(&self) -> Vec<UiRegisteredDevice> {
+        let trusted = |id: &str| self.config.trusted_device_profiles.iter().any(|t| t == id);
+        let mut seen = BTreeSet::new();
+        let mut rows = Vec::new();
+        for device in self.script_devices() {
+            let id = device.file.profile.id.clone();
+            if seen.insert(id.clone()) {
+                rows.push(UiRegisteredDevice {
+                    name: device.file.profile.display_name.clone(),
+                    connected: true,
+                    trusted: trusted(&id),
+                    profile_id: id,
+                });
+            }
+        }
+        for id in &self.config.trusted_device_profiles {
+            if seen.insert(id.clone()) {
+                rows.push(UiRegisteredDevice {
+                    profile_id: id.clone(),
+                    name: self
+                        .registered_profiles
+                        .get(id)
+                        .map_or_else(|| id.clone(), |file| file.profile.display_name.clone()),
+                    connected: false,
+                    trusted: true,
+                });
+            }
+        }
+        rows
     }
 
     // MARK: Remote Control (DESIGN v2.56)
@@ -2503,6 +2907,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .clone()
                 .or_else(|| registration.err().map(|error| error.to_string())),
             notice: self.hooks_notice.clone(),
+            // Scripts say hello with it (ADR 0017); shown read-only.
+            token: Some(token.clone()).filter(|token| !token.is_empty()),
         }
     }
 
@@ -2526,12 +2932,22 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// What the listener reported: a changed state is a Settings refresh,
-    /// a hook goes to the session, a protocol client is welcomed.
+    /// a hook goes to the session, a protocol client is welcomed, and its
+    /// intents, registrations and controls are acted on (ADR 0017).
+    ///
+    /// The core counts a client as in once it reads the hello, so every
+    /// welcome of the batch is answered before the rest: what another
+    /// event broadcasts then reaches a new client after its welcome and
+    /// snapshot, never before (docs/protocol.md).
     fn drain_read_back(&mut self, out: &mut Vec<UiEvent>) {
         let Some(read_back) = self.read_back.as_mut() else {
             return;
         };
-        for event in read_back.poll() {
+        let (welcomes, rest): (Vec<_>, Vec<_>) = read_back
+            .poll()
+            .into_iter()
+            .partition(|event| matches!(event, ReadBackEvent::Welcome(_)));
+        for event in welcomes.into_iter().chain(rest) {
             match event {
                 ReadBackEvent::Status(_) => out.push(UiEvent::SettingsChanged),
                 ReadBackEvent::Hook(hook) => self.hook_event(hook, out),
@@ -2541,28 +2957,79 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                         read_back.welcome(connection, &snapshot);
                     }
                 }
+                ReadBackEvent::Intent(intent) => self.protocol_intent(intent, out),
+                ReadBackEvent::Registration {
+                    connection,
+                    profile,
+                } => self.register_device(connection, *profile, out),
+                ReadBackEvent::Control {
+                    connection,
+                    control_id,
+                    phase,
+                    ..
+                } => self.registered_control(connection, &control_id, phase, out),
+                ReadBackEvent::DeviceGone(connection) => self.device_gone(connection, out),
             }
         }
     }
 
     /// What a protocol client is told after its welcome (macOS
-    /// `protocolSnapshot`): the status and the session. Nothing is
-    /// broadcast after that yet, and intents aren't acted on (ADR 0014).
+    /// `protocolSnapshot`): the status and the session as clients last
+    /// heard them, so the next change reaches every client once.
     fn protocol_snapshot(&self) -> Vec<ServerMessage> {
-        let claude = self.driver.snapshot();
         vec![
-            ServerMessage::Status(self.app_status()),
-            ServerMessage::Session(SessionMessage {
-                model: self.config.model.clone(),
-                live_model: claude.model_name.clone(),
-                effort: self.config.effort.clone(),
-                permission_mode: self.config.permission_mode.clone(),
-                control_mode: self.config.control_mode.clone(),
-                session_id: claude.session_id.clone(),
-                cost_usd: claude.total_cost_usd,
-                tokens: 0,
-            }),
+            ServerMessage::Status(self.broadcast_status.unwrap_or_else(|| self.app_status())),
+            ServerMessage::Session(
+                self.broadcast_session
+                    .clone()
+                    .unwrap_or_else(|| self.session_message()),
+            ),
         ]
+    }
+
+    /// The session facts a `session` message carries (macOS
+    /// `currentSessionMessage`), with `tokens: 0` and the config's control
+    /// mode.
+    fn session_message(&self) -> SessionMessage {
+        let claude = self.driver.snapshot();
+        SessionMessage {
+            model: self.config.model.clone(),
+            live_model: claude.model_name.clone(),
+            effort: self.config.effort.clone(),
+            permission_mode: self.config.permission_mode.clone(),
+            control_mode: self.config.control_mode.clone(),
+            session_id: claude.session_id.clone(),
+            cost_usd: claude.total_cost_usd,
+            tokens: 0,
+        }
+    }
+
+    /// Broadcasts the session when its facts changed since clients last
+    /// heard them (macOS `broadcastSessionIfChanged`).
+    fn broadcast_session_if_changed(&mut self) {
+        let message = self.session_message();
+        if self.broadcast_session.as_ref() == Some(&message) {
+            return;
+        }
+        if let Some(read_back) = self.read_back.as_mut() {
+            read_back.broadcast(&ServerMessage::Session(message.clone()));
+        }
+        self.broadcast_session = Some(message);
+    }
+
+    /// An intent from a protocol client (macOS `handleProtocolIntent`):
+    /// voice capture never arrives over the wire (the core's vocabulary
+    /// leaves it out), and is dropped here too. Everything else runs as a
+    /// pad's press would run it, with no press open, so no activity line.
+    fn protocol_intent(&mut self, intent: Intent, out: &mut Vec<UiEvent>) {
+        if matches!(
+            intent,
+            Intent::BeginVoiceCapture(_) | Intent::EndVoiceCapture
+        ) {
+            return;
+        }
+        let effects = self.deliver(intent, out);
+        self.carry_out(effects, out);
     }
 
     /// One hook post, as the listener delivers it (macOS `wireListener`'s
@@ -2779,9 +3246,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// where they can't be taken (Wayland or no display, v2.62 C), the
     /// keyboard profile where no keys source works, and every ACP
     /// harness, because `carry_out` refuses to start them (DESIGN v2.52).
-    /// The profiles folder's files and problems are in it (DESIGN v2.60);
-    /// its listener (DESIGN v2.58) takes no device registrations yet, so
-    /// the list is the built-in profiles, the files and the harnesses.
+    /// The profiles folder's files and problems are in it (DESIGN v2.60),
+    /// and the devices protocol clients registered (DESIGN v2.63 E).
     pub fn plugins(&self) -> Vec<crate::ipc::UiPlugin> {
         use powerup_core::inventory::{
             harness_ids, inventory, plugin_key, InventoryInput, PluginKind, PluginSource,
@@ -2818,8 +3284,18 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .map(powerup_core::inventory::UserProfile::from)
                 .collect(),
             problems: self.profile_load.problems.clone(),
+            registered: self
+                .registered
+                .iter()
+                .map(
+                    |(connection, device)| powerup_core::inventory::RegisteredDevice {
+                        connection: *connection,
+                        profile_id: device.file.profile.id.clone(),
+                        display_name: device.file.profile.display_name.clone(),
+                    },
+                )
+                .collect(),
             unavailable,
-            ..Default::default()
         };
         inventory(&input)
             .into_iter()
@@ -2854,11 +3330,33 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// Settings → Buttons' profiles, each with the mapping its presses
     /// resolve to: the built-ins (the gamepads, the keyboard, then the media
     /// keys, DESIGN v2.62 D), then the profiles folder's files in load
-    /// order (DESIGN v2.60 D), each with its file's layout until one is
-    /// stored and no picture.
+    /// order (DESIGN v2.60 D), then each connected registered device's
+    /// profile, newest first (DESIGN v2.63 D), each with the layout it
+    /// brought until one is stored and no picture.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
         let slot_profile = self.slot_pad().map(|pad| self.applied_profile(&pad));
-        let in_use = slot_profile.as_ref().map(|p| p.profile_id.clone());
+        let slot_registered = self
+            .slot_registered()
+            .and_then(|connection| self.registered.get(&connection))
+            .map(|device| device.file.profile.id.clone());
+        let in_use = slot_profile
+            .as_ref()
+            .map(|p| p.profile_id.clone())
+            .or(slot_registered);
+        // One tab per id, showing what `own_profile` resolves: a connected
+        // registered device's profile takes the place of a file with the
+        // same id only while it holds the slot.
+        let mut registered: Vec<&ProfileFile> = Vec::new();
+        for device in self.script_devices() {
+            let id = &device.file.profile.id;
+            if registered.iter().any(|file| &file.profile.id == id) {
+                continue;
+            }
+            if let Some(file) = self.registration_for(id) {
+                registered.push(file);
+            }
+        }
+        let held = |id: &str| registered.iter().any(|file| file.profile.id == id);
         let reason = |id: &str| {
             slot_profile
                 .as_ref()
@@ -2889,6 +3387,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .profile_load
             .profiles
             .iter()
+            .filter(|loaded| !held(&loaded.file.profile.id))
             .map(|loaded| crate::ipc::UiProfile {
                 mapping: ui_mapping(effective_mapping_with(
                     &self.config,
@@ -2902,7 +3401,20 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 reason: reason(&loaded.file.profile.id),
                 profile: loaded.file.profile.clone(),
             });
-        built_ins.chain(files).collect()
+        let scripts = registered.iter().map(|file| crate::ipc::UiProfile {
+            mapping: ui_mapping(effective_mapping_with(
+                &self.config,
+                &file.profile.id,
+                Some(&file.default_mapping),
+            )),
+            in_use: in_use.as_deref() == Some(file.profile.id.as_str()),
+            off: false,
+            picture: None,
+            source: "registered",
+            reason: None,
+            profile: file.profile.clone(),
+        });
+        built_ins.chain(files).chain(scripts).collect()
     }
 
     /// The connected controller in the slot.
@@ -3049,6 +3561,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         if let (Some(store), Some(project)) = (&self.store, &self.transcript_project) {
             store.append_entry(project, &entry);
         }
+        // Protocol clients hear every new entry (macOS `appendEntry`);
+        // restored history never.
+        if let Some(read_back) = self.read_back.as_mut() {
+            read_back.broadcast(&ServerMessage::Transcript(entry.clone()));
+        }
         let entry = ui_entry(&entry);
         self.entries.push(entry.clone());
         let overflow = self.entries.len().saturating_sub(MAX_ENTRIES);
@@ -3097,6 +3614,12 @@ fn control_name(profile_id: &str, control: &str) -> String {
                 .map(|descriptor| descriptor.display_name)
         })
         .unwrap_or_else(|| control.to_owned())
+}
+
+/// A registered device's Controller id (`Registered/<profile id>`).
+fn is_registered_id(id: &str) -> bool {
+    id.strip_prefix(REGISTERED_KIND)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn ui_entry(entry: &TranscriptEntry) -> UiEntry {

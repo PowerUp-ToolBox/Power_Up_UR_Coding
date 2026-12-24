@@ -198,8 +198,9 @@ plugin, it reads the token and port from `POWERUP_TOKEN` and
 built-in ones, the files in your profiles folder and the devices scripts
 registered. Each row says where it came from. Turn a profile off and it
 leaves the pickers (the Controller menu, the mapping window's tabs). A
-controller that is in use keeps working. A registered device's row also has
-its **May start the microphone** switch. Harnesses work the same way:
+controller that is in use keeps working. On a Mac, a registered device's
+row also has its **May start the microphone** switch; on Windows and Linux
+that switch is in **Settings → Devices → Registered Devices**. Harnesses work the same way:
 turning one off removes it from the harness choice in Settings → General.
 
 ## The schema
