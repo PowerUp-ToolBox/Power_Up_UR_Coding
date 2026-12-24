@@ -55,7 +55,7 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// What the person is told when the cmux CLI isn't there (macOS's words).
 pub const CMUX_MISSING: &str =
-    "Couldn't find the cmux CLI — install cmux, or pick a different remote target in Settings → Remote.";
+    "Couldn't find the cmux CLI — install cmux, or pick a different remote target in Settings → Where Input Goes.";
 
 /// How remote text and keys are delivered (macOS `RemoteControlService.Route`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -315,7 +315,7 @@ impl SystemTypists {
 
 /// Why nothing types on a Linux session the probe says can't.
 const TYPING_UNSUPPORTED: &str =
-    "This desktop doesn't let apps type into other windows. Pick cmux in Settings → Remote.";
+    "This desktop doesn't let apps type into other windows. Pick cmux in Settings → Where Input Goes.";
 
 impl Typists for SystemTypists {
     fn injector(&mut self, typing: Option<TypingPath>) -> Result<&mut dyn Injector, String> {
@@ -346,7 +346,7 @@ impl Typists for SystemTypists {
                 "PowerUp is still checking what this desktop allows. Try again in a moment.",
             )),
             None => Err(String::from(
-                "This build types into other apps only on Windows and Linux. Pick cmux in Settings → Remote.",
+                "This build types into other apps only on Windows and Linux. Pick cmux in Settings → Where Input Goes.",
             )),
         }
     }
@@ -499,7 +499,7 @@ impl<R: CommandRunner, T: Typists> RemoteWorker<R, T> {
         let binary = (self.locate_cmux)().ok_or_else(|| String::from(CMUX_MISSING))?;
         if is_batch_file(&binary) {
             return Err(format!(
-                "PowerUp found cmux as a batch file ({}), and Windows would reinterpret your words in it. Install cmux as a program (cmux.exe), or pick a different remote target in Settings → Remote.",
+                "PowerUp found cmux as a batch file ({}), and Windows would reinterpret your words in it. Install cmux as a program (cmux.exe), or pick a different remote target in Settings → Where Input Goes.",
                 binary.display()
             ));
         }
@@ -539,7 +539,7 @@ impl<R: CommandRunner, T: Typists> RemoteWorker<R, T> {
                 let workspaces = parse_workspaces(&list.standard_output);
                 let Some(chosen) = auto_target_workspace(&workspaces) else {
                     return Err(String::from(
-                        "cmux has no open workspaces — open one, or pick a workspace in Settings → Remote.",
+                        "cmux has no open workspaces — open one, or pick a workspace in Settings → Where Input Goes.",
                     ));
                 };
                 chosen.reference.clone()
@@ -1091,7 +1091,7 @@ mod tests {
         assert_eq!(
             result(worker.run(text("hi", true, cmux_target(None)))),
             Err(String::from(
-                "cmux has no open workspaces — open one, or pick a workspace in Settings → Remote."
+                "cmux has no open workspaces — open one, or pick a workspace in Settings → Where Input Goes."
             ))
         );
         assert_eq!(argv(&worker).len(), 1, "nothing was sent");

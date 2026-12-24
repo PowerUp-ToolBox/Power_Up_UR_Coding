@@ -1209,7 +1209,7 @@ impl SessionMachine {
                 Some(command) => Some(command),
                 None => {
                     call.error(format!(
-                        "Couldn't find the {} command — install it, or pick another harness in Settings → General.",
+                        "Couldn't find the {} command — install it, or pick another harness in Settings → Where Input Goes.",
                         cycles::acp_agent_display_name(&call.settings.acp_agent)
                     ));
                     call.push(SessionEffect::UpdateStatus);

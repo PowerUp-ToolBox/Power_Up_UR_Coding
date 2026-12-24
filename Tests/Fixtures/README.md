@@ -122,7 +122,7 @@ it has and its control ids in drawing order, which are exactly the profile's
 controls; any other id has no picture. `device/profile-file.json`,
 `profile-load.json` and `profile-match.json` pin profile files (DESIGN
 v2.24; the per-control `element` key, v2.61), and `device/pad-profile.json`
-which profile a connected gamepad uses and the reason Settings → Buttons
+which profile a connected gamepad uses and the reason the button editor
 gives (a pick, a matching file with element bindings, the built-in one;
 DESIGN v2.61). `mapping/resolve-or-default.json` pins how a press resolves
 when an Xbox, generic, keyboard or media-keys profile has nothing stored (its built-in layout; the DualSense never
@@ -574,8 +574,8 @@ The tables are the header chips (`cost-chip.json`, `effort-chip.json`,
 `permission-chip.json`, `mode-chip.json`, `controller-chip.json`), the
 permission banner (`permission-banner.json`) and Settings → Devices' input
 level meter (`input-meter.json`, DESIGN v2.53: the bar's fill for an RMS
-level), and Settings → Buttons' editor (DESIGN v2.54): picture or list and
-the selected control (`mapping-editor.json`), and the Send Prompt editor's
+level), and the button editor (DESIGN v2.54; on the main window since
+v2.72): picture or list and the selected control (`mapping-editor.json`), and the Send Prompt editor's
 warning, Send now and starters (`prompt-editor.json`; the runners add the
 shared starters list to each result, so it is pinned too), and its test
 mode's line for one reported press (`test-press.json`, DESIGN v2.55:
@@ -593,10 +593,36 @@ answer, because Foundation and `URL` normalize differently) and the Last
 reply card's inline Markdown (`reply-markdown.json`: `{text}` in, the runs
 out as `{type, text}` or `{type: "link", text, href}`; the Swift runner maps
 Apple's `AttributedString` runs to that model, so only cases both apps
-agree on are in it, captured from Apple's parser).
-JSON can't hold
-NaN, so the meter's NaN case is pinned in `ViewLogicTests` and
-`view.test.js` instead.
+agree on are in it, captured from Apple's parser). JSON can't hold NaN, so
+the meter's NaN case is pinned in `ViewLogicTests` and `view.test.js`
+instead.
+
+Since DESIGN v2.72 (ADR 0019, the Device first window) six more:
+
+- `status-line.json`: the status header's line, dot and tooltip.
+  `{status, controllerName, isConnected, isDualSense, pinnedAwayNote,
+  battery, target, permissionPending}` in, where `battery` is the battery
+  gauge's input (`{level, charging, wired}`) or null and `target` the mode
+  chip's label; `{line, dot, help}` out. `dot` is `ready`, `listening`,
+  `working`, `speaking`, `none` or `pending`.
+- `device-chips.json`: the header's device chips. `{profiles, picked,
+  battery}` in, each profile `{id, displayName, inUse, connected, off,
+  unavailable}`; a list of `{id, label, selected, dot, status, battery,
+  name}` out, `battery` the whole battery gauge (as `battery-gauge.json`
+  writes it) or null. The Swift runner builds `ViewLogic.DeviceChipInput`s
+  and compares the gauge's tint by its raw value.
+- `profile-off.json`: the notice above the picture for a keys profile.
+  `{profileId, off, unavailable}` in, `{text, setting, button}` or null out.
+- `action-help.json`: the Selected button card's line. `{kind,
+  controlMode}` in, `kind` the action's wire name; a string or null out.
+- `settings-sections.json`: the five drawers and the two mode cards. `{}`
+  in, `{sections: [{id, title, intro}], modes: [{value, title,
+  subtitle}]}` out. One case.
+- `picture-hint.json`: the line under the picture. `{testMode}` in, a
+  string out.
+
+`controller-chip.json`'s empty-slot help changed with them: the window
+has no sidebar, so it points at Settings → Devices.
 
 ## `protocol/`: the PowerUp protocol's messages and WebSocket framing
 
@@ -800,7 +826,8 @@ Each step has exactly one of these:
 - `"call"`: a public AppState call. The options are `startSessionIfNeeded`
   (what app launch does), `newSession`, `sendUserText` (needs `"text"`),
   `interruptClaude`, `answerPendingPermission` (needs `"allow"`) and
-  `switchProject` (the Settings recents list's Switch button; needs
+  `switchProject` (the Switch button of the recents list in Settings →
+  Where Input Goes → Project; needs
   `"project"`, a folder name such as `"other"`). Project folders live in the
   sandbox, are created when first named and are written `"$<name>"` in
   expectations; `"project"` is the folder `config.project` makes.
@@ -808,7 +835,8 @@ Each step has exactly one of these:
   example `approve`, `reject`, `interrupt`, `cycleEffort`, or `sendPrompt`
   with `"text"`. `showWindow` and the voice-capture intents are not
   supported here.
-- `"settings"`: a Settings window edit to the harness picker, an object
+- `"settings"`: an edit to the harness picker in Settings → Where Input
+  Goes → Harness, an object
   with any of `harnessKind`, `acpAgent` and `acpCustomCommand`. AppState
   picks it up in its derived-update pass, as it does in the app.
 - `"harnessEvent"`: one normalized `HarnessEvent`, tagged by `type`, with

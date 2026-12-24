@@ -1,0 +1,359 @@
+{
+  "description": "The Selected button card's line about what the action does (DESIGN v2.72 C), written from the core session's behaviour in each control mode: approve, reject and interrupt answer or press keys differently in Built-in and Remote mode, a destructive request needs a second press, new session and the cycles type commands in Remote mode. Null for Send Prompt (its prompt block says it) and for a kind the rule does not know.",
+  "function": "ViewLogic.actionHelp(kind:controlMode:) (Tauri: actionHelp) — input {kind, controlMode}, kind the action's wire name and controlMode builtin or remote; expected a string or null",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testActionHelpTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
+  "cases": [
+    {
+      "name": "pushToTalk, built-in",
+      "input": {
+        "kind": "pushToTalk",
+        "controlMode": "builtin"
+      },
+      "expected": "Hold to record, let go to send it to the session. Pressing the other voice button while holding cancels both.",
+      "reason": "The hold rule: release sends; the other voice button cancels both (cancelCapture)."
+    },
+    {
+      "name": "pushToTalkDraft, built-in",
+      "input": {
+        "kind": "pushToTalkDraft",
+        "controlMode": "builtin"
+      },
+      "expected": "Hold to dictate into the prompt box. Nothing is sent.",
+      "reason": "Dictation waits for review: nothing is sent."
+    },
+    {
+      "name": "sendPrompt, built-in",
+      "input": {
+        "kind": "sendPrompt",
+        "controlMode": "builtin"
+      },
+      "expected": null,
+      "reason": "The prompt block under the menu says what Send Prompt does."
+    },
+    {
+      "name": "sendDraft, built-in",
+      "input": {
+        "kind": "sendDraft",
+        "controlMode": "builtin"
+      },
+      "expected": "Sends what is in the prompt box.",
+      "reason": "Send Prompt Box sends the box as typed."
+    },
+    {
+      "name": "approve, built-in",
+      "input": {
+        "kind": "approve",
+        "controlMode": "builtin"
+      },
+      "expected": "Answers Yes when the harness asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.",
+      "reason": "The session answers a waiting request first, arms a destructive one on the first press, and sends the word Yes with none waiting."
+    },
+    {
+      "name": "reject, built-in",
+      "input": {
+        "kind": "reject",
+        "controlMode": "builtin"
+      },
+      "expected": "Answers No when the harness asks for approval. With nothing waiting, it sends “No”.",
+      "reason": "The session denies a waiting request first and sends the word No with none waiting."
+    },
+    {
+      "name": "interrupt, built-in",
+      "input": {
+        "kind": "interrupt",
+        "controlMode": "builtin"
+      },
+      "expected": "Stops the current turn. A request waiting for approval goes with it.",
+      "reason": "The session interrupts the turn, and the waiting request goes with it (HK-103)."
+    },
+    {
+      "name": "stopSpeaking, built-in",
+      "input": {
+        "kind": "stopSpeaking",
+        "controlMode": "builtin"
+      },
+      "expected": "Stops reading the reply aloud.",
+      "reason": "The platform stops the speech."
+    },
+    {
+      "name": "replayLastReply, built-in",
+      "input": {
+        "kind": "replayLastReply",
+        "controlMode": "builtin"
+      },
+      "expected": "Reads the last reply aloud again.",
+      "reason": "The platform reads the last reply again."
+    },
+    {
+      "name": "toggleTTS, built-in",
+      "input": {
+        "kind": "toggleTTS",
+        "controlMode": "builtin"
+      },
+      "expected": "Turns spoken replies on or off.",
+      "reason": "Spoken replies on or off, in both modes."
+    },
+    {
+      "name": "newSession, built-in",
+      "input": {
+        "kind": "newSession",
+        "controlMode": "builtin"
+      },
+      "expected": "Starts a new conversation in this project.",
+      "reason": "A new session id and a fresh start in the project."
+    },
+    {
+      "name": "cycleModel, built-in",
+      "input": {
+        "kind": "cycleModel",
+        "controlMode": "builtin"
+      },
+      "expected": "Switches to the next model in the Model Cycle list.",
+      "reason": "The model steps through config.modelCycle."
+    },
+    {
+      "name": "cycleEffort, built-in",
+      "input": {
+        "kind": "cycleEffort",
+        "controlMode": "builtin"
+      },
+      "expected": "Switches to the next effort level. Not every harness has one.",
+      "reason": "An ACP harness has no effort setting and refuses."
+    },
+    {
+      "name": "cyclePermissionMode, built-in",
+      "input": {
+        "kind": "cyclePermissionMode",
+        "controlMode": "builtin"
+      },
+      "expected": "Switches to the next permission mode. It never reaches Bypass Permissions.",
+      "reason": "The cycle never reaches bypassPermissions (session/permission-cycle-never-reaches-bypass.json)."
+    },
+    {
+      "name": "cycleProject, built-in",
+      "input": {
+        "kind": "cycleProject",
+        "controlMode": "builtin"
+      },
+      "expected": "Switches to the next project in the recent list.",
+      "reason": "The project steps through the recents that still exist."
+    },
+    {
+      "name": "cycleFocus, built-in",
+      "input": {
+        "kind": "cycleFocus",
+        "controlMode": "builtin"
+      },
+      "expected": "Does nothing in Built-in mode: session focus is for Remote mode.",
+      "reason": "The session refuses in built-in mode."
+    },
+    {
+      "name": "toggleControlMode, built-in",
+      "input": {
+        "kind": "toggleControlMode",
+        "controlMode": "builtin"
+      },
+      "expected": "Switches between Built-in and Remote mode.",
+      "reason": "The control mode flips."
+    },
+    {
+      "name": "showWindow, built-in",
+      "input": {
+        "kind": "showWindow",
+        "controlMode": "builtin"
+      },
+      "expected": "Brings the PowerUp window to the front.",
+      "reason": "The window comes to the front."
+    },
+    {
+      "name": "none, built-in",
+      "input": {
+        "kind": "none",
+        "controlMode": "builtin"
+      },
+      "expected": "Pressing it does nothing.",
+      "reason": "A control with no job."
+    },
+    {
+      "name": "pushToTalk, remote",
+      "input": {
+        "kind": "pushToTalk",
+        "controlMode": "remote"
+      },
+      "expected": "Hold to record, let go to type it into your terminal, with Enter when “Press Enter after sending text” is on. Pressing the other voice button while holding cancels both.",
+      "reason": "Remote mode: the words are typed into the target and submitted when remoteAutoSubmit is on (session send_user_text_in); the other voice button cancels both."
+    },
+    {
+      "name": "pushToTalkDraft, remote",
+      "input": {
+        "kind": "pushToTalkDraft",
+        "controlMode": "remote"
+      },
+      "expected": "Hold to dictate. The words are typed into your terminal and not sent.",
+      "reason": "In remote mode dictation is typed into the target without Enter."
+    },
+    {
+      "name": "sendPrompt, remote",
+      "input": {
+        "kind": "sendPrompt",
+        "controlMode": "remote"
+      },
+      "expected": null,
+      "reason": "The prompt block says it in both modes."
+    },
+    {
+      "name": "sendDraft, remote",
+      "input": {
+        "kind": "sendDraft",
+        "controlMode": "remote"
+      },
+      "expected": "Sends what is in the prompt box to your terminal, with Enter when “Press Enter after sending text” is on. With the box empty, it presses Enter there, sending what you dictated.",
+      "reason": "Remote mode: the text is typed into the target and submitted when remoteAutoSubmit is on; an empty box presses Enter in the target, the L2 → L1 dictate, review and send flow (AppState.sendDraft, the Tauri runtime's NothingToSend, \"Sent the remote input (Enter).\")."
+    },
+    {
+      "name": "approve, remote",
+      "input": {
+        "kind": "approve",
+        "controlMode": "remote"
+      },
+      "expected": "Presses Enter in your terminal, which accepts what Claude Code is asking.",
+      "reason": "Remote mode presses Enter, whatever is waiting (HK-101)."
+    },
+    {
+      "name": "reject, remote",
+      "input": {
+        "kind": "reject",
+        "controlMode": "remote"
+      },
+      "expected": "Presses Escape in your terminal, which declines or stops the current turn.",
+      "reason": "Remote mode presses Escape (HK-108)."
+    },
+    {
+      "name": "interrupt, remote",
+      "input": {
+        "kind": "interrupt",
+        "controlMode": "remote"
+      },
+      "expected": "Presses Escape in your terminal, which stops Claude Code’s current turn.",
+      "reason": "Remote mode presses Escape and clears the remote turns (HK-108)."
+    },
+    {
+      "name": "stopSpeaking, remote",
+      "input": {
+        "kind": "stopSpeaking",
+        "controlMode": "remote"
+      },
+      "expected": "Stops reading the reply aloud.",
+      "reason": "Remote mode reads the replies heard through the hooks; stopping them works as in Built-in."
+    },
+    {
+      "name": "replayLastReply, remote",
+      "input": {
+        "kind": "replayLastReply",
+        "controlMode": "remote"
+      },
+      "expected": "Reads the last reply aloud again.",
+      "reason": "The last reply heard through the hooks is read again, as in Built-in."
+    },
+    {
+      "name": "toggleTTS, remote",
+      "input": {
+        "kind": "toggleTTS",
+        "controlMode": "remote"
+      },
+      "expected": "Turns spoken replies on or off.",
+      "reason": "An action that works the same in both modes."
+    },
+    {
+      "name": "newSession, remote",
+      "input": {
+        "kind": "newSession",
+        "controlMode": "remote"
+      },
+      "expected": "Types /clear into your terminal, which clears its conversation.",
+      "reason": "Remote mode types /clear (HK-107)."
+    },
+    {
+      "name": "cycleModel, remote",
+      "input": {
+        "kind": "cycleModel",
+        "controlMode": "remote"
+      },
+      "expected": "Types /model with the next model in the Model Cycle list into your terminal.",
+      "reason": "Remote mode types /model <alias> and submits it (HK-107)."
+    },
+    {
+      "name": "cycleEffort, remote",
+      "input": {
+        "kind": "cycleEffort",
+        "controlMode": "remote"
+      },
+      "expected": "Types /effort with the next effort level into your terminal.",
+      "reason": "Remote mode types /effort <level> (HK-107)."
+    },
+    {
+      "name": "cyclePermissionMode, remote",
+      "input": {
+        "kind": "cyclePermissionMode",
+        "controlMode": "remote"
+      },
+      "expected": "Presses Shift+Tab in your terminal, which steps Claude Code’s permission mode.",
+      "reason": "Remote mode presses Shift+Tab and leaves the setting alone (HK-106)."
+    },
+    {
+      "name": "cycleProject, remote",
+      "input": {
+        "kind": "cycleProject",
+        "controlMode": "remote"
+      },
+      "expected": "Switches PowerUp to the next recent project; only that folder’s Claude Code sessions are heard.",
+      "reason": "Remote mode: adopt_project_in never touches the terminal; a real change decides which heard sessions count and clears the known sessions and the focus."
+    },
+    {
+      "name": "cycleFocus, remote",
+      "input": {
+        "kind": "cycleFocus",
+        "controlMode": "remote"
+      },
+      "expected": "Steps through the Claude Code sessions PowerUp has heard. Only the focused one is read aloud.",
+      "reason": "Focus steps through the sessions read-back has heard (HK-117)."
+    },
+    {
+      "name": "toggleControlMode, remote",
+      "input": {
+        "kind": "toggleControlMode",
+        "controlMode": "remote"
+      },
+      "expected": "Switches between Built-in and Remote mode.",
+      "reason": "The same in both modes."
+    },
+    {
+      "name": "showWindow, remote",
+      "input": {
+        "kind": "showWindow",
+        "controlMode": "remote"
+      },
+      "expected": "Brings the PowerUp window to the front.",
+      "reason": "The same in both modes."
+    },
+    {
+      "name": "none, remote",
+      "input": {
+        "kind": "none",
+        "controlMode": "remote"
+      },
+      "expected": "Pressing it does nothing.",
+      "reason": "The same in both modes."
+    },
+    {
+      "name": "an unknown kind",
+      "input": {
+        "kind": "somethingNew",
+        "controlMode": "builtin"
+      },
+      "expected": null,
+      "reason": "A kind this rule does not know has no line rather than a wrong one."
+    }
+  ]
+}

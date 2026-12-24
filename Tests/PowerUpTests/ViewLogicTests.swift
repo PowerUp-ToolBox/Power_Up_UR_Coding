@@ -80,10 +80,10 @@ final class ViewLogicTests: XCTestCase {
 
     func testControllerChipHelpTable() {
         struct Row { let name: String; let controllerName: String?; let connected: Bool; let dualSense: Bool; let expected: String; let reason: String }
-        let pairing = "No controller connected — see the pairing steps in the sidebar"
+        let pairing = "No controller connected — pair one in Settings → Devices"
         let rows: [Row] = [
             Row(name: "nothing connected", controllerName: nil, connected: false, dualSense: false,
-                expected: pairing, reason: "Disconnected help points at the pairing steps."),
+                expected: pairing, reason: "Disconnected help points at Settings → Devices, where pairing is (DESIGN v2.72)."),
             Row(name: "disconnected beats a stale name", controllerName: "DualSense Wireless Controller",
                 connected: false, dualSense: true,
                 expected: pairing, reason: "Help text checks the connection first, unlike the chip name."),
@@ -143,8 +143,8 @@ final class ViewLogicTests: XCTestCase {
                        note, "An empty slot caused by an away pin explains the pin, not the pairing steps.")
         XCTAssertEqual(ViewLogic.controllerChipHelp(controllerName: nil, isConnected: false, isDualSense: false,
                                                     pinnedAwayNote: nil),
-                       "No controller connected — see the pairing steps in the sidebar",
-                       "Without an away pin the pairing pointer stays.")
+                       "No controller connected — pair one in Settings → Devices",
+                       "Without an away pin the pointer to Settings → Devices stays.")
     }
 
     // MARK: - Permission banner
@@ -311,7 +311,7 @@ final class ViewLogicTests: XCTestCase {
         XCTAssertTrue(ViewLogic.inputMeterCaption.contains("nothing is recorded or kept"))
     }
 
-    // MARK: - Settings → Buttons picture (DESIGN v2.54)
+    // MARK: - The button editor's picture (DESIGN v2.54)
 
     func testTheMacKeysPictureLeavesOutF21ToF24AndCropsTheEmptyRow() throws {
         let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: DeviceProfile.keyboardID))
@@ -424,5 +424,52 @@ final class ViewLogicTests: XCTestCase {
                        "a pedal file never fits a gamepad; an off file is hidden")
         XCTAssertEqual(ViewLogic.controllerProfileChoices(files: files, inUse: "old-pad", config: config),
                        ["dualsense", "xbox", "generic-gamepad", "acme-pad", "old-pad"], "unless it is in use")
+    }
+
+    // MARK: - The Device first window (DESIGN v2.72)
+
+    func testTheDrawersAreTheFootersFive() {
+        XCTAssertEqual(ViewLogic.settingsSections.map(\.id), ["devices", "voice", "input", "feedback", "plugins"],
+                       "No Buttons drawer (the window is the editor) and no General one.")
+        XCTAssertEqual(ViewLogic.controlModeCards.map(\.title), ["Built-in", "Remote"],
+                       "The glossary keeps the mode names on every OS.")
+        for section in ViewLogic.settingsSections {
+            XCTAssertNil(section.intro.range(of: #"\bagent\b"#, options: [.regularExpression, .caseInsensitive]),
+                         "\(section.id): Harness, not a bare agent")
+        }
+    }
+
+    func testProfileTabTitlesMatchTheEditorsTabs() {
+        XCTAssertEqual(ViewLogic.profileTabs.map(\.title), ["DualSense", "Xbox", "Other gamepad", "Keys", "Media Keys"])
+        XCTAssertEqual(ViewLogic.profileTabTitle(id: DeviceProfile.keyboardID, displayName: "Keyboard Keys"), "Keys")
+        XCTAssertEqual(ViewLogic.profileTabTitle(id: "fake-pedal", displayName: "Fake Pedal"), "Fake Pedal",
+                       "A registered device's chip uses its own name.")
+    }
+
+    func testEveryActionHasItsHelpInBothModes() {
+        let kinds = ["none", "pushToTalk", "approve", "reject", "interrupt", "stopSpeaking", "replayLastReply",
+                     "toggleTTS", "newSession", "showWindow", "cycleModel", "cycleEffort", "cyclePermissionMode",
+                     "cycleProject", "cycleFocus", "toggleControlMode", "sendPrompt", "pushToTalkDraft", "sendDraft"]
+        for kind in kinds {
+            for mode in ["builtin", "remote"] {
+                let help = ViewLogic.actionHelp(kind: kind, controlMode: mode)
+                if kind == "sendPrompt" {
+                    XCTAssertNil(help, "Send Prompt's block says it")
+                } else {
+                    XCTAssertEqual(help?.hasSuffix("."), true, "\(kind) in \(mode)")
+                }
+            }
+        }
+    }
+
+    func testTheStatusLineReadsTheChipRules() {
+        let away = "DualSense Wireless Controller isn't connected — choose Automatic in Settings → Devices to use another controller"
+        let view = ViewLogic.statusLine(status: "noController", controllerName: nil, isConnected: false,
+                                        isDualSense: false, pinnedAwayNote: away,
+                                        battery: ViewLogic.BatteryReading(level: 0.5, charging: false, wired: false),
+                                        target: "Built-in", permissionPending: false)
+        XCTAssertEqual(view.line, "No controller → Built-in", "A reading from a pad that left is never shown.")
+        XCTAssertEqual(view.help, away)
+        XCTAssertEqual(view.dot, "none")
     }
 }

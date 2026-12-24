@@ -8,7 +8,8 @@ pub mod acp;
 pub mod claude;
 pub mod destructive;
 
-/// Which adapter runs the built-in session (Settings → General → Harness).
+/// Which adapter runs the built-in session (Settings → Where Input Goes →
+/// Harness).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HarnessKind {
     /// The built-in Claude Code adapter.

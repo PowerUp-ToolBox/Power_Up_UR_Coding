@@ -477,7 +477,7 @@ mod tests {
                     status: CoreListenerStatus {
                         running: false,
                         problem: Some(
-                            "Port 48738 is already in use \u{2014} pick a different port in Settings \u{2192} Remote."
+                            "Port 48738 is already in use \u{2014} pick a different port in Settings \u{2192} Plugins \u{2192} Local Listener."
                                 .to_owned(),
                         ),
                     },
@@ -716,7 +716,7 @@ mod tests {
         );
         assert_eq!(
             listener.status().unwrap().problem.as_deref(),
-            Some("Port 48738 is already in use \u{2014} pick a different port in Settings \u{2192} Remote.")
+            Some("Port 48738 is already in use \u{2014} pick a different port in Settings \u{2192} Plugins \u{2192} Local Listener.")
         );
         let _ = listener.stop().unwrap();
         assert_eq!(listener.retry_fired(3), Ok(vec![]));

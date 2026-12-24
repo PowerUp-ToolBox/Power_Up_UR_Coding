@@ -330,7 +330,7 @@ final class RemoteControlService: ObservableObject {
         let trusted = AXIsProcessTrusted()
         if trusted != axTrusted { axTrusted = trusted }
         guard trusted else {
-            RemoteControlService.finish("Grant Accessibility access in Settings → Remote", completion)
+            RemoteControlService.finish("Grant Accessibility access in Settings → Where Input Goes", completion)
             return false
         }
         return true
@@ -450,7 +450,7 @@ final class RemoteControlService: ObservableObject {
     }
 
     private nonisolated static let cmuxMissingMessage =
-        "Couldn't find the cmux CLI — install cmux, or pick a different remote target in Settings → Remote."
+        "Couldn't find the cmux CLI — install cmux, or pick a different remote target in Settings → Where Input Goes."
 
     /// Either the resolved `--workspace`/`--surface` arguments, or a
     /// user-facing reason we couldn't work out where to type.
@@ -473,10 +473,10 @@ final class RemoteControlService: ObservableObject {
             // A list the core could not read is never taken for "no
             // workspaces", and nothing in it is ever chosen as the target.
             guard let workspaces = CoreBridge.parseWorkspaces(list.standardOutput) else {
-                return .failed("PowerUp couldn't read cmux's workspace list — pick a workspace in Settings → Remote.")
+                return .failed("PowerUp couldn't read cmux's workspace list — pick a workspace in Settings → Where Input Goes.")
             }
             guard let chosen = autoTargetWorkspace(in: workspaces) else {
-                return .failed("cmux has no open workspaces — open one, or pick a workspace in Settings → Remote.")
+                return .failed("cmux has no open workspaces — open one, or pick a workspace in Settings → Where Input Goes.")
             }
             reference = chosen.ref
         }

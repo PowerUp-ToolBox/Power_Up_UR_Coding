@@ -131,7 +131,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "cmux's default cmuxOnly socket mode drops a foreign app with a broken pipe; the person needs the one-time Automation setting."
     },
     {
@@ -144,7 +144,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "Any other socket error from a running cmux is the same refusal."
     },
     {
@@ -157,7 +157,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "A wrong or missing socket password surfaces as a permission error; same fix."
     },
     {
@@ -170,7 +170,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "The match ignores case so a reworded cmux error still gets the advice."
     },
     {
@@ -183,7 +183,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "Some cmux builds print errors on stdout; the translation applies to whichever stream carried the detail."
     },
     {
@@ -326,7 +326,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "The detail is condensed before it is classified, so a line break inside broken pipe becomes a space and the refusal is recognised."
     },
     {
@@ -352,7 +352,7 @@
         "timedOut": false,
         "spawnFailed": false
       },
-      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.",
+      "expected": "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.",
       "reason": "Lowercasing maps each scalar fully, so the Kelvin sign becomes k and the socket refusal is recognised."
     }
   ]

@@ -43,7 +43,8 @@ _Avoid_: device (bare) when meaning a mic or speaker
 
 **Input level meter**:
 The bar under the Input picker in Settings → Devices that shows how loud the
-Input microphone is. It measures and drops the audio: it never records.
+Input microphone is. It runs only while the Devices drawer is open. It
+measures and drops the audio: it never records.
 _Avoid_: mic test, recording check, VU meter
 
 **Profile**:
@@ -66,15 +67,15 @@ the file reaches it. Only a file with at least one can attach to a gamepad.
 _Avoid_: button mapping (that is an action binding), remap, element id
 
 **Profile pick**:
-The profile a person chose by hand for one controller in Settings → Buttons
-(`controllerProfiles`, by controller id). It comes before a profile file's
+The profile a person chose by hand for one controller, in the Profile
+menu under the picture (`controllerProfiles`, by controller id). It comes before a profile file's
 match, which comes before the built-in profile. Automatic is no pick.
 _Avoid_: profile override, forced profile, pin (that is the Controller slot's)
 
 **Picture**:
 A built-in profile drawn as plain shapes: the body's outline and one shape
-per control, each with a short label. Settings → Buttons shows it so a person
-can click a control to change its action. It is data about how a profile
+per control, each with a short label. The main window shows it (ADR 0019)
+so a person can click a control to change its action. It is data about how a profile
 looks, never a mapping. Registered devices and profile files have none.
 _Avoid_: layout (the code uses it for a default mapping), diagram, image
 
@@ -125,15 +126,38 @@ release, such as push to talk. Whether an action is a hold is a property of
 the action, not of the control.
 _Avoid_: long press, press-and-hold, hold control
 
+**Device chip**:
+One of the main window header's chips, one per shown profile, that picks
+which profile's picture the button editor shows. Its dot says whether that
+device is in use, connected but not in use, or off. Picking a chip never
+changes the Controller slot.
+_Avoid_: device tab, device switcher, slot picker
+
+**Settings drawer**:
+The panel that slides in from the right of the main window with one
+settings section: Devices, Voice, Where Input Goes, Feedback or Plugins
+(ADR 0019). It replaces the Settings window and the Settings overlay. Done,
+Escape or a click beside it closes it. Button mappings are not in a drawer:
+the main window is the button editor.
+_Avoid_: settings window, settings sheet, preferences, inspector
+
+**Where Input Goes**:
+The settings drawer that chooses what presses and voice drive: Built-in
+mode (with its harness, project and starting settings) or Remote mode
+(with its remote target and Claude Code's hooks). Remote and General were
+two places before ADR 0019.
+_Avoid_: Remote settings, General settings, routing, output (that is the speaker)
+
 **Mapping**:
 The per-profile table from control id to the action a person assigned it.
 _Avoid_: binding, config (when meaning the table), keymap
 
 **Test mode**:
-The Buttons editor's state in which each press still resolves to its
+The button editor's state in which each press still resolves to its
 action and runs through the hold rule on a tracker of its own, and the
 result is reported on screen, never dispatched: nothing is sent, recorded
-or buzzed. It is not "capture", which means voice capture.
+or buzzed. It ends when a settings drawer opens or the window loses focus.
+It is not "capture", which means voice capture.
 _Avoid_: capture mode, capture-only mode, dry run, preview mode
 
 **Activity feed**:
@@ -185,7 +209,7 @@ _Avoid_: target (when meaning the mechanism), backend, driver
 
 **Remote target**:
 Where remote mode delivers: a cmux workspace, a named app or window, or
-whatever is in front. Chosen in Settings → Remote by its kind (`cmux`,
+whatever is in front. Chosen in Settings → Where Input Goes by its kind (`cmux`,
 `app`, `frontmost`); which kinds work depends on the operating system and,
 on Linux, the desktop.
 _Avoid_: destination, injector (when meaning where)
@@ -201,8 +225,8 @@ _Avoid_: hook script (on Windows and Linux), webhook, callback
 **Claude Code settings folder**:
 The folder whose `settings.json` Install Claude Code Hooks writes into:
 Claude Code's home folder (`~/.claude`, on Windows `%USERPROFILE%\.claude`)
-unless the person chose another in Settings → Remote → Read-back (the
-`claudeConfigDir` setting). `CLAUDE_CONFIG_DIR` is only ever a hint for it,
+unless the person chose another in Settings → Where Input Goes → Claude
+Code Hooks (the `claudeConfigDir` setting). `CLAUDE_CONFIG_DIR` is only ever a hint for it,
 never read as the choice. Moving it reports hooks left in the old folder
 as out of date there; it never moves them.
 _Avoid_: config dir, Claude home (when a chosen folder is meant)

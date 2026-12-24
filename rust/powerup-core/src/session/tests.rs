@@ -168,7 +168,7 @@ fn an_acp_agent_that_cannot_be_found_is_reported_not_started() {
         .any(|effect| matches!(effect, SessionEffect::StartHarness { .. })));
     assert!(effects.contains(&SessionEffect::AppendTranscript {
         kind: TranscriptKind::Error,
-        text: "Couldn't find the opencode command — install it, or pick another harness in Settings → General.".to_owned(),
+        text: "Couldn't find the opencode command — install it, or pick another harness in Settings → Where Input Goes.".to_owned(),
     }));
 }
 

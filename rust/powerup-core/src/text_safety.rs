@@ -302,7 +302,7 @@ const SPAWN_DETAIL_LIMIT: usize = 160;
 const DETAIL_LIMIT: usize = 200;
 
 /// What cmux's `cmuxOnly` socket mode refusing PowerUp means, and the fix.
-const SOCKET_REFUSAL: &str = "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp’s Remote settings.";
+const SOCKET_REFUSAL: &str = "cmux refused the connection. In cmux, open Settings → Automation, set “Socket control mode” to Password (or Automation), then quit and reopen cmux. For Password mode, put the same password in PowerUp, under Settings → Where Input Goes.";
 
 /// The friendly message for a failed cmux command that `action` names
 /// (HK-207), the first that applies of: a spawn failure (its stderr

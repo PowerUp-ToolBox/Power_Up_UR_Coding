@@ -48,13 +48,13 @@ pub enum UiCommand {
     /// A Send Draft press (the pad's) found the prompt box empty: the
     /// error cue, as macOS `sendDraft` gives it.
     NothingToSend,
-    /// Settings → Buttons: bind one control of one profile (#175).
+    /// The button editor: bind one control of one profile (#175).
     SetAction {
         profile: String,
         control: String,
         action: UiAction,
     },
-    /// Settings → Buttons' Reset to Defaults for one profile.
+    /// The button editor's Reset to Defaults for one profile.
     ResetMapping { profile: String },
     /// Linux: the uinput virtual keyboard, on only after its consent text
     /// (DESIGN v2.46).
@@ -71,21 +71,22 @@ pub enum UiCommand {
     TestSpeaker,
     /// Settings → Devices' Open Bluetooth Settings.
     OpenBluetoothSettings,
-    /// Settings → Buttons' Test buttons (DESIGN v2.55): while on, presses
+    /// The button editor's Test buttons (DESIGN v2.55): while on, presses
     /// are reported as `testMode` events and never run.
     SetTestMode { on: bool },
-    /// Settings → Remote was opened, or Check Again pressed: look for cmux
-    /// and its workspaces again (DESIGN v2.56).
+    /// Settings → Where Input Goes was opened, or Check cmux again
+    /// pressed: look for cmux and its workspaces again (DESIGN v2.56).
     RefreshRemote,
-    /// Settings → Remote → Read-back's Install Claude Code Hooks (DESIGN
-    /// v2.58): the only command that writes Claude Code's settings file,
-    /// with Remove Hooks.
+    /// Settings → Where Input Goes → Claude Code Hooks' Install Claude
+    /// Code Hooks (DESIGN v2.58): the only command that writes Claude
+    /// Code's settings file, with Remove Hooks.
     InstallHooks,
-    /// Settings → Remote → Read-back's Remove Hooks: only PowerUp's
-    /// entries go.
+    /// Settings → Where Input Goes → Claude Code Hooks' Remove Hooks:
+    /// only PowerUp's entries go.
     RemoveHooks,
-    /// Settings → Remote → Read-back's Remove From Old Folder (DESIGN v2.71
-    /// F): PowerUp's entries leave the old settings file only.
+    /// Settings → Where Input Goes → Claude Code Hooks' Remove From Old
+    /// Folder (DESIGN v2.71 F): PowerUp's entries leave the old settings
+    /// file only.
     RemoveOldHooks,
     /// Settings → Plugins' Rescan: read the profiles folder again (DESIGN
     /// v2.60).
@@ -93,7 +94,7 @@ pub enum UiCommand {
     /// Settings → Plugins' Show Folder: the profiles folder, made if
     /// missing, opened by the system (DESIGN v2.60).
     ShowProfilesFolder,
-    /// Settings → Buttons' Profile for this controller (DESIGN v2.61): the
+    /// The button editor's Profile for this controller (DESIGN v2.61): the
     /// profile picked by hand for the controller with this device id, or
     /// null for Automatic.
     SetControllerProfile {
@@ -131,7 +132,7 @@ pub struct UiPlugin {
 }
 
 /// Linux: what this session allows (the capability probe) and the uinput
-/// consent, for Settings → Remote and Devices.
+/// consent, for Settings → Where Input Goes and Devices.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiLinux {
@@ -173,7 +174,7 @@ impl UiAction {
     }
 }
 
-/// One profile in Settings → Buttons: its controls and what each does.
+/// One profile in the button editor: its controls and what each does.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiProfile {
@@ -197,7 +198,7 @@ pub struct UiProfile {
     pub reason: Option<String>,
 }
 
-/// Settings → Buttons' Profile for this controller menu (DESIGN v2.61),
+/// The button editor's Profile for this controller menu (DESIGN v2.61),
 /// for the gamepad in the slot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -222,7 +223,7 @@ pub struct UiProfileChoice {
     pub display_name: String,
 }
 
-/// Settings → Buttons' test mode (DESIGN v2.55): the test hold's owner,
+/// The button editor's test mode (DESIGN v2.55): the test hold's owner,
 /// the hold-control ids down now (a pad's raw id, `keyboard/<key>` for a
 /// key), sorted, and the last press reported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
@@ -237,7 +238,7 @@ pub struct UiTestMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiPress {
-    /// The profile and its control as Settings → Buttons names them (a
+    /// The profile and its control as the button editor names them (a
     /// key's own id, not its hold id).
     pub profile: String,
     pub control: String,
@@ -460,7 +461,7 @@ pub struct UiSettings {
     pub models: Vec<UiModel>,
     /// A model download running now.
     pub download: Option<UiDownload>,
-    /// The gamepad profiles Settings → Buttons edits, DualSense first.
+    /// The gamepad profiles the button editor edits, DualSense first.
     pub profiles: Vec<UiProfile>,
     /// The gamepad in the slot's profile menu; null when the slot is empty.
     pub pad_profile: Option<UiPadProfile>,
@@ -490,8 +491,8 @@ pub struct UiSettings {
     /// Settings → Devices → Registered Devices (DESIGN v2.63 E): the
     /// connected ones by profile id, then the trusted ones not connected.
     pub registered_devices: Vec<UiRegisteredDevice>,
-    /// Settings → Remote: which target kinds work here, and cmux as last
-    /// checked (DESIGN v2.56).
+    /// Settings → Where Input Goes: which target kinds work here, and cmux
+    /// as last checked (DESIGN v2.56).
     pub remote: UiRemote,
 }
 
@@ -507,19 +508,21 @@ pub struct UiRegisteredDevice {
     pub trusted: bool,
 }
 
-/// Settings → Remote's state (DESIGN v2.56).
+/// Settings → Where Input Goes' remote state (DESIGN v2.56).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiRemote {
     /// `cmux`, `app` and `frontmost`, in the order Settings offers them.
     pub targets: Vec<UiRemoteTarget>,
     pub cmux: UiRemoteCmux,
-    /// Settings → Remote → Read-back (DESIGN v2.58).
+    /// Read-back (DESIGN v2.58), shown in Settings → Where Input Goes →
+    /// Claude Code Hooks and Settings → Plugins → Local Listener.
     pub read_back: UiReadBack,
 }
 
-/// Settings → Remote → Read-back: the listener and Claude Code's hooks
-/// (DESIGN v2.58). Read when Settings is built, never per poll.
+/// Read-back: the listener (Settings → Plugins → Local Listener) and
+/// Claude Code's hooks (Settings → Where Input Goes → Claude Code Hooks)
+/// (DESIGN v2.58, v2.72 G). Read when Settings is built, never per poll.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiReadBack {
@@ -636,6 +639,10 @@ pub struct UiControllerChoice {
     /// A device a protocol client registered (DESIGN v2.63): it isn't a
     /// paired controller, so "Pair a Controller" still shows.
     pub registered: bool,
+    /// The profile it uses now (a gamepad's resolved profile, a registered
+    /// device's own), so a device chip knows a connected controller that
+    /// isn't in the slot (DESIGN v2.72 A); null for a pin that is away.
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -752,7 +759,7 @@ pub enum UiEvent {
         level: Option<f32>,
         problem: Option<String>,
     },
-    /// Settings → Buttons' test mode (DESIGN v2.55): its state after a
+    /// The button editor's test mode (DESIGN v2.55): its state after a
     /// press, a release or a change; `None` when it is off (or turning it
     /// on was refused).
     TestMode {
@@ -991,10 +998,11 @@ mod tests {
             connected: true,
             active: false,
             registered: true,
+            profile: Some(String::from("fake-pedal")),
         };
         assert_eq!(
             serde_json::to_string(&choice).unwrap(),
-            r#"{"id":"Registered/fake-pedal","name":"Fake Pedal","connected":true,"active":false,"registered":true}"#
+            r#"{"id":"Registered/fake-pedal","name":"Fake Pedal","connected":true,"active":false,"registered":true,"profile":"fake-pedal"}"#
         );
     }
 
