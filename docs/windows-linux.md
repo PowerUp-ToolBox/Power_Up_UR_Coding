@@ -65,6 +65,15 @@ here, and is the checklist to run before a release.
   while they are on PowerUp takes those keys from every other app, even in
   the background. They work beside the controller in use; set what each
   key does in Settings → Buttons → Keys (F13 holds to talk by default).
+- Media keys (play/pause, next and previous track, volume up and down,
+  mute) on Windows and on X11 (Settings → Devices → Media Keys, off until
+  you turn it on). Only a key you give an action in Settings → Buttons →
+  Media Keys is taken from other apps; the others keep playing music and
+  changing the volume. On Windows a mapped volume key no longer shows the
+  volume overlay. Your desktop may already keep some of these keys (GNOME
+  and KDE on X11 often do): Settings → Devices names them, and you free
+  them in the desktop's keyboard shortcut settings. Wayland doesn't let an
+  app take only the keys you mapped, so media keys aren't available there.
 - Your own profile files (docs/profiles.md): drop them in
   `%APPDATA%\PowerUp\Profiles\` on Windows or
   `~/.config/PowerUp/Profiles/` on Linux (`$XDG_CONFIG_HOME/PowerUp/Profiles/`
@@ -98,7 +107,7 @@ Not here yet:
 - ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- Media keys and registered devices.
+- Registered devices.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to

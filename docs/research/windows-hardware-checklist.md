@@ -92,6 +92,20 @@ This runs a real Claude Code session under your login.
 | 3 | Press Enter while a sentence plays | It stops at once and prints how long it played | |
 | 4 | `& $dev say --rate 0.8 "faster now"` | Noticeably faster than step 2 | |
 
+## Media keys in the PowerUp app (#272, DESIGN v2.62)
+
+In the PowerUp app itself, not `powerup-dev`: Settings → Devices → Media
+Keys on, a project folder chosen, Spotify (or another player) playing.
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 1 | Buttons → Media Keys: give Play/Pause **Approve**, leave the rest at None; press Play/Pause | The Activity feed says "Play/Pause · Approve …"; the music doesn't pause | |
+| 2 | Press Volume Up | The volume goes up and its overlay shows; no Activity line | |
+| 3 | Give Volume Up **Hold to talk**; hold it, speak, let go | It records while held and sends on release (if it ends at once, write down the keyboard: the release is polled with `GetAsyncKeyState`) | |
+| 4 | Set Play/Pause back to None | Play/Pause pauses the music again, without restarting PowerUp | |
+| 5 | A headset's (USB or Bluetooth) play button, mapped to an action | The action runs; write down the headset | |
+| 6 | Turn Media Keys off | Every media key does its usual job again; the F13–F24 keys, if on, still work | |
+
 ## Sign-off
 
 | Who | Date | Notes |

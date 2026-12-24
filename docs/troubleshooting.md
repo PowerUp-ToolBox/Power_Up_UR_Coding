@@ -152,3 +152,15 @@ The virtual keyboard (uinput) is a last resort; read
 Global Shortcuts dialog, which must be confirmed. Some desktops have
 neither that nor X11; Settings → Devices then says the keys can't be used.
 
+**A media key does nothing in PowerUp.** Check three things:
+
+1. Settings → Devices → Media Keys is on, and the key has an action in
+   Settings → Buttons → Media Keys. A key left at None is never taken, so it
+   keeps its usual job.
+2. You're on X11. Wayland doesn't let an app take only the keys you
+   mapped, so the switch is off there and says why.
+3. Settings → Devices doesn't say "Your desktop or another app keeps …". If
+   it does, free that key in your desktop's keyboard shortcut settings
+   (GNOME: Settings → Keyboard → Keyboard Shortcuts → Sound and Media),
+   then turn the switch off and on.
+
