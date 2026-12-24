@@ -529,7 +529,9 @@ test('the Buttons tab says which profile the gamepad uses and why (DESIGN v2.61)
   ];
   assert.equal(padProfileLine(profiles), 'Uses: Acme Pad — Matched acme.json by name "8BitDo*"');
   assert.equal(padProfileLine([{ id: 'xbox', displayName: 'Xbox Controller', inUse: true, reason: 'Picked by hand' }]),
-    'Uses: Xbox Controller — Picked by hand');
+    'Uses: Xbox — Picked by hand', 'a built-in goes by its tab name');
+  assert.equal(padProfileLine([{ id: 'generic-gamepad', displayName: 'Gamepad', inUse: true, reason: 'Built in for this kind of controller' }]),
+    'Uses: Other gamepad — Built in for this kind of controller', 'as the menu names it');
   assert.equal(padProfileLine([{ id: 'keyboard', inUse: true, reason: null }]), '', 'no reason, no line');
   assert.equal(padProfileLine([]), '');
   assert.equal(padProfileLine(undefined), '');

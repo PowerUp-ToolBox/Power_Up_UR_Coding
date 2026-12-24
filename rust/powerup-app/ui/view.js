@@ -934,10 +934,11 @@ export function showsPairing(profileId) {
 
 /** The Buttons tab's line about the gamepad in the slot (DESIGN v2.61 F):
  * "Uses: <profile> — <why>", or '' when no gamepad is in the slot. The
- * runtime sets `reason` only on the profile a gamepad uses. */
+ * runtime sets `reason` only on the profile a gamepad uses. A built-in
+ * goes by its tab name, as in the menu and on macOS. */
 export function padProfileLine(profiles) {
   const used = (profiles ?? []).find((profile) => profile.inUse && typeof profile.reason === 'string' && profile.reason);
-  return used ? `Uses: ${used.displayName} — ${used.reason}` : '';
+  return used ? `Uses: ${PROFILE_TABS[used.id] ?? used.displayName} — ${used.reason}` : '';
 }
 
 /** The Profile for this controller menu (DESIGN v2.61 F): Automatic

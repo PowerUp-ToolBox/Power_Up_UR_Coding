@@ -1801,6 +1801,45 @@ fn a_rescan_that_changes_the_pads_profile_ends_its_hold() {
 }
 
 #[test]
+fn a_rescan_that_moves_the_files_elements_ends_its_hold() {
+    let store = temp_store("rescan-elements");
+    write_profile(&store, "acme.json", &acme_pad_file());
+    let mut runtime = runtime_with("profiles-rescan-elements", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    connect_device(&mut runtime, eight_bitdo());
+    // South is the file's Jump, which talks.
+    press(&mut runtime, PAD8, "button-1", true);
+    assert_eq!(runtime.snapshot().status.status, "listening");
+
+    // The same profile id, with south and east swapped: south is Dash now.
+    let swapped = acme_pad_file()
+        .replace("\"element\":\"south\"", "\"element\":\"tmp\"")
+        .replace("\"element\":\"east\"", "\"element\":\"south\"")
+        .replace("\"element\":\"tmp\"", "\"element\":\"east\"");
+    assert_ne!(swapped, acme_pad_file());
+    write_profile(&store, "acme.json", &swapped);
+    command(&mut runtime, json!({"type": "rescanProfiles"}));
+    assert!(profile(&runtime.settings(Vec::new()), "acme-pad").in_use);
+    let job = runtime
+        .take_job()
+        .unwrap_or_else(|| panic!("the hold ends and keeps its words, as on a profile change"));
+    assert_ne!(runtime.snapshot().status.status, "listening");
+    runtime.transcribed(job.mode, Ok(String::new()));
+    // South's late release now reaches Dash, and is harmless.
+    press(&mut runtime, PAD8, "button-1", false);
+    assert!(runtime.take_job().is_none());
+
+    // A rescan that changes nothing leaves a new hold alone.
+    press(&mut runtime, PAD8, "button-2", true);
+    assert_eq!(runtime.snapshot().status.status, "listening");
+    command(&mut runtime, json!({"type": "rescanProfiles"}));
+    assert_eq!(runtime.snapshot().status.status, "listening");
+    press(&mut runtime, PAD8, "button-2", false);
+    assert!(runtime.take_job().is_some(), "east is the file's Jump now");
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
 fn a_file_turned_off_keeps_the_pad_using_it_until_it_reconnects() {
     let store = temp_store("off");
     write_profile(&store, "acme.json", &acme_pad_file());

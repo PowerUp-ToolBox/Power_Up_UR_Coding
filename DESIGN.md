@@ -8475,7 +8475,10 @@ other pad after a reconnect swap.
   Registered devices keep their per-control rule (v2.26 B).
 - Loaded file profiles join `DeviceProfile.registered`, so the in-use file
   gets the window's extra segment and the list editor (it has no picture).
-  A connected registered device with the same id keeps its own.
+  A connected registered device with the same id keeps its own. **The
+  change:** this amends v2.60's "An intended difference". The macOS mapping
+  window now shows a file profile's tab while a controller uses it; the
+  Tauri Buttons tab still shows a tab for every loaded file.
 - The light bar, rumble and `isDualSense` stay keyed to the pad's kind, so
   a file that matches a DualSense keeps its light and haptics.
 - Test hooks: `simulateElement(_:pressed:on:)`, and `simulateConnect`'s
@@ -8495,8 +8498,9 @@ other pad after a reconnect swap.
   on `Disconnected`. `rescanProfiles`, `setPlugin` and the new
   `setControllerProfile {device, profile}` (null is Automatic, saved as
   `controllerProfiles`) work every connected pad out again; when the slot
-  pad's profile changes, a hold it owns ends as on a slot change (the
-  shared `release_slot_hold`).
+  pad's profile or element map changes, a hold it owns ends as on a slot
+  change (the shared `release_slot_hold`), as on macOS. A new reason alone
+  ends nothing.
 - On `ControllerEvent::Control`, a pad on another profile than its built-in
   one turns the control into its element (`element_for_control`) and the
   element into the profile's control; an unbound element does nothing. The
@@ -8547,9 +8551,11 @@ or any pad (Windows and Linux) in the slot, under the tabs:
 - Tauri: `tests/devices.rs` (`a_matching_profile_file_drives_the_pad_it_matches`,
   `a_profile_picked_by_hand_wins_and_is_saved`,
   `a_rescan_that_changes_the_pads_profile_ends_its_hold`,
+  `a_rescan_that_moves_the_files_elements_ends_its_hold` (same id, swapped
+  elements),
   `a_file_turned_off_keeps_the_pad_using_it_until_it_reconnects`), each in
   a temp store; `ipc.rs` reads `setControllerProfile`; node `view.test.js`
-  pins `padProfileLine` and `padProfileRows`.
+  pins `padProfileLine` (a built-in by its tab name) and `padProfileRows`.
 - Ledger: HK-439.
 
 **H. Left for the maintainer (hardware).**

@@ -1452,12 +1452,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     /// Works out every connected gamepad's profile again, keeping the one
     /// it uses as `current` (DESIGN v2.61 B). When the slot's gamepad
-    /// changes profile, its held controls now mean other controls, so a
-    /// hold it owns ends as on a slot change (HK-439).
+    /// changes profile, or its file moves its element bindings, its held
+    /// controls now mean other controls, so a hold it owns ends as on a
+    /// slot change (HK-439). A new reason alone (a pick of the profile it
+    /// already had) ends nothing, as on macOS.
     fn reapply_profiles(&mut self, out: &mut Vec<UiEvent>) {
+        let meaning = |applied: PadProfile| (applied.profile_id, applied.element_controls);
         let before = self
             .slot_pad()
-            .map(|pad| self.applied_profile(&pad).profile_id);
+            .map(|pad| meaning(self.applied_profile(&pad)));
         let applied: BTreeMap<String, PadProfile> = self
             .controllers
             .connected()
@@ -1470,7 +1473,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.applied = applied;
         let after = self
             .slot_pad()
-            .map(|pad| self.applied_profile(&pad).profile_id);
+            .map(|pad| meaning(self.applied_profile(&pad)));
         if before != after {
             self.release_slot_hold(out);
             self.update_status(out);
