@@ -8826,14 +8826,18 @@ registers is a Controller candidate, as on macOS.
   memoized on `(slot connection, status, light_color(status,
   lightEnabled), connections)`; a cue always sends. The device in the slot
   gets the light and the cue; any other gets `[0,0,0]` and none.
-- **Profiles and names.** `own_profile(id)`: a connected registration's
-  file (the newest), else a profiles-folder file's, else
-  `registered_profiles`. It gives `control_name` ("Pedal" in the feed), the
+- **Profiles and names.** `own_profile(id)`: the slotted registration's
+  file, else a profiles-folder file's, else a connected registration's
+  (the newest), else `registered_profiles`. As on macOS `activeAction`, a
+  registration takes a file's place only while it holds the slot, so a
+  script nobody picked can't change how a pad on that file resolves its
+  buttons (ADR 0013). It gives `control_name` ("Pedal" in the feed), the
   `SetAction` seed and a pad's file fallback. `profiles()` lists the
   built-ins, then the files, then each connected registration's profile
-  (`source: "registered"`, `inUse` when slotted, no picture), and a file
-  whose id a connected registration holds gives up its tab. Built-in ids
-  can't be registered (the core's `registerDevice` rule).
+  (`source: "registered"`, `inUse` when slotted, no picture). There is one
+  tab per id, showing what `own_profile` resolves: a file gives up its tab
+  only to a registration in the slot. Built-in ids can't be registered
+  (the core's `registerDevice` rule).
 - `plugins()` fills `InventoryInput.registered`, so Plugins lists each
   device as "Registered by a connected script · connection N".
 
@@ -8875,10 +8879,13 @@ PowerUp.
   mapping over the layout, foreign and unknown controls, device gone
   mid-hold (a key's hold survives), `deviceState` (dark, memoized, the cue,
   light and haptics off), the rows and the saved `trustedDeviceProfiles`,
-  Plugins, Install Hooks dropping devices, the token, a real WebSocket
-  client on the loopback host, and `docs/examples/fake-pedal.py` driving
-  the app (skipped without Python, except on CI; the CI app job now sets
-  Python up).
+  Plugins, a registration with a file's id changing nothing until picked,
+  Install Hooks dropping devices, the token, a real WebSocket client on
+  the loopback host, and `docs/examples/fake-pedal.py` driving the app
+  (skipped without Python, except on CI; the CI app job now sets Python
+  up). The script runs with `PYTHONIOENCODING=cp1252`, a Windows pipe's
+  default, so its UTF-8 output is pinned on every OS (the script sets
+  its own stdin and stdout to UTF-8).
 - `readback.rs`: `carry_out` drops stale `Deliver*` and keeps every
   `DeviceGone`. `tests/readback.rs`: a welcomed client's intent runs.
 - `ipc.rs`: `setDeviceTrust`, `UiRegisteredDevice`,

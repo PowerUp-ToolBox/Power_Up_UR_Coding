@@ -1003,6 +1003,102 @@ fn plugins_list_a_registered_device() {
     assert_eq!(plugin.display_name, "Fake Pedal");
 }
 
+/// A pad's press on a profiles-folder file, as Buttons shows it.
+fn pad_press(runtime: &mut Test, control: &str, pressed: bool) -> Vec<Value> {
+    runtime
+        .controllers
+        .events
+        .push_back(ControllerEvent::Control {
+            device: PAD.to_owned(),
+            control: control.to_owned(),
+            pressed,
+        });
+    wire(&runtime.poll())
+}
+
+fn tab(runtime: &mut Test, id: &str) -> Value {
+    let tabs: Vec<Value> = settings(runtime)["profiles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|profile| profile["id"] == id)
+        .cloned()
+        .collect();
+    assert_eq!(tabs.len(), 1, "one tab per id: {tabs:?}");
+    tabs[0].clone()
+}
+
+#[test]
+fn a_registration_with_a_files_id_changes_nothing_until_picked() {
+    let sandbox = Sandbox::new("same-id");
+    let store = sandbox.store();
+    std::fs::create_dir_all(store.profiles_dir()).unwrap_or_else(|e| panic!("{e}"));
+    let file = json!({"formatVersion": 1, "id": "my-pad", "displayName": "My Pad",
+                      "controls": [{"id": "jump", "kind": "button", "displayName": "Jump",
+                                    "symbolName": "j.circle", "element": "south"},
+                                   {"id": "dash", "kind": "button", "displayName": "Dash",
+                                    "symbolName": "d.circle", "element": "east"}],
+                      "defaultMapping": {"jump": {"toggleTTS": {}}, "dash": {"newSession": {}}}});
+    std::fs::write(store.profiles_dir().join("my-pad.json"), file.to_string())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let sockets = SharedSockets::default();
+    let mut config = config(&sandbox, 4242);
+    config
+        .controller_profiles
+        .insert(PAD.to_owned(), String::from("my-pad"));
+    let mut runtime = runtime_with(&sandbox, Box::new(sockets.clone()), config, Some(store));
+    runtime.rescan_profiles();
+    let generation = sockets.listening().unwrap_or_else(|| panic!("no Listen"));
+    sockets.push(SocketEvent::Ready { generation });
+    runtime.poll();
+    connect_pad(&mut runtime);
+
+    // A script registers the same id, with no layout, and nobody picks it.
+    let client = hello(&mut runtime, &sockets);
+    say(
+        &mut runtime,
+        &sockets,
+        client,
+        json!({"type": "registerDevice",
+               "profile": {"formatVersion": 1, "id": "my-pad", "displayName": "Script Pad",
+                           "controls": [{"id": "jump", "kind": "button", "displayName": "Hop",
+                                         "symbolName": "circle"}],
+                           "defaultMapping": {}}}),
+    );
+    let shown = tab(&mut runtime, "my-pad");
+    assert_eq!(shown["source"], "file", "{shown:?}");
+    assert_eq!(shown["mapping"]["jump"]["kind"], "toggleTTS");
+
+    // The pad's south button is still the file's Jump.
+    let events = pad_press(&mut runtime, "cross", true);
+    pad_press(&mut runtime, "cross", false);
+    assert!(runtime.config().tts_enabled, "{events:?}");
+    assert_eq!(
+        activity_lines(&events).first().map(String::as_str),
+        Some("Jump · Speech on/off → Spoken replies on.")
+    );
+
+    // An edit now seeds the store from the file, not the script.
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "my-pad", "control": "jump",
+               "action": {"kind": "none"}}),
+    );
+    let stored = runtime
+        .config()
+        .device_mappings
+        .get("my-pad")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(stored.len(), 2, "the file's whole layout: {stored:?}");
+
+    // Once picked, its tab is the script's.
+    pick(&mut runtime, Some("Registered/my-pad"));
+    let shown = tab(&mut runtime, "my-pad");
+    assert_eq!(shown["source"], "registered", "{shown:?}");
+    assert_eq!(shown["displayName"], "Script Pad", "{shown:?}");
+}
+
 #[test]
 fn install_hooks_restart_drops_registered_devices() {
     let sandbox = Sandbox::new("restart");
@@ -1163,6 +1259,10 @@ fn the_fake_pedal_script_drives_the_app() {
         .arg(port.to_string())
         .env_remove("POWERUP_TOKEN")
         .env_remove("POWERUP_PORT")
+        // A Windows pipe's default: the script must still print UTF-8,
+        // since the untrusted_device message has an arrow in it.
+        .env("PYTHONIOENCODING", "cp1252")
+        .env_remove("PYTHONUTF8")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

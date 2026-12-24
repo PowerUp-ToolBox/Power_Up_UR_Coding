@@ -1539,24 +1539,48 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// The profile file a profile id has, when it isn't a built-in one
-    /// (DESIGN v2.63 D): a connected registered device's (the newest),
-    /// else a kept profiles-folder file's, else one a registration brought
-    /// earlier. A live registration wins over a file, as on macOS, whose
-    /// files only rename what no connected device holds.
+    /// (DESIGN v2.63 D): the registered device in the slot's, else a kept
+    /// profiles-folder file's, else a connected registered device's (the
+    /// newest), else one a registration brought earlier. As on macOS
+    /// `activeAction`, a registration takes a file's place only while it
+    /// holds the slot, so a script that nobody picked never changes how a
+    /// pad on that file resolves its buttons (ADR 0013).
     fn own_profile(&self, profile_id: &str) -> Option<&ProfileFile> {
-        self.registered
+        self.registration_for(profile_id)
+            .or_else(|| self.file_profile(profile_id))
+            .or_else(|| self.registered_profiles.get(profile_id))
+    }
+
+    /// A kept profiles-folder file with this id.
+    fn file_profile(&self, profile_id: &str) -> Option<&ProfileFile> {
+        self.profile_load
+            .profiles
+            .iter()
+            .find(|loaded| loaded.file.profile.id == profile_id)
+            .map(|loaded| &loaded.file)
+    }
+
+    /// The connected registration that stands for a profile id in
+    /// [`Runtime::own_profile`]: the one in the slot, else, when no
+    /// profiles-folder file has the id, the newest connected one.
+    fn registration_for(&self, profile_id: &str) -> Option<&ProfileFile> {
+        let slot = self.slot.as_deref();
+        let matching = self
+            .registered
             .values()
-            .filter(|device| device.file.profile.id == profile_id)
+            .filter(|device| device.file.profile.id == profile_id);
+        if let Some(slotted) = matching
+            .clone()
+            .find(|device| Some(device.id.as_str()) == slot)
+        {
+            return Some(&slotted.file);
+        }
+        if self.file_profile(profile_id).is_some() {
+            return None;
+        }
+        matching
             .max_by_key(|device| device.order)
             .map(|device| &device.file)
-            .or_else(|| {
-                self.profile_load
-                    .profiles
-                    .iter()
-                    .find(|loaded| loaded.file.profile.id == profile_id)
-                    .map(|loaded| &loaded.file)
-            })
-            .or_else(|| self.registered_profiles.get(profile_id))
     }
 
     /// The `defaultMapping` of [`Runtime::own_profile`]: the layout a
@@ -3288,15 +3312,17 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .as_ref()
             .map(|p| p.profile_id.clone())
             .or(slot_registered);
-        // One tab per id: a connected registered device's profile takes the
-        // place of a file with the same id (`own_profile`).
+        // One tab per id, showing what `own_profile` resolves: a connected
+        // registered device's profile takes the place of a file with the
+        // same id only while it holds the slot.
         let mut registered: Vec<&ProfileFile> = Vec::new();
         for device in self.script_devices() {
-            if !registered
-                .iter()
-                .any(|file| file.profile.id == device.file.profile.id)
-            {
-                registered.push(&device.file);
+            let id = &device.file.profile.id;
+            if registered.iter().any(|file| &file.profile.id == id) {
+                continue;
+            }
+            if let Some(file) = self.registration_for(id) {
+                registered.push(file);
             }
         }
         let held = |id: &str| registered.iter().any(|file| file.profile.id == id);

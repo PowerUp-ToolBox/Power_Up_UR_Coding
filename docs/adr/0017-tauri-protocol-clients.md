@@ -115,9 +115,11 @@ Four things have to be decided:
   is a deliberate reversal of v2.58 E.
 - A script can never take the slot by connecting, and can't start the
   microphone until the person allows it.
-- A profile id that a connected registered device holds wins over a
-  profiles-folder file with the same id, as on macOS. Built-in ids are
-  refused by the core's `registerDevice` rules.
+- A registered device whose profile id is also a profiles-folder file's
+  takes the file's place only while it holds the slot, as on macOS
+  `activeAction`. Until it is picked, a pad on that file keeps the file's
+  layout and Buttons shows the file. Built-in ids are refused by the
+  core's `registerDevice` rules.
 - Installing hooks restarts the listener, so every registered device
   leaves. A hold it owned ends with what was said, as on macOS
   `restartListener`.
