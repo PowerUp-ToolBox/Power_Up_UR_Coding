@@ -213,7 +213,8 @@ final class AppState: ObservableObject {
     /// The drawer ⌘, opens: the last one shown, Devices the first time.
     private(set) var lastSection: SettingsSection = .devices
     /// Bumped when an open drawer is asked to open again (⌘, or its own
-    /// entry): the drawer moves focus to its title and nothing else changes.
+    /// entry): the drawer moves focus in again (VoiceOver to its title,
+    /// keyboard to Done, v2.72 F.1) and nothing else changes.
     @Published private(set) var drawerFocusRequest = 0
     /// The main window, registered by its window accessor and cleared when
     /// it closes (DESIGN v2.72 F.6). Nil in a test.
@@ -1224,8 +1225,8 @@ final class AppState: ObservableObject {
     /// Opens a settings drawer: `section`, or the last one shown when nil.
     /// It shows the main window (reopening it when it was closed), and
     /// turns test mode off (v2.72 H.4). Asked for the drawer already open,
-    /// or with nil while any is open, it only moves focus to the drawer's
-    /// title: never a toggle. `reopeningWindow` is false only for the
+    /// or with nil while any is open, it only moves focus into the drawer
+    /// (VoiceOver to the title, keyboard to Done): never a toggle. `reopeningWindow` is false only for the
     /// Settings… menu item, which opens the window itself.
     func openSettings(_ section: SettingsSection?, reopeningWindow: Bool = true) {
         setButtonsTestMode(false)
