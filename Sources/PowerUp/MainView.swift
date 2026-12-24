@@ -940,3 +940,386 @@ extension ViewLogic.ChipTint {
         }
     }
 }
+
+// MARK: - The Device first window (DESIGN v2.72 A, ADR 0019)
+
+/// The mode chip's label and help (where input goes), shared by the status
+/// line and Quick switches. The cmux workspace resolves "Auto" live.
+@MainActor
+enum ModeTarget {
+    static func chip(config: AppConfig, remote: RemoteControlService) -> ViewLogic.SessionChipText {
+        ViewLogic.modeChip(controlMode: config.controlMode, harnessKind: config.harnessKind,
+                           acpAgent: config.acpAgent, remoteTargetKind: config.remoteTargetKind,
+                           cmuxWorkspaceRef: config.remoteCmuxWorkspace
+                               ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref,
+                           appName: RemoteControlService.targetAppName(bundleID: config.remoteAppBundleID))
+    }
+}
+
+/// The status header: the status dot, word and line on the left, the
+/// device chips on the right. Each part is its own view with its own
+/// environment objects (v1.3 C).
+@MainActor
+struct StatusHeader: View {
+    @ObservedObject var editor: ButtonsEditorState
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            HeaderStatus()
+                .layoutPriority(1)
+            Spacer(minLength: 12)
+            DeviceChipsBar(editor: editor)
+        }
+        .padding(.leading, Theme.Space.trafficLights)
+        .padding(.trailing, Theme.Space.headerHorizontal)
+        .padding(.vertical, Theme.Space.headerVertical)
+        .frame(maxWidth: .infinity)
+        .background(Theme.window)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
+    }
+}
+
+/// "● Ready  DualSense · 80% → Remote · cmux": the status line (v2.72 A.1).
+/// The controller part's tooltip is the controller chip's help; the
+/// target's is the mode chip's.
+@MainActor
+private struct HeaderStatus: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var controller: ControllerService
+    @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var remote: RemoteControlService
+
+    private static func name(_ status: AppStatus) -> String {
+        switch status {
+        case .noController: return "noController"
+        case .idle: return "idle"
+        case .listening: return "listening"
+        case .thinking: return "thinking"
+        case .speaking: return "speaking"
+        }
+    }
+
+    var body: some View {
+        let mode = ModeTarget.chip(config: configStore.config, remote: remote)
+        let status = ViewLogic.statusLine(
+            status: Self.name(appState.status), controllerName: controller.controllerName,
+            isConnected: controller.isConnected, isDualSense: controller.isDualSense,
+            pinnedAwayNote: ViewLogic.pinnedControllerAwayNote(connected: controller.connected,
+                                                               active: controller.active,
+                                                               pinnedID: configStore.config.controllerDeviceID),
+            battery: ViewLogic.BatteryReading(level: controller.batteryLevel.map(Double.init),
+                                              charging: controller.isCharging, wired: false),
+            target: mode.label, permissionPending: appState.pendingPermission != nil)
+        let suffix = " → \(mode.label)"
+        let device = status.line.hasSuffix(suffix) ? String(status.line.dropLast(suffix.count)) : status.line
+        HStack(spacing: 10) {
+            StateDot(state: status.dot, size: 10)
+            Text(appState.status.label)
+                .font(Theme.Fonts.body.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .fixedSize()
+            HStack(spacing: 0) {
+                Text(device).help(status.help)
+                Text(suffix).help(mode.help)
+            }
+            .font(Theme.Fonts.control)
+            .foregroundStyle(Theme.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(appState.status.label). \(status.line)")
+        .accessibilityHint(status.help)
+    }
+}
+
+/// The session strip (v2.72 A.2): the project chip, then the focus,
+/// model, effort, permission and cost chips, each its own view.
+@MainActor
+struct SessionStrip: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProjectChip()
+            FocusChip()
+            ModelChip()
+            EffortChip()
+            PermissionChip()
+            CostChip()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.Space.headerHorizontal)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(Theme.window)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
+    }
+}
+
+/// The project chip opens the folder picker in one click; with no folder
+/// it is amber and reads "Choose Project Folder…", in both modes.
+@MainActor
+private struct ProjectChip: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var configStore: ConfigStore
+
+    var body: some View {
+        let path = configStore.config.projectDir
+        let has = path != nil
+        Button { appState.chooseProjectDirectory() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: has ? "folder.fill" : "folder.badge.plus")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(folderName(path))
+                    .font(Theme.Fonts.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(has ? Theme.textSecondary : Theme.warnText)
+            }
+            .foregroundStyle(has ? Theme.text : Theme.warnText)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .frame(maxWidth: 240)
+            .background(Capsule(style: .continuous).fill(has ? Theme.card : Theme.warnBackground))
+            .overlay(Capsule(style: .continuous)
+                .strokeBorder(has ? Theme.controlBorder : Theme.warnBorder, lineWidth: 1))
+            .contentShape(Capsule(style: .continuous))
+            .powerUpHover(cornerRadius: 14)
+            .powerUpFocusRing(cornerRadius: 14)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(path ?? "Choose the folder Claude Code should work in")
+    }
+
+    private func folderName(_ path: String?) -> String {
+        guard let path, !path.isEmpty else { return "Choose Project Folder…" }
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        return name.isEmpty ? path : name
+    }
+}
+
+/// The permission request waiting for ✕ / ○, in the warning style; a
+/// destructive one has a listening-red border (v2.72 A.3). While a drawer
+/// is open it shows in the drawer's head, not here (F.4).
+@MainActor
+struct PermissionBanner: View {
+    /// The copy in the drawer's head; the window's copy hides then.
+    var inDrawer = false
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        if let pending = appState.pendingPermission, inDrawer == (appState.shownSection != nil) {
+            HStack(spacing: 10) {
+                Image(systemName: pending.isDestructive ? "exclamationmark.octagon.fill" : "hand.raised.fill")
+                    .foregroundStyle(pending.isDestructive ? Theme.statusListening : Theme.warnText)
+                    .accessibilityHidden(true)
+                Text(ViewLogic.permissionBannerText(pending))
+                    .font(Theme.Fonts.controlMedium)
+                    .foregroundStyle(Theme.warnText)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(ViewLogic.permissionLegend(armed: pending.armed))
+                    .font(Theme.Fonts.mono)
+                    .foregroundStyle(Theme.textMuted)
+                // Mouse path, so a tool approval never requires a controller.
+                // Same intents as ✕/○ — a destructive request still takes two
+                // Allow clicks (arm, then confirm).
+                Button(ViewLogic.permissionAllowButtonTitle(armed: pending.armed)) {
+                    appState.answerPendingPermission(allow: true)
+                }
+                .buttonStyle(.powerUp(pending.isDestructive ? .danger : .primary, small: true))
+                Button("Deny") {
+                    appState.answerPendingPermission(allow: false)
+                }
+                .buttonStyle(.powerUp(.secondary, small: true))
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.banner, style: .continuous)
+                .fill(Theme.warnBackground))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.banner, style: .continuous)
+                .strokeBorder(pending.isDestructive ? Theme.statusListening : Theme.warnBorder, lineWidth: 1))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Permission request")
+        }
+    }
+}
+
+/// Remote typing into an app needs Accessibility: the warning, with a
+/// button to Where Input Goes (v2.72 A.3). Reads `axTrusted` directly so
+/// it goes the moment access is granted. Never for the cmux target.
+@MainActor
+struct RemoteAccessBanner: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var remote: RemoteControlService
+
+    private var shouldShow: Bool {
+        let kind = configStore.config.remoteTargetKind
+        return configStore.config.controlMode == "remote" && (kind == "app" || kind == "frontmost")
+            && !remote.axTrusted
+    }
+
+    var body: some View {
+        if shouldShow {
+            WarnBox("Remote typing needs Accessibility — use cmux or grant access in Settings → Where Input Goes") {
+                Button("Open Where Input Goes") { appState.openSettings(.input) }
+                    .buttonStyle(.powerUp(.secondary, small: true))
+            }
+        }
+    }
+}
+
+/// The banners under the strip, full width.
+@MainActor
+struct MainBanners: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            RemoteAccessBanner()
+            PermissionBanner()
+        }
+        .padding(.horizontal, Theme.Space.headerHorizontal)
+        .padding(.top, 10)
+    }
+}
+
+/// The two columns (v2.72 A.4): the picture column at up to 582 and the
+/// aside at 300–380, 28 apart, centred in at most 1180, scrolling; below
+/// 958 wide the aside stacks under the picture.
+@MainActor
+struct MainGrid: View {
+    @ObservedObject var editor: ButtonsEditorState
+
+    static let stackBelow: CGFloat = 958
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                let available = min(geometry.size.width, 1180) - 2 * Theme.Space.main
+                Group {
+                    if geometry.size.width >= Self.stackBelow {
+                        let aside = min(380, max(300, available - Theme.Space.columns - 582))
+                        let picture = min(582, available - Theme.Space.columns - aside)
+                        HStack(alignment: .top, spacing: Theme.Space.columns) {
+                            PictureColumn(editor: editor).frame(width: picture)
+                            Aside(editor: editor).frame(width: aside)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: Theme.Space.columns) {
+                            PictureColumn(editor: editor).frame(maxWidth: 582)
+                            Aside(editor: editor).frame(maxWidth: 582)
+                        }
+                    }
+                }
+                .padding(Theme.Space.main)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.automatic)
+        }
+    }
+}
+
+/// The aside, in order: the Selected button card, Quick switches, the
+/// Last reply card (or the project call to action) and the activity feed.
+@MainActor
+private struct Aside: View {
+    @ObservedObject var editor: ButtonsEditorState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.aside) {
+            ButtonEditorCard(editor: editor)
+            QuickSwitchesCard()
+            ReplyOrProjectCard()
+            ActivityCard()
+        }
+    }
+}
+
+/// Quick switches (v2.72 D): spoken replies, the light bar and haptics —
+/// the same keys as the Voice and Feedback drawers — and where presses go.
+@MainActor
+private struct QuickSwitchesCard: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var remote: RemoteControlService
+
+    var body: some View {
+        let mode = ModeTarget.chip(config: configStore.config, remote: remote)
+        VStack(alignment: .leading, spacing: 0) {
+            row {
+                Toggle(isOn: $configStore.config.ttsEnabled) { label("Speak Claude's replies") }
+                    .toggleStyle(.powerUpSwitch)
+            }
+            RowDivider()
+            row { LightBarToggle(showsReason: false) }
+            RowDivider()
+            row {
+                Toggle(isOn: $configStore.config.hapticsEnabled) { label("Haptic feedback") }
+                    .toggleStyle(.powerUpSwitch)
+            }
+            RowDivider()
+            Button { appState.openSettings(.input) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Presses go to")
+                            .font(Theme.Fonts.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                        Text("\(mode.label) ›")
+                            .font(Theme.Fonts.controlMedium)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, Theme.Space.rowVertical)
+                .padding(.horizontal, Theme.Space.rowHorizontal)
+                .contentShape(Rectangle())
+                .powerUpHover(cornerRadius: 0)
+            }
+            .buttonStyle(.plain)
+            .help("Open Where Input Goes")
+            .accessibilityLabel("Presses go to \(mode.label)")
+            .accessibilityHint("Opens Where Input Goes")
+        }
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.card))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .strokeBorder(Theme.cardBorder, lineWidth: 1))
+    }
+
+    private func row<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(.vertical, 10)
+            .padding(.horizontal, Theme.Space.rowHorizontal)
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.Fonts.controlMedium)
+            .foregroundStyle(Theme.text)
+    }
+}
+
+/// The Last reply card, or — in built-in mode with no project folder — the
+/// call to choose one (v2.59 A, kept in the aside by v2.72 A.4).
+@MainActor
+private struct ReplyOrProjectCard: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var configStore: ConfigStore
+
+    var body: some View {
+        if configStore.config.projectDir == nil && configStore.config.controlMode != "remote" {
+            NoProjectCard { appState.chooseProjectDirectory() }
+        } else {
+            LastReplyCardView()
+        }
+    }
+}

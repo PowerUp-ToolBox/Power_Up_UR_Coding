@@ -992,3 +992,451 @@ private extension View {
             .animation(.easeInOut(duration: 0.25), value: active)
     }
 }
+
+// MARK: - Device first controls (DESIGN v2.72 B)
+
+/// The focus ring: 2pt of accent-text, 2pt outside the control, so the
+/// surface shows in the gap and the ring never sits on an accent fill.
+private struct FocusRing: ViewModifier {
+    @Environment(\.isFocused) private var isFocused
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isFocused {
+                RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous)
+                    .strokeBorder(Theme.accentText, lineWidth: 2)
+                    .padding(-4)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Draws the Device first focus ring instead of the system's.
+    func powerUpFocusRing(cornerRadius: CGFloat = Theme.Radius.control) -> some View {
+        modifier(FocusRing(cornerRadius: cornerRadius)).focusEffectDisabled()
+    }
+}
+
+/// A filled hover background for text buttons (`hover`).
+private struct HoverFill: ViewModifier {
+    let cornerRadius: CGFloat
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(hovering ? Theme.hover : Color.clear))
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func powerUpHover(cornerRadius: CGFloat = Theme.Radius.control) -> some View {
+        modifier(HoverFill(cornerRadius: cornerRadius))
+    }
+}
+
+/// The Device first buttons: primary (accent fill), secondary (outlined),
+/// text (accent-text, no frame) and quiet (muted text with a hover fill).
+struct PowerUpButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary, text, quiet, danger }
+    var kind: Kind = .secondary
+    var small = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledButton(configuration: configuration, kind: kind, small: small)
+    }
+
+    private struct StyledButton: View {
+        let configuration: Configuration
+        let kind: Kind
+        let small: Bool
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let radius = Theme.Radius.control
+            configuration.label
+                .font(small ? Theme.Fonts.caption.weight(.medium) : Theme.Fonts.controlMedium)
+                .lineLimit(1)
+                .foregroundStyle(foreground)
+                .padding(.horizontal, small ? 10 : 14)
+                .frame(minHeight: small ? Theme.Space.smallControl : Theme.Space.control)
+                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill))
+                .overlay {
+                    if kind == .secondary || kind == .danger {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(kind == .danger ? Theme.statusListening : Theme.controlBorder,
+                                          lineWidth: 1)
+                    }
+                }
+                .modifier(QuietHover(active: kind == .text || kind == .quiet))
+                .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : Theme.disabledOpacity)
+                .powerUpFocusRing(cornerRadius: radius)
+        }
+
+        private var foreground: Color {
+            switch kind {
+            case .primary: return Theme.textStrong
+            case .secondary: return Theme.text
+            case .text: return Theme.accentText
+            case .quiet: return Theme.textMuted
+            case .danger: return Theme.statusListening
+            }
+        }
+
+        private var fill: Color {
+            switch kind {
+            case .primary: return configuration.isPressed ? Theme.accent.opacity(0.85) : Theme.accent
+            case .secondary, .danger: return configuration.isPressed ? Theme.hover : Color.clear
+            case .text, .quiet: return Color.clear
+            }
+        }
+    }
+
+    private struct QuietHover: ViewModifier {
+        let active: Bool
+        func body(content: Content) -> some View {
+            if active { content.powerUpHover() } else { content }
+        }
+    }
+}
+
+extension ButtonStyle where Self == PowerUpButtonStyle {
+    static var powerUpPrimary: PowerUpButtonStyle { PowerUpButtonStyle(kind: .primary) }
+    static var powerUpSecondary: PowerUpButtonStyle { PowerUpButtonStyle(kind: .secondary) }
+    static var powerUpText: PowerUpButtonStyle { PowerUpButtonStyle(kind: .text) }
+    static var powerUpQuiet: PowerUpButtonStyle { PowerUpButtonStyle(kind: .quiet) }
+    static func powerUp(_ kind: PowerUpButtonStyle.Kind, small: Bool = false) -> PowerUpButtonStyle {
+        PowerUpButtonStyle(kind: kind, small: small)
+    }
+}
+
+/// The 44×26 switch: accent when on, control-border when off, a white knob.
+struct PowerUpSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledSwitch(configuration: configuration)
+    }
+
+    private struct StyledSwitch: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            Button {
+                configuration.isOn.toggle()
+            } label: {
+                HStack(spacing: 12) {
+                    configuration.label
+                    Spacer(minLength: 0)
+                    ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                        Capsule(style: .continuous)
+                            .fill(configuration.isOn ? Theme.accent : Theme.controlBorder)
+                        Circle()
+                            .fill(Theme.textStrong)
+                            .frame(width: 20, height: 20)
+                            .padding(3)
+                    }
+                    .frame(width: 44, height: 26)
+                    .powerUpFocusRing(cornerRadius: Theme.Radius.toggle)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isOn)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .opacity(isEnabled ? 1 : Theme.disabledOpacity)
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
+            }
+        }
+    }
+}
+
+extension ToggleStyle where Self == PowerUpSwitchStyle {
+    static var powerUpSwitch: PowerUpSwitchStyle { PowerUpSwitchStyle() }
+}
+
+/// A drawer group: an uppercase title over a card of rows (DESIGN v2.72 E).
+struct SettingsGroup<Content: View>: View {
+    let title: String?
+    @ViewBuilder var content: Content
+
+    init(_ title: String?, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                Text(title.uppercased())
+                    .font(Theme.Fonts.groupTitle)
+                    .kerning(0.48)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.group, style: .continuous)
+                .fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.group, style: .continuous)
+                .strokeBorder(Theme.cardBorder, lineWidth: 1))
+        }
+    }
+}
+
+/// One row of a group: a label and its description on the left, the
+/// controls on the right. Rows are split by `RowDivider`.
+struct SettingsRow<Trailing: View>: View {
+    let label: String?
+    var detail: String?
+    var labelColor: Color = Theme.text
+    @ViewBuilder var trailing: Trailing
+
+    init(_ label: String?, detail: String? = nil, labelColor: Color = Theme.text,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.label = label
+        self.detail = detail
+        self.labelColor = labelColor
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            if label != nil || detail != nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let label {
+                        Text(label)
+                            .font(Theme.Fonts.controlMedium)
+                            .foregroundStyle(labelColor)
+                    }
+                    if let detail {
+                        Text(detail)
+                            .font(Theme.Fonts.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
+            }
+            trailing
+        }
+        .padding(.vertical, Theme.Space.rowVertical)
+        .padding(.horizontal, Theme.Space.rowHorizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension SettingsRow where Trailing == EmptyView {
+    init(_ label: String?, detail: String? = nil) {
+        self.init(label, detail: detail) { EmptyView() }
+    }
+}
+
+/// A free-form block inside a group, padded like a row.
+struct SettingsBlock<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            content
+        }
+        .padding(.vertical, Theme.Space.rowVertical)
+        .padding(.horizontal, Theme.Space.rowHorizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The 1pt separator between a group's rows (decorative).
+struct RowDivider: View {
+    var body: some View {
+        Rectangle().fill(Theme.cardBorder).frame(height: 1)
+    }
+}
+
+/// A caption: 12pt, text-2, wrapping.
+struct NoteText: View {
+    let text: String
+    var color: Color = Theme.textSecondary
+
+    init(_ text: String, color: Color = Theme.textSecondary) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text)
+            .font(Theme.Fonts.caption)
+            .foregroundStyle(color)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The warning style: warn background, warn border, warn text; controls on
+/// the right. A destructive one has a listening-red border.
+struct WarnBox<Trailing: View>: View {
+    let text: String
+    var destructive = false
+    var cornerRadius: CGFloat = Theme.Radius.banner
+    @ViewBuilder var trailing: Trailing
+
+    init(_ text: String, destructive: Bool = false, cornerRadius: CGFloat = Theme.Radius.banner,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.text = text
+        self.destructive = destructive
+        self.cornerRadius = cornerRadius
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: destructive ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(destructive ? Theme.statusListening : Theme.warnText)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(Theme.Fonts.control)
+                .foregroundStyle(Theme.warnText)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Theme.warnBackground))
+        .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .strokeBorder(destructive ? Theme.statusListening : Theme.warnBorder, lineWidth: 1))
+    }
+}
+
+extension WarnBox where Trailing == EmptyView {
+    init(_ text: String, destructive: Bool = false) {
+        self.init(text, destructive: destructive) { EmptyView() }
+    }
+}
+
+/// A card in the Device first style: card fill, card border, radius 14.
+struct DeviceFirstCard: ViewModifier {
+    var padding: CGFloat = Theme.Space.cardPadding
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .strokeBorder(Theme.cardBorder, lineWidth: 1))
+    }
+}
+
+extension View {
+    func deviceFirstCard(padding: CGFloat = Theme.Space.cardPadding) -> some View {
+        modifier(DeviceFirstCard(padding: padding))
+    }
+}
+
+/// A row-wrapping layout for pills and chips.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width.map { min($0, width) } ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let next = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            if !row.indices.isEmpty && next > width {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+        }
+        if !row.indices.isEmpty { rows.append(row) }
+        return rows
+    }
+}
+
+/// A state dot: `live`/`ready` and the status names filled in their
+/// colour, `idle` filled in dot-idle, `off` a hollow ring in
+/// control-border, `none` a hollow ring in dot-idle, and `pending` the
+/// working colour with a ring in text around it (not colour alone).
+struct StateDot: View {
+    let state: String
+    var size: CGFloat = 10
+
+    var body: some View {
+        ZStack {
+            switch state {
+            case "off":
+                Circle().strokeBorder(Theme.controlBorder, lineWidth: 1.5)
+            case "none":
+                Circle().strokeBorder(Theme.dotIdle, lineWidth: 2)
+            case "idle":
+                Circle().fill(Theme.dotIdle)
+            case "pending":
+                Circle().fill(Theme.statusWorking)
+                Circle().strokeBorder(Theme.text, lineWidth: 2).padding(-4)
+            default:
+                Circle().fill(Self.color(state))
+            }
+        }
+        .frame(width: size, height: size)
+        .padding(state == "pending" ? 4 : 0)
+        .accessibilityHidden(true)
+    }
+
+    static func color(_ state: String) -> Color {
+        switch state {
+        case "listening": return Theme.statusListening
+        case "working": return Theme.statusWorking
+        case "speaking": return Theme.statusSpeaking
+        default: return Theme.statusReady
+        }
+    }
+}
