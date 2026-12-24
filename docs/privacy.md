@@ -72,6 +72,9 @@ Here is exactly where your data goes:
   POST to it; nothing remote can reach it. This is the same on the Mac,
   Windows and Linux. On Windows and Linux the token comes from the
   system's secure random source the first time PowerUp starts.
+- On Windows the listener holds its port exclusively. Another program on
+  your computer can't bind the same port beside PowerUp and take the hook
+  posts or protocol clients meant for it.
 - The same listener serves the [PowerUp protocol](protocol.md). A program on
   your computer that holds the token can send prompts, approve permissions
   and change settings, and register a device, on the Mac, Windows and Linux

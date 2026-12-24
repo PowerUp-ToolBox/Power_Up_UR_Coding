@@ -293,7 +293,11 @@ If something goes wrong there:
 - **The dot is red.** The line next to it says why. "Port 48738 is already
   in use" means another program, or another user's PowerUp on Linux, holds
   the port: pick another **Port** in Read-back. Hooks already installed
-  follow the new port; the settings file isn't touched.
+  follow the new port; the settings file isn't touched. On Windows
+  PowerUp holds its port exclusively, so no other program can share it
+  while PowerUp listens. A port Windows keeps for itself (the ranges
+  Hyper-V, WSL or Docker reserve) also reads "already in use"; pick
+  another **Port** there too.
 - **Settings says "out of date".** You moved PowerUp, or an older install
   is missing an event. Click **Install Claude Code Hooks** again.
 - **The light never goes amber.** Check that Control mode is Remote
