@@ -272,6 +272,8 @@ pub fn intent_from_command(name: &str, text: Option<&str>) -> Option<Intent> {
         "cycleModel" => Intent::CycleModel,
         "cycleEffort" => Intent::CycleEffort,
         "cyclePermissionMode" => Intent::CyclePermissionMode,
+        // The tray's Speak Replies item sends it.
+        "toggleTTS" => Intent::ToggleTts,
         _ => return None,
     })
 }
@@ -650,6 +652,7 @@ mod tests {
             Intent::CycleModel,
             Intent::CycleEffort,
             Intent::CyclePermissionMode,
+            Intent::ToggleTts,
         ] {
             assert_eq!(intent_from_command(intent.name(), None), Some(intent));
         }
