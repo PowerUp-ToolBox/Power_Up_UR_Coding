@@ -81,6 +81,9 @@ final class DeviceFirstSnapshotTests: XCTestCase {
                                 name: "main-980")
         XCTAssertEqual(narrow.size, CGSize(width: 980, height: 640))
 
+        // Tall enough to show the whole aside without scrolling.
+        try render(MainView().environmentObjects(app), size: CGSize(width: 1180, height: 1400), name: "main-tall")
+
         app.openSettings(.feedback)
         try render(MainView().environmentObjects(app), size: size, name: "drawer-feedback")
         app.openSettings(.plugins)

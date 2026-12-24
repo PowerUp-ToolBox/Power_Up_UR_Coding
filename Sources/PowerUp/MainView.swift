@@ -43,152 +43,7 @@ struct MainView: View {
     }
 }
 
-// MARK: - Top info bar
-
-/// Full-width strip under the title bar: controller, status, session chips,
-/// cost. Each group is its own view with its own `@EnvironmentObject`
-/// declarations so a change to any one service re-renders exactly that chip.
-@MainActor
-private struct TopInfoBar: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            ModeChip()
-            FocusChip()
-            ControllerInfoChip()
-            BarStatusPill()
-
-            Spacer(minLength: 8)
-
-            ModelChip()
-            EffortChip()
-            PermissionChip()
-            CostChip()
-        }
-        .frame(maxWidth: .infinity)
-        .powerUpCard(padding: 9, cornerRadius: 13, fill: Theme.cardFill, stroke: Theme.cardStroke)
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
-    }
-}
-
-/// Amber warning shown directly under the top info bar when Remote Control is
-/// aimed at a keystroke-injection target (Terminal/app or Frontmost) without
-/// Accessibility granted — the one condition where a controller press or a
-/// finished dictation would otherwise silently type nowhere. Reads
-/// `RemoteControlService.axTrusted` directly so it appears and disappears the
-/// instant a grant is made (or revoked) in Settings, with no user action
-/// needed to refresh it. Not shown for the cmux target, which needs no
-/// permission at all.
-@MainActor
-private struct RemoteAXWarningBanner: View {
-    @EnvironmentObject private var configStore: ConfigStore
-    @EnvironmentObject private var remote: RemoteControlService
-
-    private var isInjectionTarget: Bool {
-        let kind = configStore.config.remoteTargetKind
-        return kind == "app" || kind == "frontmost"
-    }
-
-    private var shouldShow: Bool {
-        configStore.config.controlMode == "remote" && isInjectionTarget && !remote.axTrusted
-    }
-
-    var body: some View {
-        if shouldShow {
-            WarningBanner(text: "Remote typing needs Accessibility — use cmux or grant access in Settings → Where Input Goes")
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
-        }
-    }
-}
-
-/// Controller name, connection dot and battery — reads `ControllerService`
-/// directly so the 60-second battery poll and connect/disconnect events land
-/// here without anything having to pass them down.
-@MainActor
-private struct ControllerInfoChip: View {
-    @EnvironmentObject private var controller: ControllerService
-    @EnvironmentObject private var configStore: ConfigStore
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(controller.isConnected ? Theme.accentBright : Theme.textTertiary)
-
-            StatusDot(color: controller.isConnected ? Theme.success : Theme.textTertiary,
-                      pulsing: false,
-                      size: 6)
-
-            Text(name)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(controller.isConnected ? Theme.textPrimary : Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            if controller.isConnected {
-                BatteryGauge(level: controller.batteryLevel, isCharging: controller.isCharging)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .help(helpText)
-    }
-
-    private var name: String {
-        ViewLogic.controllerChipName(controllerName: controller.controllerName,
-                                     isConnected: controller.isConnected)
-    }
-
-    private var helpText: String {
-        ViewLogic.controllerChipHelp(controllerName: controller.controllerName,
-                                     isConnected: controller.isConnected,
-                                     isDualSense: controller.isDualSense,
-                                     pinnedAwayNote: ViewLogic.pinnedControllerAwayNote(
-                                        connected: controller.connected,
-                                        active: controller.active,
-                                        pinnedID: configStore.config.controllerDeviceID))
-    }
-}
-
-/// First chip in the bar: which control mode is active, and — in Remote —
-/// which target the controller/voice input is currently aimed at. Reads
-/// `RemoteControlService` directly so a cmux workspace refresh (used to
-/// resolve "Auto") lands here live.
-@MainActor
-private struct ModeChip: View {
-    @EnvironmentObject private var configStore: ConfigStore
-    @EnvironmentObject private var remote: RemoteControlService
-
-    private var isRemote: Bool { configStore.config.controlMode == "remote" }
-
-    var body: some View {
-        let config = configStore.config
-        let chip = ViewLogic.modeChip(controlMode: config.controlMode, harnessKind: config.harnessKind,
-                                      acpAgent: config.acpAgent, remoteTargetKind: config.remoteTargetKind,
-                                      cmuxWorkspaceRef: config.remoteCmuxWorkspace
-                                        ?? remote.cmuxWorkspaces.first(where: { $0.selected })?.ref,
-                                      appName: appLabel)
-        SessionChip(symbol: isRemote ? "antenna.radiowaves.left.and.right" : "desktopcomputer",
-                    label: chip.label,
-                    tint: chip.tint.color,
-                    help: chip.help)
-    }
-
-    /// The target app's running name, else its bundle id; nil when none is chosen.
-    private var appLabel: String? {
-        RemoteControlService.targetAppName(bundleID: configStore.config.remoteAppBundleID)
-    }
-}
-
-@MainActor
-private struct BarStatusPill: View {
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        StatusPill(status: appState.status)
-    }
-}
+// MARK: - Session chips
 
 /// Model chip. The label rule (explicit alias first, else what the active
 /// harness reported) lives in `AppState.modelChipLabel`, where the session
@@ -268,96 +123,7 @@ private struct FocusChip: View {
     }
 }
 
-/// Prominent banner while a harness permission request awaits ✕ / ○ — the
-/// moment the app most needs the user's eyes (or ears; it was announced too).
-@MainActor
-private struct PermissionRequestBanner: View {
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        if let pending = appState.pendingPermission {
-            HStack(spacing: 8) {
-                Image(systemName: pending.isDestructive ? "exclamationmark.octagon.fill" : "hand.raised.fill")
-                    .foregroundStyle(pending.isDestructive ? Theme.danger : Theme.amber)
-                Text(ViewLogic.permissionBannerText(pending))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
-                Spacer()
-                Text(ViewLogic.permissionLegend(armed: pending.armed))
-                    .font(Theme.monoSmall)
-                    .foregroundStyle(Theme.textSecondary)
-
-                // Mouse path, so a tool approval never requires a controller.
-                // Same intents as ✕/○ — a destructive request still takes two
-                // Allow clicks (arm, then confirm).
-                Button(ViewLogic.permissionAllowButtonTitle(armed: pending.armed)) {
-                    appState.answerPendingPermission(allow: true)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(pending.isDestructive ? Theme.danger : Theme.amber)
-
-                Button("Deny") {
-                    appState.answerPendingPermission(allow: false)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill((pending.isDestructive ? Theme.danger : Theme.amber).opacity(0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke((pending.isDestructive ? Theme.danger : Theme.amber).opacity(0.4), lineWidth: 1)
-            )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-        }
-    }
-}
-
-// MARK: - Toolbar pieces
-
-@MainActor
-private struct ProjectPickerButton: View {
-    @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var configStore: ConfigStore
-
-    var body: some View {
-        Button {
-            appState.chooseProjectDirectory()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: hasProject ? "folder.fill" : "folder.badge.plus")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(hasProject ? Theme.accentBright : Theme.amber)
-                Text(folderName)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .frame(maxWidth: 220)
-        }
-        .help(configStore.config.projectDir ?? "Choose the folder Claude Code should work in")
-    }
-
-    private var hasProject: Bool { configStore.config.projectDir != nil }
-
-    private var folderName: String {
-        guard let path = configStore.config.projectDir, !path.isEmpty else {
-            return "Choose Project Folder…"
-        }
-        let name = URL(fileURLWithPath: path).lastPathComponent
-        return name.isEmpty ? path : name
-    }
-}
+// MARK: - Prompt bar buttons
 
 @MainActor
 private struct InterruptButton: View {
@@ -398,147 +164,20 @@ private struct NewSessionButton: View {
     }
 }
 
-// MARK: - Sidebar
-
-@MainActor
-private struct SidebarPane: View {
-    @EnvironmentObject private var controller: ControllerService
-    @EnvironmentObject private var configStore: ConfigStore
-    @Binding var showsAllButtons: Bool
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ControlsCard(showsAllButtons: $showsAllButtons)
-
-                KeyboardHintsCard()
-
-                if !controller.isConnected {
-                    if let note = ViewLogic.pinnedControllerAwayNote(connected: controller.connected,
-                                                                     active: controller.active,
-                                                                     pinnedID: configStore.config.controllerDeviceID) {
-                        PinnedControllerAwayCard(note: note)
-                    } else {
-                        PairingHintCard()
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-        }
-        .scrollIndicators(.hidden)
-        .background(Color.black.opacity(0.22))
-    }
-}
-
-/// The six "core controls", derived live from the mapping by reverse lookup.
-private struct ControlHint: Identifiable {
-    let label: String
-    let controls: [ControlDescriptor]
-    var id: String { label }
-}
-
-/// Slim sidebar card: only the handful of actions you actually reach for while
-/// working, each shown with the glyph(s) of whatever button(s) currently map to
-/// it. A row disappears entirely when nothing is mapped to its action.
-@MainActor
-private struct ControlsCard: View {
-    @EnvironmentObject private var configStore: ConfigStore
-    @EnvironmentObject private var controller: ControllerService
-    @Binding var showsAllButtons: Bool
-
-    /// Order is fixed and meaningful: dictate → send → talk, then the three
-    /// session cycles.
-    private static let order: [(action: Action, label: String)] = [
-        (.pushToTalkDraft, "Dictate to prompt box (hold)"),
-        (.sendDraft, "Send prompt box"),
-        (.pushToTalk, "Talk to Claude (hold)"),
-        (.cycleModel, "Change model"),
-        (.cycleEffort, "Change effort"),
-        (.cyclePermissionMode, "Change permission mode")
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SectionLabel(text: "Controls", symbol: "gamecontroller.fill")
-
-            if hints.isEmpty {
-                Text("None of the main actions are mapped yet. Click a button on the picture to change it.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(hints) { hint in
-                        ControlHintRow(controls: hint.controls, profileID: profile.id, label: hint.label)
-                    }
-                }
-            }
-
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-
-            allButtonsButton
-        }
-        .powerUpCard(padding: 12)
-    }
-
-    private var allButtonsButton: some View {
-        Button {
-            showsAllButtons = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "list.bullet.rectangle")
-                    .font(.system(size: 10, weight: .semibold))
-                Text("All Buttons…")
-                    .font(.system(size: 11.5, weight: .medium))
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-            }
-            .foregroundStyle(Theme.accentBright)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Theme.accent.opacity(0.13))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Theme.accent.opacity(0.28), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help("See every controller button and what it does")
-    }
-
-    /// The controller in the slot's profile; the DualSense when it is empty.
-    private var profile: DeviceProfile { DeviceProfile.shown(forProfileID: controller.active?.profileID) }
-
-    /// Reverse lookup over the profile's controls, against the mapping its
-    /// presses resolve to: several controls may share one action, and their
-    /// glyphs are joined into a single row.
-    private var hints: [ControlHint] {
-        let mapping = configStore.config.effectiveMapping(forProfile: profile.id)
-        return Self.order.compactMap { entry in
-            let controls = profile.controls.filter { mapping[$0.id] == entry.action }
-            guard !controls.isEmpty else { return nil }
-            return ControlHint(label: entry.label, controls: controls)
-        }
-    }
-}
+// MARK: - Activity
 
 /// The activity feed (DESIGN v2.57): what the last presses did and where they
 /// went, newest first, the remote hook statuses, and errors made outside a
 /// press (DESIGN v2.59 F). Kept only while PowerUp runs. Status lines are
-/// dimmer, failures amber; each line wraps to two. Since v2.59 it sits in the
-/// main pane, always open, and its lines scroll in the room left.
+/// dimmer, failures amber; each line wraps to two. Since v2.72 it is the
+/// aside's last card; its lines scroll inside a fixed cap, as the aside
+/// itself scrolls.
 @MainActor
 private struct ActivityCard: View {
     @EnvironmentObject private var appState: AppState
+
+    /// The list's cap inside the scrolling aside.
+    private static let maxListHeight: CGFloat = 220
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -546,16 +185,15 @@ private struct ActivityCard: View {
 
             if appState.activity.isEmpty {
                 Text("Press a button to see what it does.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(appState.activity) { entry in
                             Text(entry.line)
-                                .font(.system(size: 11.5))
+                                .font(Theme.Fonts.caption)
                                 .foregroundStyle(color(for: entry.kind))
                                 .lineLimit(2)
                                 .truncationMode(.tail)
@@ -567,97 +205,26 @@ private struct ActivityCard: View {
                     }
                 }
                 .scrollIndicators(.automatic)
-                .frame(maxHeight: .infinity, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: Self.maxListHeight)
             }
 
-            Text("The last \(CoreBridge.activityLimit) things PowerUp did, kept only while it runs.")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            NoteText("The last \(CoreBridge.activityLimit) things PowerUp did, kept only while it runs.")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .powerUpCard(padding: 12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .powerUpCard()
     }
 
     private func color(for kind: CoreBridge.ActivityEntry.Kind) -> Color {
         switch kind {
-        case .press: return Theme.textSecondary
-        case .status: return Theme.textTertiary
-        case .failure: return Theme.amber
+        case .press: return Theme.textMuted
+        case .status: return Theme.textSecondary
+        case .failure: return Theme.warnText
         }
     }
 }
 
-/// Slim card under the controls: the keyboard covers the whole loop too, so
-/// the app is fully usable with no controller connected (or a broken button).
-private struct KeyboardHintsCard: View {
-
-    private static let rows: [(keys: String, label: String)] = [
-        ("⌘D", "Dictate to prompt box (press again to stop)"),
-        ("⇧⌘D", "Talk to Claude (sends when stopped)"),
-        ("⌘↩", "Send prompt box"),
-        ("⌘N", "New session")
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            SectionLabel(text: "Keyboard", symbol: "keyboard")
-
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(Self.rows, id: \.keys) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.keys)
-                            .font(Theme.monoSmall)
-                            .foregroundStyle(Theme.accentBright)
-                            .frame(width: 34, alignment: .leading)
-                        Text(row.label)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-        .powerUpCard(padding: 12)
-    }
-}
-
-// MARK: - Main pane
-
-/// The main pane (DESIGN v2.59 A): the Last reply card — or, in built-in mode
-/// with no project folder, the call to choose one — then the activity feed,
-/// then the prompt box.
-@MainActor
-private struct MainPane: View {
-    @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var configStore: ConfigStore
-
-    /// Remote mode needs no project folder — PowerUp runs no session of its
-    /// own there, and the card shows the hook read-back the mode exists for.
-    private var isRemote: Bool { configStore.config.controlMode == "remote" }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                if configStore.config.projectDir == nil && !isRemote {
-                    NoProjectCard { appState.chooseProjectDirectory() }
-                        .frame(maxWidth: .infinity)
-                } else {
-                    LastReplyCardView()
-                }
-                ActivityCard()
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-
-            PromptBoxBar()
-        }
-    }
-}
+// MARK: - Last reply
 
 /// The Last reply card (DESIGN v2.59 B): exactly what Replay Last Reply would
 /// speak, or the live text while a built-in turn streams, with a Replay/Stop
@@ -689,10 +256,8 @@ private struct LastReplyCardView: View {
                 } label: {
                     Label(card.replay.label,
                           systemImage: card.replay.intent == .stopSpeaking ? "stop.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.powerUp(.secondary, small: true))
                 .disabled(!card.replay.enabled)
                 .help(card.replay.help)
             }
@@ -710,20 +275,17 @@ private struct LastReplyCardView: View {
                 .opacity(card.replying ? 0.85 : 1)
             } else if let empty = card.empty {
                 Text(empty)
-                    .font(.system(size: 12))
+                    .font(Theme.Fonts.control)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let caption = card.caption {
-                Text(caption)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                NoteText(caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .powerUpCard(padding: 12)
+        .powerUpCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(card.title)
     }

@@ -298,22 +298,13 @@ enum Theme {
     }
 }
 
-// MARK: - Background
-
-/// The window's flat background (DESIGN v2.72 B).
-struct AppBackground: View {
-    var body: some View {
-        Theme.window.ignoresSafeArea()
-    }
-}
-
 // MARK: - Card styling
 
 struct CardModifier: ViewModifier {
-    var padding: CGFloat = 14
-    var cornerRadius: CGFloat = 14
-    var fill: Color = Theme.cardFill
-    var stroke: Color = Theme.cardStroke
+    var padding: CGFloat = Theme.Space.cardPadding
+    var cornerRadius: CGFloat = Theme.Radius.card
+    var fill: Color = Theme.card
+    var stroke: Color = Theme.cardBorder
 
     func body(content: Content) -> some View {
         content
@@ -330,10 +321,10 @@ struct CardModifier: ViewModifier {
 }
 
 extension View {
-    func powerUpCard(padding: CGFloat = 14,
-                     cornerRadius: CGFloat = 14,
-                     fill: Color = Theme.cardFill,
-                     stroke: Color = Theme.cardStroke) -> some View {
+    func powerUpCard(padding: CGFloat = Theme.Space.cardPadding,
+                     cornerRadius: CGFloat = Theme.Radius.card,
+                     fill: Color = Theme.card,
+                     stroke: Color = Theme.cardBorder) -> some View {
         modifier(CardModifier(padding: padding,
                               cornerRadius: cornerRadius,
                               fill: fill,
@@ -341,7 +332,7 @@ extension View {
     }
 }
 
-/// Small all-caps section header used across the sidebar.
+/// Small all-caps header of the aside cards.
 struct SectionLabel: View {
     let text: String
     var symbol: String?
@@ -350,69 +341,15 @@ struct SectionLabel: View {
         HStack(spacing: 6) {
             if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 10, weight: .semibold))
+                    .accessibilityHidden(true)
             }
-            Text(text.uppercased())
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .kerning(1.1)
+            Text(text)
+                .font(Theme.Fonts.caption)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(Theme.textTertiary)
-    }
-}
-
-// MARK: - Status dot & pill
-
-/// A coloured dot that softly breathes while the app is doing something.
-struct StatusDot: View {
-    let color: Color
-    var pulsing: Bool = false
-    var size: CGFloat = 8
-
-    @State private var pulse = false
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(color.opacity(0.35))
-                .frame(width: size * 2.1, height: size * 2.1)
-                .scaleEffect(pulsing && pulse ? 1.15 : 0.65)
-                .opacity(pulsing ? (pulse ? 0.0 : 0.7) : 0.0)
-            Circle()
-                .fill(color)
-                .frame(width: size, height: size)
-                .shadow(color: color.opacity(0.9), radius: pulsing ? 5 : 2)
-        }
-        .frame(width: size * 2.1, height: size * 2.1)
-        .animation(.easeOut(duration: 1.3).repeatForever(autoreverses: false), value: pulse)
-        .onAppear { pulse = pulsing }
-        .onChange(of: pulsing) { _, newValue in pulse = newValue }
-    }
-}
-
-/// Toolbar pill showing the current `AppStatus`.
-struct StatusPill: View {
-    let status: AppStatus
-
-    var body: some View {
-        HStack(spacing: 7) {
-            StatusDot(color: Theme.color(for: status), pulsing: Theme.isLive(status), size: 7)
-            Text(status.label)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Theme.color(for: status).opacity(0.16))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(Theme.color(for: status).opacity(0.35), lineWidth: 1)
-        )
-        .help(status.label)
+        .foregroundStyle(Theme.textSecondary)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -448,383 +385,35 @@ struct SessionChip: View {
     }
 }
 
-// MARK: - Warning banner
-
-/// Compact amber banner for a condition the user needs to act on to unblock a
-/// feature (e.g. Remote Control targeting an app/frontmost without
-/// Accessibility granted). Deliberately louder than `SessionChip` — this is
-/// meant to be noticed, not just glanced at.
-struct WarningBanner: View {
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.amber)
-            Text(text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Theme.amber.opacity(0.14))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Theme.amber.opacity(0.35), lineWidth: 1)
-        )
-    }
-}
-
-// MARK: - Battery
-
-/// Little battery pill: outline, proportional fill, percentage, charging
-/// bolt. What it shows is `ViewLogic.batteryGauge` (DESIGN v2.64), the rule
-/// the Tauri app's view.js plays from the same table.
-struct BatteryGauge: View {
-    let level: Float?
-    var isCharging: Bool = false
-
-    private var gauge: ViewLogic.BatteryGaugeView {
-        ViewLogic.batteryGauge(level: level.map(Double.init), isCharging: isCharging)
-    }
-
-    var body: some View {
-        let gauge = gauge
-        HStack(spacing: 6) {
-            HStack(spacing: 1.5) {
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .strokeBorder(Theme.textTertiary, lineWidth: 1)
-                    .frame(width: 26, height: 13)
-                    .overlay(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(gauge.tint.color)
-                            .frame(width: max(2, 22 * CGFloat(gauge.fraction ?? 0)), height: 9)
-                            .padding(.leading, 2)
-                            .opacity(gauge.fraction == nil ? 0 : 1)
-                    }
-                Capsule()
-                    .fill(Theme.textTertiary)
-                    .frame(width: 2, height: 5)
-            }
-            if gauge.charging {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Theme.success)
-            }
-            Text(gauge.percent)
-                .font(Theme.monoSmall)
-                .foregroundStyle(gauge.fraction == nil ? Theme.textTertiary : Theme.textSecondary)
-        }
-        .help(gauge.help)
-    }
-}
-
 // MARK: - Empty states
-
-/// Shown when no controller is connected — plain-English pairing steps for
-/// the kind of pad the person picks (DESIGN v2.20): nothing is connected, so
-/// PowerUp cannot know which one they hold. Opens on the DualSense.
-struct PairingHintCard: View {
-    @State private var profileID = DeviceProfile.dualSenseID
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Pair your controller", symbol: "dot.radiowaves.left.and.right")
-            Picker("Controller", selection: $profileID) {
-                Text("DualSense").tag(DeviceProfile.dualSenseID)
-                Text("Xbox").tag(DeviceProfile.xboxID)
-                Text("Other").tag(DeviceProfile.genericGamepadID)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            let hint = ViewLogic.pairingHint(forProfileID: profileID)
-            ForEach(Array(hint.steps.enumerated()), id: \.offset) { index, text in
-                step(index + 1, text)
-            }
-            Text(hint.note)
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("No controller? No problem — everything works from the keyboard and the mic button by the prompt box.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .powerUpCard(fill: Theme.accent.opacity(0.07), stroke: Theme.accent.opacity(0.22))
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text("\(number)")
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.accentBright)
-                .frame(width: 16, height: 16)
-                .background(Circle().fill(Theme.accent.opacity(0.18)))
-            Text(text)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-/// Shown instead of the pairing steps when a controller is connected but the
-/// Controller slot is pinned to one that is away (DESIGN v2.7 §B) — the
-/// person has nothing to pair; the text comes from
-/// `ViewLogic.pinnedControllerAwayNote`.
-struct PinnedControllerAwayCard: View {
-    let note: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Controller pinned", symbol: "pin")
-            Text(note)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("The keyboard and the mic button by the prompt box still work.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .powerUpCard(fill: Theme.accent.opacity(0.07), stroke: Theme.accent.opacity(0.22))
-    }
-}
 
 /// Centred call-to-action shown when no project folder has been chosen.
 struct NoProjectCard: View {
     let chooseAction: () -> Void
 
+    // Compact for the aside (v2.72 A.4): the Last reply card's place.
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(Theme.accent.opacity(0.14))
-                    .frame(width: 84, height: 84)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "folder.badge.plus")
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(Theme.accentBright)
-            }
-            .shadow(color: Theme.accent.opacity(0.35), radius: 24)
-
-            VStack(spacing: 6) {
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.accentText)
+                    .accessibilityHidden(true)
                 Text("Choose a project folder")
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("PowerUp runs Claude Code inside the folder you pick. Everything you say or type goes to a session started there.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 380)
+                    .font(Theme.Fonts.controlMedium)
+                    .foregroundStyle(Theme.text)
             }
-
+            Text("PowerUp runs Claude Code inside the folder you pick. Everything you say or type goes to a session started there.")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Button(action: chooseAction) {
                 Label("Choose Folder…", systemImage: "folder")
-                    .font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.accent)
-            .controlSize(.large)
+            .buttonStyle(.powerUp(.primary, small: true))
         }
-        .padding(30)
-        .frame(maxWidth: 460)
-        .powerUpCard(padding: 12, cornerRadius: 20, fill: Theme.cardFill, stroke: Theme.cardStroke)
-    }
-}
-
-// MARK: - Mapping legend
-
-struct MappingLegendRow: View {
-    /// Which half of the pair gets the strong line: the action it performs
-    /// (legend reading) or the physical button (cheat-sheet reading).
-    enum Emphasis { case action, button }
-
-    let control: ControlDescriptor
-    let profileID: String
-    let action: Action
-    var emphasis: Emphasis = .action
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: Theme.symbol(for: control, profileID: profileID))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isUnmapped ? Theme.textTertiary : Theme.accentBright)
-                .frame(width: 18, height: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(primaryText)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(secondaryText)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            Spacer(minLength: 0)
-            if action.isHoldAction {
-                HoldBadge()
-            }
-        }
-        .padding(.vertical, 3)
-        .help("\(control.displayName) → \(actionText)")
-    }
-
-    private var isUnmapped: Bool { action == .none }
-
-    /// An unmapped button reads as a dash rather than the word "None".
-    private var actionText: String {
-        isUnmapped ? "—" : Theme.label(for: action)
-    }
-
-    private var primaryText: String {
-        emphasis == .action ? actionText : control.displayName
-    }
-
-    private var secondaryText: String {
-        emphasis == .action ? control.displayName : actionText
-    }
-}
-
-/// Marks an action that records while the button is held down.
-struct HoldBadge: View {
-    var body: some View {
-        Text("HOLD")
-            .font(Theme.badge)
-            .foregroundStyle(Theme.danger)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Theme.danger.opacity(0.16)))
-    }
-}
-
-// MARK: - Controls card row
-
-/// One line of the slim sidebar "Controls" card: the glyph(s) of every button
-/// currently mapped to an action, followed by a plain-English label. Several
-/// buttons mapped to the same action share a single row.
-struct ControlHintRow: View {
-    let controls: [ControlDescriptor]
-    let profileID: String
-    let label: String
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 9) {
-            HStack(spacing: 3) {
-                ForEach(controls) { control in
-                    Image(systemName: Theme.symbol(for: control, profileID: profileID))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.accentBright)
-                }
-            }
-            .frame(minWidth: 18, alignment: .leading)
-
-            Text(label)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 3)
-        .help(helpText)
-    }
-
-    private var helpText: String {
-        let names = controls.map(\.displayName).joined(separator: " or ")
-        return names.isEmpty ? label : "\(names) → \(label)"
-    }
-}
-
-// MARK: - All buttons cheat sheet
-
-/// Every controller button and what it currently does — opened from the
-/// Controls card. Reads the mapping straight from `ConfigStore` (sheets inherit
-/// the presenting view's environment) so it is never showing a stale snapshot.
-@MainActor
-struct AllButtonsSheet: View {
-    @EnvironmentObject private var configStore: ConfigStore
-    @EnvironmentObject private var controller: ControllerService
-    @Environment(\.dismiss) private var dismiss
-
-    /// The controller in the slot's profile; the DualSense when it is empty.
-    private var profile: DeviceProfile { DeviceProfile.shown(forProfileID: controller.active?.profileID) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    let mapping = configStore.config.effectiveMapping(forProfile: profile.id)
-                    ForEach(profile.controls) { control in
-                        MappingLegendRow(control: control,
-                                         profileID: profile.id,
-                                         action: mapping[control.id] ?? .none,
-                                         emphasis: .button)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollIndicators(.visible)
-
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-
-            HStack(spacing: 6) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 9.5, weight: .semibold))
-                Text("Click a button on the picture to change it.")
-                    .font(.system(size: 11))
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Theme.textTertiary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
-        .frame(width: 420, height: 520)
-        .background(AppBackground())
-        .preferredColorScheme(.dark)
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.accentBright)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Controller Buttons")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Every button on the \(profile.displayName) and what it does right now")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            Spacer(minLength: 8)
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.defaultAction)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .powerUpCard()
     }
 }
 
