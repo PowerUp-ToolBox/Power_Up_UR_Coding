@@ -27,11 +27,14 @@
 //!     powerup-dev dictate [--device UID] [--model ID] [--whisper PATH] [--language L]
 //!                                  Enter starts recording, Enter stops it,
 //!                                  then the transcript (or "nothing heard")
-//!     powerup-dev say [--voice NAME] [--rate R] TEXT | --demo
+//!     powerup-dev say [--voice NAME] [--rate R] [--output ID] TEXT | --demo
 //!                                  speak TEXT (or an English and a Chinese
-//!                                  sentence) in the voice the core picks;
-//!                                  Enter stops mid-sentence
+//!                                  sentence) in the voice the core picks,
+//!                                  on SAPI output ID if given; Enter stops
+//!                                  mid-sentence
 //!     powerup-dev voices           the installed voices
+//!     powerup-dev outputs          SAPI's speakers, the ids `say --output`
+//!                                  and the app's Output picker use
 //!     powerup-dev help             this list
 
 use std::process::ExitCode;
@@ -682,6 +685,24 @@ fn voices() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// SAPI's speakers: the Output picker's list and uids (DESIGN v2.66 B).
+fn outputs() -> ExitCode {
+    match ProcessSynthesizer::windows().outputs() {
+        Ok(outputs) if outputs.is_empty() => println!("No speakers found."),
+        Ok(outputs) => {
+            for output in outputs {
+                let mark = if output.is_default { "*" } else { " " };
+                println!("{mark} {}\n    {}", output.name, output.uid);
+            }
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 /// The two-language sentence pair `say --demo` speaks.
 const DEMO: [&str; 2] = [
     "PowerUp is speaking through the Windows voice. Press Enter to stop me in the middle of this sentence.",
@@ -696,14 +717,15 @@ fn say(arguments: &[String]) -> ExitCode {
     let rate = option(arguments, "--rate")
         .and_then(|rate| rate.parse().ok())
         .unwrap_or(0.5);
-    let words = positional(arguments, &["--voice", "--rate"]);
+    speaker.set_output(option(arguments, "--output").as_deref());
+    let words = positional(arguments, &["--voice", "--rate", "--output"]);
     let texts: Vec<String> = if words.iter().any(|word| word == "--demo") {
         DEMO.iter().map(|text| (*text).to_owned()).collect()
     } else {
         vec![words.join(" ")]
     };
     if texts.iter().all(|text| text.trim().is_empty()) {
-        eprintln!("powerup-dev say [--voice NAME] [--rate R] TEXT | --demo");
+        eprintln!("powerup-dev say [--voice NAME] [--rate R] [--output ID] TEXT | --demo");
         return ExitCode::FAILURE;
     }
     let voices = speaker.voices();
@@ -760,6 +782,7 @@ fn main() -> ExitCode {
         Some("hooks") => hooks(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("hook-relay") => hook_relay(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("voices") => voices(),
+        Some("outputs") => outputs(),
         Some("say") => say(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("models") => models(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("dictate") => dictate(&std::env::args().skip(2).collect::<Vec<_>>()),
@@ -790,9 +813,10 @@ fn main() -> ExitCode {
             println!("powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]   a session through the core");
             println!("powerup-dev models [download ID]   the speech models");
             println!(
-                "powerup-dev say [--voice NAME] [--rate R] TEXT | --demo   speak; Enter stops"
+                "powerup-dev say [--voice NAME] [--rate R] [--output ID] TEXT | --demo   speak; Enter stops"
             );
             println!("powerup-dev voices   the installed voices");
+            println!("powerup-dev outputs  SAPI's speakers (* the default) and their ids");
             println!(
                 "powerup-dev dictate [--device UID] [--model ID] [--whisper PATH] [--language L]"
             );

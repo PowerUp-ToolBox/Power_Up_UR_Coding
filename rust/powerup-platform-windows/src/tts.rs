@@ -3,10 +3,16 @@
 //! is ending that process.
 //!
 //! The PowerShell script is a constant, sent as `-EncodedCommand`; the
-//! text goes in on stdin and the voice and rate through the environment,
-//! so nothing a person said is ever quoted onto a command line. The host
-//! itself is portable ([`ProcessSynthesizer`]): the test drives it with a
-//! fake speaker on every OS.
+//! text goes in on stdin and the voice, rate and speaker through the
+//! environment, so nothing a person said is ever quoted onto a command
+//! line. The host itself is portable ([`ProcessSynthesizer`]): the test
+//! drives it with a fake speaker on every OS.
+//!
+//! The Output slot's speaker (#276, DESIGN v2.66 B): System.Speech can't
+//! pick a device, so a routed utterance uses SAPI's COM voice
+//! (`SAPI.SpVoice`), whose `GetAudioOutputs()` tokens are the speakers
+//! and whose token ids are the uids. With no speaker set, the
+//! System.Speech path runs exactly as before.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -14,12 +20,26 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
 use powerup_core::platform::speaking::sapi_rate;
-use powerup_core::platform::{PlatformError, PlatformResult, SpeechSynthesizer, Voice};
+use powerup_core::platform::{
+    AudioDevice, PlatformError, PlatformResult, SpeechSynthesizer, Voice,
+};
 
 /// Speaks the text from stdin in `$env:POWERUP_TTS_VOICE` at
-/// `$env:POWERUP_TTS_RATE` on the default output.
+/// `$env:POWERUP_TTS_RATE`. With `$env:POWERUP_TTS_OUTPUT` set it uses
+/// SAPI's COM voice on that output token (a gone token keeps the default
+/// output; the voice is matched by name in a loop, never through a query
+/// string; flag 16, SVSFIsNotXML, so a reply starting with `<` is never
+/// read as SAPI XML). Without it, System.Speech on the default output.
 pub const SPEAK_SCRIPT: &str = "$ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.Encoding]::UTF8
+if ($env:POWERUP_TTS_OUTPUT) {
+$v = New-Object -ComObject SAPI.SpVoice
+if ($env:POWERUP_TTS_VOICE) { try { $all = $v.GetVoices(); for ($i = 0; $i -lt $all.Count; $i++) { $t = $all.Item($i); if ($t.GetAttribute('Name') -eq $env:POWERUP_TTS_VOICE) { $v.Voice = $t; break } } } catch { } }
+try { $all = $v.GetAudioOutputs(); for ($i = 0; $i -lt $all.Count; $i++) { $t = $all.Item($i); if ($t.Id -eq $env:POWERUP_TTS_OUTPUT) { $v.AudioOutput = $t; break } } } catch { }
+$v.Rate = [int]$env:POWERUP_TTS_RATE
+[void]$v.Speak([Console]::In.ReadToEnd(), 16)
+exit
+}
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 if ($env:POWERUP_TTS_VOICE) { try { $s.SelectVoice($env:POWERUP_TTS_VOICE) } catch { } }
@@ -33,6 +53,16 @@ pub const VOICES_SCRIPT: &str = "[Console]::OutputEncoding = [Text.Encoding]::UT
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Name + \"`t\" + $_.VoiceInfo.Culture.Name }
+";
+
+/// Lists SAPI's audio outputs, one `id<TAB>default<TAB>description` line
+/// each; `default` is 1 for the token a new voice reports before anything
+/// is set (the system default), else 0.
+pub const OUTPUTS_SCRIPT: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$v = New-Object -ComObject SAPI.SpVoice
+$default = try { $v.AudioOutput.Id } catch { '' }
+$all = $v.GetAudioOutputs()
+for ($i = 0; $i -lt $all.Count; $i++) { $t = $all.Item($i); $d = if ($t.Id -eq $default) { '1' } else { '0' }; $t.Id + \"`t\" + $d + \"`t\" + $t.GetDescription() }
 ";
 
 /// PowerShell's `-EncodedCommand` form of a script: UTF-16LE, base64.
@@ -74,13 +104,39 @@ pub fn parse_voices(listing: &str) -> Vec<Voice> {
         .collect()
 }
 
+/// The `id<TAB>default<TAB>description` lines as speakers; the id is the
+/// SAPI token id the speak script routes by. A line without an id or
+/// without its three columns is left out.
+pub fn parse_outputs(listing: &str) -> Vec<AudioDevice> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut columns = line.trim_end_matches('\r').splitn(3, '\t');
+            let uid = columns.next()?.trim();
+            let is_default = columns.next()?.trim() == "1";
+            let name = columns.next()?.trim();
+            (!uid.is_empty()).then(|| AudioDevice {
+                uid: uid.to_owned(),
+                name: if name.is_empty() { uid } else { name }.to_owned(),
+                is_default,
+            })
+        })
+        .collect()
+}
+
 /// A synthesizer that speaks by running a program: the text on stdin, the
-/// voice in `POWERUP_TTS_VOICE` and SAPI's rate in `POWERUP_TTS_RATE`.
+/// voice in `POWERUP_TTS_VOICE`, SAPI's rate in `POWERUP_TTS_RATE` and the
+/// speaker in `POWERUP_TTS_OUTPUT` (empty: the default).
 pub struct ProcessSynthesizer {
     pub program: PathBuf,
     pub arguments: Vec<String>,
     /// The program and arguments that print the voice list, if any.
     pub voices_command: Option<(PathBuf, Vec<String>)>,
+    /// The program and arguments that print the speakers, if any
+    /// ([`parse_outputs`]'s lines).
+    pub outputs_command: Option<(PathBuf, Vec<String>)>,
+    /// The speaker the next utterance goes to; `None`: the default.
+    output: Option<String>,
     /// What is being said now; a Mutex so `is_speaking` can reap it.
     speaking: Mutex<Option<Child>>,
 }
@@ -95,8 +151,16 @@ impl ProcessSynthesizer {
             program,
             arguments,
             voices_command,
+            outputs_command: None,
+            output: None,
             speaking: Mutex::new(None),
         }
+    }
+
+    /// The same synthesizer, listing its speakers with this program.
+    pub fn with_outputs_command(mut self, command: Option<(PathBuf, Vec<String>)>) -> Self {
+        self.outputs_command = command;
+        self
     }
 
     /// Windows: PowerShell and System.Speech.
@@ -115,8 +179,9 @@ impl ProcessSynthesizer {
         Self::new(
             powershell.clone(),
             base(SPEAK_SCRIPT),
-            Some((powershell, base(VOICES_SCRIPT))),
+            Some((powershell.clone(), base(VOICES_SCRIPT))),
         )
+        .with_outputs_command(Some((powershell, base(OUTPUTS_SCRIPT))))
     }
 }
 
@@ -165,6 +230,10 @@ impl SpeechSynthesizer for ProcessSynthesizer {
             .args(&self.arguments)
             .env("POWERUP_TTS_VOICE", voice.unwrap_or_default())
             .env("POWERUP_TTS_RATE", sapi_rate(rate).to_string())
+            .env(
+                "POWERUP_TTS_OUTPUT",
+                self.output.as_deref().unwrap_or_default(),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -206,6 +275,38 @@ impl SpeechSynthesizer for ProcessSynthesizer {
             None => false,
         }
     }
+
+    /// SAPI's audio outputs. With no outputs command the list is empty
+    /// (the default only); a lister that can't run or fails is an error.
+    fn outputs(&self) -> PlatformResult<Vec<AudioDevice>> {
+        let Some((program, arguments)) = &self.outputs_command else {
+            return Ok(Vec::new());
+        };
+        let mut command = Command::new(program);
+        command
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        no_window(&mut command);
+        let output = command.output().map_err(|error| {
+            PlatformError::Failed(format!("Couldn't list the speakers: {error}"))
+        })?;
+        if !output.status.success() {
+            return Err(PlatformError::Failed(String::from(
+                "Couldn't list the speakers",
+            )));
+        }
+        Ok(parse_outputs(&String::from_utf8_lossy(&output.stdout)))
+    }
+
+    /// The next utterance goes to this SAPI token id; the speak script
+    /// keeps the default when the token is gone.
+    fn set_output(&mut self, uid: Option<&str>) {
+        self.output = uid
+            .map(str::trim)
+            .filter(|uid| !uid.is_empty())
+            .map(str::to_owned);
+    }
 }
 
 impl Drop for ProcessSynthesizer {
@@ -234,5 +335,93 @@ mod tests {
         assert_eq!(voices.len(), 2);
         assert_eq!(voices[1].id, "Microsoft Huihui Desktop");
         assert_eq!(voices[1].language, "zh-CN");
+    }
+
+    #[test]
+    fn outputs_are_read_from_the_listing() {
+        let outputs = parse_outputs(
+            "HKLM\\Speech\\AudioOutput\\{0.0.0.1}\t0\tHeadset (USB Audio)\r\nHKLM\\Speech\\AudioOutput\\{0.0.0.2}\t1\tSpeakers (Realtek)\twith a tab\r\n\r\nbroken line\nonly\t1\n\t1\tno id\nbare\t0\t\n",
+        );
+        assert_eq!(
+            outputs,
+            [
+                AudioDevice {
+                    uid: String::from("HKLM\\Speech\\AudioOutput\\{0.0.0.1}"),
+                    name: String::from("Headset (USB Audio)"),
+                    is_default: false,
+                },
+                AudioDevice {
+                    uid: String::from("HKLM\\Speech\\AudioOutput\\{0.0.0.2}"),
+                    name: String::from("Speakers (Realtek)\twith a tab"),
+                    is_default: true,
+                },
+                AudioDevice {
+                    uid: String::from("bare"),
+                    name: String::from("bare"),
+                    is_default: false,
+                },
+            ]
+        );
+        assert!(parse_outputs("").is_empty());
+    }
+
+    /// The scripts' decoded form, as PowerShell reads `-EncodedCommand`.
+    fn decoded(encoded: &str) -> String {
+        const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut bits = 0u32;
+        let mut count = 0;
+        let mut bytes = Vec::new();
+        for c in encoded.chars().filter(|c| *c != '=') {
+            let value = ALPHABET.find(c).unwrap_or_default() as u32;
+            bits = (bits << 6) | value;
+            count += 6;
+            if count >= 8 {
+                count -= 8;
+                bytes.push((bits >> count) as u8);
+            }
+        }
+        let units: Vec<u16> = bytes
+            .chunks(2)
+            .filter(|pair| pair.len() == 2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    }
+
+    #[test]
+    fn the_scripts_round_trip_and_the_routed_branch_reads_no_xml() {
+        for script in [SPEAK_SCRIPT, VOICES_SCRIPT, OUTPUTS_SCRIPT] {
+            assert_eq!(decoded(&encoded_command(script)), script);
+        }
+        let windows = ProcessSynthesizer::windows();
+        let outputs = windows
+            .outputs_command
+            .as_ref()
+            .map(|(_, arguments)| arguments.last().cloned().unwrap_or_default());
+        assert_eq!(outputs, Some(encoded_command(OUTPUTS_SCRIPT)));
+
+        // The routed branch: SpVoice, the token matched by id from the
+        // environment, the voice by name in a loop, Speak flag 16.
+        assert!(SPEAK_SCRIPT.contains("if ($env:POWERUP_TTS_OUTPUT) {"));
+        assert!(SPEAK_SCRIPT.contains("$t.Id -eq $env:POWERUP_TTS_OUTPUT"));
+        assert!(SPEAK_SCRIPT.contains("$t.GetAttribute('Name') -eq $env:POWERUP_TTS_VOICE"));
+        assert!(SPEAK_SCRIPT.contains("$v.Speak([Console]::In.ReadToEnd(), 16)"));
+        assert!(
+            !SPEAK_SCRIPT.contains("GetVoices(\""),
+            "no voice query string"
+        );
+        // Without a speaker: System.Speech on the default output, as before.
+        let (routed, plain) = SPEAK_SCRIPT.split_once("exit\n}\n").unwrap_or_default();
+        assert!(routed.contains("SAPI.SpVoice"));
+        assert_eq!(
+            plain,
+            "Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+if ($env:POWERUP_TTS_VOICE) { try { $s.SelectVoice($env:POWERUP_TTS_VOICE) } catch { } }
+$s.Rate = [int]$env:POWERUP_TTS_RATE
+$s.SetOutputToDefaultAudioDevice()
+$s.Speak([Console]::In.ReadToEnd())
+"
+        );
     }
 }
