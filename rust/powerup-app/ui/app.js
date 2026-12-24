@@ -1,18 +1,26 @@
-// The window (#171, DESIGN v2.37; v2.59 for the main pane): renders the
-// state from view.js and sends commands over Tauri IPC. Text is only ever
-// set as textContent, so a reply can never become markup. No socket, no
-// fetch: the CSP allows IPC only. The window draws no transcript: the Last
-// reply card, the activity feed and the prompt box.
+// The window (#171, DESIGN v2.37; the Device first layout since v2.72,
+// ADR 0019): renders the state from view.js and sends commands over Tauri
+// IPC. The status header and the session strip, the banners, the Last
+// reply card, the activity feed and the prompt bar are drawn here; the
+// button editor and the settings drawers by settings.js. Text is only
+// ever set as textContent, so a reply can never become markup. No socket,
+// no fetch: the CSP allows IPC only.
 import {
-  emptyState, fromSnapshot, reduce, statusLabel, headerChips,
+  emptyState, fromSnapshot, reduce, statusLabel, headerChips, statusLine,
   canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
   mergeDictation, shortcutFor, inlineMarkdown, activityRows, lastReplyCard, replyCardInput, replyLink,
 } from './view.js';
-import { initSettings, openSettings, refreshSettings, showDownload, showInputLevel, showTestMode } from './settings.js';
+import {
+  initSettings, openSettings, settingsOpen, refreshSettings, showDownload, showInputLevel, showTestMode, showStatus, stopTestMode,
+} from './settings.js';
+import { $, ownDialog, ownDialogOpen, whenOwnDialogCloses } from './dom.js';
 
 const tauri = window.__TAURI__;
-const $ = (id) => document.getElementById(id);
 let state = emptyState();
+// How long after the window's blur test mode is checked again: a select's
+// popup or one of PowerUp's own dialogs may take focus for a moment
+// (DESIGN v2.72 H.4).
+const BLUR_RECHECK_MS = 150;
 
 function send(command) {
   return tauri.core.invoke('command', { command }).catch((error) => console.error(error));
@@ -65,28 +73,6 @@ function markdown(text) {
   });
 }
 
-/** The controller chip's battery (DESIGN v2.64 A), drawn as the macOS
- * BatteryGauge: an outline with a fill (hidden with no reading), its cap,
- * a bolt while charging, and the percent. */
-function batteryNode(battery) {
-  const node = element('span', 'battery');
-  node.title = battery.help;
-  const shell = element('span', 'battery-shell');
-  const fill = element('span', 'battery-fill');
-  fill.dataset.tint = battery.tint;
-  fill.hidden = battery.fraction === null;
-  // CSSOM, which `style-src 'self'` allows (an inline style attribute it
-  // would refuse).
-  fill.style.width = `${Math.max(2, 22 * (battery.fraction ?? 0))}px`;
-  shell.append(fill);
-  node.append(shell, element('span', 'battery-cap'));
-  if (battery.charging) node.append(element('span', 'battery-bolt'));
-  const percent = element('span', 'battery-percent', battery.percent);
-  percent.classList.toggle('unknown', battery.fraction === null);
-  node.append(percent);
-  return node;
-}
-
 /** The Last reply card (DESIGN v2.59 B): what Replay would speak, or the
  * live text while a turn streams, and its Replay/Stop button. Hidden while
  * the project bar stands in for it (built-in mode with no folder). */
@@ -117,24 +103,110 @@ function renderReply() {
   action.dataset.intent = card.replay.intent;
 }
 
-function renderStatus() {
-  const pill = $('status-pill');
-  pill.textContent = statusLabel(state.status);
-  pill.dataset.status = state.status?.status ?? 'noController';
-  const { lead, trail } = headerChips(state.status);
-  const chip = ({ id, label, help, tint, battery }) => {
-    const node = element('span', `chip chip-${id}`, battery ? undefined : label);
+async function chooseProject() {
+  const picked = await ownDialog(() => tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the project folder' }));
+  if (typeof picked === 'string' && picked) send({ type: 'adoptProject', path: picked });
+}
+
+/** The session strip (DESIGN v2.72 A.2): the header chips other than the
+ * mode and the controller, in their pinned order and with their ids. The
+ * project chip opens the folder picker in one click; with no project it
+ * reads "Choose Project Folder…", amber. Rebuilt only when what it shows
+ * changes, never for each streamed delta, so a press on the chip, its
+ * focus and its tooltip hold; a rebuild puts the focus back on it. */
+let drawnStrip = null;
+
+function renderStrip(lead, trail) {
+  const strip = $('session-strip');
+  if (!state.status) {
+    drawnStrip = null;
+    strip.hidden = true;
+    strip.replaceChildren();
+    return;
+  }
+  const shown = [...lead, ...trail].filter((one) => one.id !== 'mode' && one.id !== 'controller');
+  const key = JSON.stringify([shown.map((one) => [one.id, one.label, one.help, one.tint]), Boolean(state.status.projectDir)]);
+  if (key === drawnStrip) return;
+  drawnStrip = key;
+  const chip = ({ id, label, help, tint }) => {
+    const node = id === 'project' ? element('button', `chip chip-${id}`) : element('span', `chip chip-${id}`);
     node.dataset.tint = tint;
     node.title = help;
-    if (battery) {
-      node.classList.add('has-battery');
-      node.append(element('span', 'chip-label', label), batteryNode(battery));
+    const dot = element('span', 'chip-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    node.append(dot, element('span', 'chip-label', label));
+    if (id === 'project') {
+      node.type = 'button';
+      node.dataset.key = 'project-chip';
+      node.title = `${help} — click to choose another folder`;
+      node.addEventListener('click', chooseProject);
     }
     return node;
   };
-  $('chips-lead').replaceChildren(...lead.map(chip));
-  $('chips-trail').replaceChildren(...trail.map(chip));
-  $('project-bar').hidden = Boolean(state.status?.projectDir);
+  const chips = shown.map(chip);
+  if (!state.status.projectDir) {
+    const choose = element('button', 'chip chip-project chip-choose', 'Choose Project Folder…');
+    choose.type = 'button';
+    choose.dataset.key = 'project-chip';
+    choose.title = 'Choose the project folder Claude Code works in';
+    choose.addEventListener('click', chooseProject);
+    chips.unshift(choose);
+  }
+  const hadFocus = strip.contains(document.activeElement) && document.activeElement?.dataset?.key === 'project-chip';
+  strip.replaceChildren(...chips);
+  strip.hidden = chips.length === 0;
+  if (hadFocus) chips.find((node) => node.dataset.key === 'project-chip')?.focus({ preventScroll: true });
+}
+
+/** The status header (DESIGN v2.72 A.1): the dot, the status word and
+ * "<controller>[ · <battery>] → <target>", whose tooltips are the
+ * controller chip's and the mode chip's. */
+function renderStatus() {
+  const status = state.status;
+  const pad = status?.controller ?? {};
+  const { lead, trail } = headerChips(status);
+  const mode = lead.find((one) => one.id === 'mode');
+  const target = mode?.label ?? '';
+  const view = statusLine({
+    status: status?.status ?? 'noController',
+    controllerName: pad.name ?? null,
+    isConnected: Boolean(pad.connected),
+    isDualSense: Boolean(pad.isDualSense),
+    pinnedAwayNote: pad.pinnedAwayNote ?? null,
+    battery: pad.connected ? { level: pad.battery ?? null, charging: Boolean(pad.charging), wired: Boolean(pad.wired) } : null,
+    target,
+    permissionPending: Boolean(state.permission),
+  });
+  $('status-dot').dataset.dot = view.dot;
+  $('status-word').textContent = statusLabel(status);
+  // Redrawn only when it changes, so its tooltips don't flicker.
+  const lineKey = JSON.stringify([view.line, target, view.help, mode?.help ?? '']);
+  if (lineKey !== drawnLine) {
+    drawnLine = lineKey;
+    const cut = Math.max(0, view.line.length - target.length);
+    const device = element('span', 'status-device', view.line.slice(0, cut));
+    device.title = view.help;
+    const where = element('span', 'status-target', view.line.slice(cut));
+    where.title = mode?.help ?? '';
+    $('status-line').replaceChildren(device, where);
+  }
+  renderStrip(lead, trail);
+  $('project-bar').hidden = Boolean(status?.projectDir);
+  renderSend();
+  // The editor and the Feedback drawer follow the status, not each event.
+  const pending = Boolean(state.permission);
+  if (status !== shownStatus || pending !== shownPending) {
+    shownStatus = status;
+    shownPending = pending;
+    showStatus(status, pending);
+  }
+}
+
+let shownStatus;
+let shownPending;
+let drawnLine = null;
+
+function renderSend() {
   $('send').disabled = !canSend($('prompt').value, state.status);
 }
 
@@ -196,7 +268,7 @@ function render() {
 
 let noticeTimer = null;
 
-/** A brief notice over the prompt box (a cancelled recording). */
+/** A brief notice, drawn as a toast (a cancelled recording). */
 function showNotice(text) {
   const notice = $('notice');
   notice.textContent = text;
@@ -210,7 +282,7 @@ function submitPrompt() {
   if (!canSend(prompt.value, state.status)) return;
   intent('sendPrompt', prompt.value.trim());
   prompt.value = '';
-  renderStatus();
+  renderSend();
 }
 
 function wire() {
@@ -221,7 +293,7 @@ function wire() {
       submitPrompt();
     }
   });
-  $('prompt').addEventListener('input', renderStatus);
+  $('prompt').addEventListener('input', renderSend);
   $('mic').addEventListener('click', () => send({ type: 'toggleVoice', mode: 'draft' }));
   document.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
@@ -230,9 +302,12 @@ function wire() {
     event.preventDefault();
     if (shortcut === 'dictateToggle') send({ type: 'toggleVoice', mode: 'draft' });
     else if (shortcut === 'talkToggle') send({ type: 'toggleVoice', mode: 'send' });
+    // The prompt bar is inert behind an open drawer: Ctrl+Enter and
+    // Ctrl+N wait for it to close.
+    else if ((shortcut === 'newSession' || shortcut === 'sendDraft') && settingsOpen()) return;
     else if (shortcut === 'newSession') intent('newSession');
     else if (shortcut === 'sendDraft') submitPrompt();
-    else if (shortcut === 'openSettings') openSettings();
+    else if (shortcut === 'openSettings') openSettings(null);
   });
   // The same intents as the pad's Replay and Stop Speaking.
   $('reply-action').addEventListener('click', () => {
@@ -248,18 +323,34 @@ function wire() {
     if (path) send({ type: 'adoptProject', path });
   };
   $('project-use').addEventListener('click', useFolder);
-  $('project-choose').addEventListener('click', async () => {
-    const picked = await tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the project folder' });
-    if (typeof picked === 'string' && picked) send({ type: 'adoptProject', path: picked });
-  });
+  $('project-choose').addEventListener('click', chooseProject);
   $('project-path').addEventListener('keydown', (event) => {
     if (isSendKey(event)) useFolder();
   });
 }
 
+/** Test mode ends when the window loses focus (DESIGN v2.72 H.4): on the
+ * window's blur, checked again a moment later so a select's popup doesn't
+ * end it. One of PowerUp's own folder pickers doesn't either: while it is
+ * open the blur is ignored, and the window is checked once it closes. */
+async function watchFocus() {
+  const recheck = () => setTimeout(() => {
+    if (!ownDialogOpen() && !document.hasFocus()) stopTestMode();
+  }, BLUR_RECHECK_MS);
+  whenOwnDialogCloses(recheck);
+  try {
+    await tauri.event.listen('tauri://blur', () => {
+      if (!ownDialogOpen()) recheck();
+    });
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function start() {
   wire();
   initSettings(tauri, send);
+  watchFocus();
   await tauri.event.listen('ui-event', ({ payload }) => {
     if (payload?.type === 'settingsChanged') {
       refreshSettings();
