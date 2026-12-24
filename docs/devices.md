@@ -50,10 +50,13 @@ Write a JSON file describing the device and drop it in your profiles folder:
 | OS | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/PowerUp/Profiles/` |
+| Windows | `%APPDATA%\PowerUp\Profiles\` |
+| Linux | `$XDG_CONFIG_HOME/PowerUp/Profiles/`, or `~/.config/PowerUp/Profiles/` when `XDG_CONFIG_HOME` isn't set |
 
-Windows and Linux get their folders with those apps.
-
-Then press **Rescan** in Settings → Plugins. The format, the match rules
+Then press **Rescan** in Settings → Plugins, where **Show Folder** opens
+the folder (and makes it the first time). On every OS a file profile is
+listed and its layout can be edited, but it doesn't attach to a connected
+device yet: a pad still uses its built-in profile. The format, the match rules
 and a full example are in [Device profile files](profiles.md). The
 [JSON Schema](profile-schema.json) lets your editor check the file as you
 type.

@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.59) say how each piece is built.
+later Tauri addenda (through v2.60) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -64,12 +64,12 @@ Status:
 | Devices → Registered Devices | — | Not yet | |
 | Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
 | Devices → Media Keys | — | Not yet | |
-| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable) | Settings → Plugins, the same inventory | Done; no profiles folder or registered devices yet (no profile files or protocol listener in this app), and the ACP harnesses show as unavailable until this app runs ACP agents | Turn Xbox off: its Buttons tab goes; Media Keys shows why it is unavailable; the ACP harnesses show why they are unavailable |
+| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable; the profiles folder's path, Show Folder, Rescan) | Settings → Plugins, the same inventory and the same Profiles header (DESIGN v2.60) | Done; no registered devices yet (the listener takes no device registrations), and the ACP harnesses show as unavailable until this app runs ACP agents | Turn Xbox off: its Buttons tab goes; Media Keys shows why it is unavailable; the ACP harnesses show why they are unavailable; drop a broken `.json` in the profiles folder and press Rescan: its error shows; Show Folder opens the folder |
 | Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows: SAPI; Linux: speech-dispatcher) | Test Voice speaks |
 | Voice → Summarize long replies | — | Not yet | |
 | Voice → Voice Quality (system voice settings) | — | N/A | |
 | Voice → Speech Recognition (language, on-device) | Language and whisper.cpp models with Download | Differs: always on-device | Download shows progress |
-| Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys) | Buttons (DualSense, Xbox, Other gamepad, Keys) | Differs: no Media Keys tab | Rebind a button, press it |
+| Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys) | Buttons (DualSense, Xbox, Other gamepad, Keys, then a tab for each profiles-folder file) | Differs: no Media Keys tab; each loaded profile file gets a tab with its default layout (the macOS mapping window shows only the built-ins and the active registered device) | Rebind a button, press it; drop a valid profile file, Rescan: its tab shows its default layout, and turning it off in Plugins hides the tab |
 | Buttons: the picture editor (click a control; Start from…, Send now, the empty-prompt warning; Show as list) | Buttons: the same picture and editor, from the core's Pictures | Done; Keys shows F13–F20 on macOS and F13–F24 here | Click ✕ (or A) on the picture, change its action, press it; Show as list lists the same controls |
 | Buttons: Test buttons (presses shown, nothing sent; off when the tab or window goes) | Buttons: the same switch, line and lit controls | Done | Turn it on, press R2 then L2: both light, "Would cancel both recordings", nothing recorded, no rumble |
 | Feedback → Haptics, Light bar | Same | Done | Only the slot's pad lights up |
