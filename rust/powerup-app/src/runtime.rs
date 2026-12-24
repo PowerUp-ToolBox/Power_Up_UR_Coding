@@ -1072,6 +1072,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         Snapshot {
             entries: self.entries.clone(),
             live: self.live.clone(),
+            last_reply: self.last_reply.clone(),
             status: self.status(),
             permission: self.pending.as_ref().map(UiPermission::from),
             voice: self.voice,
@@ -1118,6 +1119,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .session
                 .remote_focus_label()
                 .filter(|_| self.is_remote()),
+            tts_enabled: self.config.tts_enabled,
         }
     }
 
@@ -1429,7 +1431,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                         out.push(UiEvent::Live { text: String::new() });
                     }
                 }
-                SessionEffect::SetLastReply(text) => self.last_reply = text,
+                SessionEffect::SetLastReply(text) => {
+                    // The Last reply card shows what Replay speaks (DESIGN
+                    // v2.59).
+                    if self.last_reply != text {
+                        self.last_reply = text;
+                        out.push(UiEvent::LastReply {
+                            text: self.last_reply.clone(),
+                        });
+                    }
+                }
                 SessionEffect::PendingPermissionChanged(pending) => {
                     out.push(UiEvent::Permission {
                         pending: pending.as_ref().map(UiPermission::from),
@@ -2342,7 +2353,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     let label = label.unwrap_or_else(|| self.activity_target().remote);
                     let entry = activity::delivery_failed_entry(&label, error);
                     self.record_activity(entry, &mut out);
-                    self.append(TranscriptKind::Error, text, &mut out);
+                    // That line is the failure's; the note makes no second.
+                    self.append_note(TranscriptKind::Error, text, false, &mut out);
                     self.error_haptic();
                 }
             }
@@ -2526,6 +2538,21 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     fn append(&mut self, kind: TranscriptKind, text: &str, out: &mut Vec<UiEvent>) {
+        self.append_note(kind, text, true, out);
+    }
+
+    /// Appends one note to the transcript. An Error note made while no
+    /// press is open is also its own failure line in the activity feed
+    /// (DESIGN v2.59 F), since the window draws no transcript;
+    /// `error_line: false` is for a remote delivery failure, which
+    /// records its own line.
+    fn append_note(
+        &mut self,
+        kind: TranscriptKind,
+        text: &str,
+        error_line: bool,
+        out: &mut Vec<UiEvent>,
+    ) {
         let text = text.trim();
         if text.is_empty() {
             return;
@@ -2535,6 +2562,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             kind,
             text: text.to_owned(),
         });
+        if kind == TranscriptKind::Error && error_line && self.activity_steps.is_none() {
+            if let Some(entry) =
+                activity::error_note_entry(&self.activity_target(), self.is_remote(), text)
+            {
+                self.record_activity(entry, out);
+            }
+        }
         let entry = TranscriptEntry {
             id: new_uuid(),
             kind,

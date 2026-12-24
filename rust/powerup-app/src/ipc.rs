@@ -270,11 +270,14 @@ pub struct UiVoice {
 }
 
 /// The intents a command may name: the ones the session runs, by their
-/// Swift case names. The voice, speech and window intents come with their
-/// screens (#172 onwards); until then they are not commands.
+/// Swift case names, and the Last reply card's Replay and Stop (DESIGN
+/// v2.59), which the runtime carries out as it does for the pad. The voice
+/// and window intents are other commands (`toggleVoice`) or none.
 pub fn intent_from_command(name: &str, text: Option<&str>) -> Option<Intent> {
     Some(match name {
         "sendPrompt" => Intent::SendPrompt(text?.to_owned()),
+        "replayLastReply" => Intent::ReplayLastReply,
+        "stopSpeaking" => Intent::StopSpeaking,
         "approve" => Intent::Approve,
         "reject" => Intent::Reject,
         "interrupt" => Intent::Interrupt,
@@ -286,12 +289,12 @@ pub fn intent_from_command(name: &str, text: Option<&str>) -> Option<Intent> {
     })
 }
 
-/// One transcript bubble.
+/// One transcript entry. The window doesn't draw them since DESIGN v2.59;
+/// the events stay, pinned by `tests/ipc.rs`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UiEntry {
     pub id: String,
-    /// `user`, `assistant`, `tool`, `system` or `error`: the five bubble
-    /// kinds.
+    /// `user`, `assistant`, `tool`, `system` or `error`.
     pub kind: &'static str,
     pub text: String,
     /// Seconds since 1970.
@@ -341,6 +344,8 @@ pub struct UiStatus {
     /// The read-back focus chip's name (remote mode, a focus set): the
     /// focused session's folder (DESIGN v2.58).
     pub remote_focus: Option<String>,
+    /// Spoken replies on: the Last reply card's caption (DESIGN v2.59).
+    pub tts_enabled: bool,
 }
 
 /// The controller chip's state. Until controllers reach this app (#175)
@@ -568,16 +573,22 @@ impl From<&PendingPermission> for UiPermission {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum UiEvent {
-    /// A bubble was added.
+    /// A transcript entry was added.
     Entry {
         entry: UiEntry,
     },
-    /// The scrollback was replaced (a project's history restored).
+    /// The kept transcript was replaced (a project's history restored).
     Transcript {
         entries: Vec<UiEntry>,
     },
-    /// The streamed reply so far; empty clears it.
+    /// The streamed reply so far; empty clears it. The Last reply card
+    /// shows it while Claude is working (DESIGN v2.59).
     Live {
+        text: String,
+    },
+    /// What Replay Last Reply speaks changed: the Last reply card's text
+    /// (DESIGN v2.59).
+    LastReply {
         text: String,
     },
     Status {
@@ -662,6 +673,10 @@ impl From<&powerup_core::activity::ActivityEntry> for UiActivity {
 pub struct Snapshot {
     pub entries: Vec<UiEntry>,
     pub live: String,
+    /// What Replay Last Reply speaks (DESIGN v2.59). Snapshot has no
+    /// `rename_all`, so the name is spelled out.
+    #[serde(rename = "lastReply")]
+    pub last_reply: String,
     pub status: UiStatus,
     pub permission: Option<UiPermission>,
     pub voice: UiVoice,
@@ -759,6 +774,8 @@ mod tests {
             Intent::CycleModel,
             Intent::CycleEffort,
             Intent::CyclePermissionMode,
+            Intent::ReplayLastReply,
+            Intent::StopSpeaking,
         ] {
             assert_eq!(intent_from_command(intent.name(), None), Some(intent));
         }
@@ -778,6 +795,13 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
             r#"{"type":"live","text":"Hel"}"#
+        );
+        let event = UiEvent::LastReply {
+            text: String::from("Hi there."),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"lastReply","text":"Hi there."}"#
         );
         let event = UiEvent::InputLevel {
             level: Some(0.5),
