@@ -1,23 +1,58 @@
-/* The macOS app's look (Theme in ComponentViews.swift): a deep navy
-   background, translucent cards, the status colors of the light bar. */
+/* The Device first look (ADR 0019, DESIGN v2.72 B): dark and minimal,
+   built around the device. Every colour is a --pu-* token; the text
+   colours are at least 4.5:1 and the non-text indicators at least 3:1 on
+   every surface they sit on. */
 :root {
-  --accent: #3b82f6;
-  --accent-bright: #72a3ff;
-  --bg-top: #0b0e18;
-  --bg-bottom: #030409;
-  --card: rgba(255, 255, 255, 0.045);
-  --card-raised: rgba(255, 255, 255, 0.07);
-  --stroke: rgba(255, 255, 255, 0.08);
-  --text: rgba(255, 255, 255, 0.93);
-  --text-2: rgba(255, 255, 255, 0.58);
-  --text-3: rgba(255, 255, 255, 0.34);
-  --danger: #ff4a52;
-  --success: #33d985;
-  --amber: #ff9e26;
-  --violet: #a659ff;
+  --pu-window: #111316;
+  --pu-drawer: #16181D;
+  --pu-card: #1B1E23;
+  --pu-divider: #23262C;
+  --pu-device-body: #23272E;
+  --pu-hover: #262A31;
+  --pu-card-border: #2C3037;
+  --pu-key-mapped: #2E333B;
+  --pu-control-border: #6B717A;
+  --pu-key-border: #7A808A;
+  --pu-dot-idle: #80868B;
+  --pu-text: #F2F2F2;
+  --pu-text-strong: #FFFFFF;
+  --pu-text-pill: #E6E8EB;
+  --pu-text-muted: #C4C8CE;
+  --pu-text-2: #A3A8B0;
+  --pu-text-on-light: #3C4043;
+  --pu-accent: #2F6FEB;
+  --pu-accent-text: #7FA6FF;
+  --pu-accent-wash: #1E2A44;
+  --pu-warn-bg: #2A2113;
+  --pu-warn-border: #9A7428;
+  --pu-warn-text: #F7C978;
+  --pu-positive: #7FE0A8;
+  --pu-ready: #34C778;
+  --pu-listening: #F06A6A;
+  --pu-working: #F0A35E;
+  --pu-speaking: #9B83F0;
+  --pu-scrim: rgba(0, 0, 0, 0.55);
+  --pu-mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
+
+  /* The old names, kept while the layout moves over (removed after it). */
+  --accent: var(--pu-accent);
+  --accent-bright: var(--pu-accent-text);
+  --bg-top: var(--pu-window);
+  --bg-bottom: var(--pu-window);
+  --card: var(--pu-card);
+  --card-raised: var(--pu-hover);
+  --stroke: var(--pu-card-border);
+  --text: var(--pu-text);
+  --text-2: var(--pu-text-2);
+  --text-3: var(--pu-text-2);
+  --danger: var(--pu-listening);
+  --success: var(--pu-ready);
+  --amber: var(--pu-working);
+  --violet: var(--pu-speaking);
   color-scheme: dark;
   /* Latin first, then Han in the Chinese fonts; the Japanese and Korean
-     fonts after them supply kana and Hangul (CJK check, #176). */
+     fonts after them supply kana and Hangul (CJK check, #176). System
+     fonts only: nothing is loaded from the network. */
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans CJK SC",
     "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo UI", "Noto Sans CJK KR",
     "Malgun Gothic", sans-serif;
@@ -302,7 +337,7 @@ button.small { padding: 3px 10px; font-size: 12px; }
   display: flex;
   flex-direction: column;
   border-radius: 14px;
-  background: linear-gradient(180deg, #121726, #0a0d16);
+  background: var(--pu-drawer);
   border: 1px solid var(--stroke);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
@@ -373,7 +408,7 @@ button.small { padding: 3px 10px; font-size: 12px; }
 .mapping-picture { display: grid; grid-template-columns: minmax(0, 3fr) minmax(200px, 2fr); gap: 14px; align-items: start; }
 .picture { width: 100%; height: auto; display: block; }
 /* Opaque, so the shell drawn over the grips hides their tops. */
-.picture-body { fill: #151926; stroke: var(--text-2); stroke-width: 1.5; }
+.picture-body { fill: var(--pu-device-body); stroke: var(--text-2); stroke-width: 1.5; }
 .picture-control { cursor: pointer; outline: none; }
 .picture-shape { fill: var(--card-raised); stroke: var(--text-2); stroke-width: 1; }
 .picture-label { fill: var(--text); pointer-events: none; user-select: none; }
