@@ -179,6 +179,14 @@ came from the session you just left. After a relaunch it is empty until the
 next reply. Earlier replies and tool lines aren't shown:
 they are in the [transcript file](configuration.md#transcript-history).
 
+The reply is drawn with its inline formatting: bold, italics, `code`,
+strikethrough and links. A link to a web page (an `http` or `https`
+address, including a bare address the reply typed) opens in your default
+browser when you click it; on Windows and Linux you can also Tab to it and
+press Enter. Any other kind of link (a file, an e-mail address, a custom
+app's link) shows its address when you hover over it and does nothing,
+so a reply can never open something on your computer.
+
 The **All Buttons…** button under the
 Controls card (left sidebar) opens a full cheat-sheet sheet listing every
 button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
@@ -477,8 +485,9 @@ Each cycle announces what changed as a spoken phrase (e.g. "Effort: high")
 when TTS is on, and always logs a note in the transcript file. The current
 model, effort, and permission mode are also shown live as capsule chips in
 the **top info bar** — the strip across the top of the window, above the
-Last reply card, that also shows the controller's name/battery and the
-session status pill — so a controller-driven change is visible at a glance
+Last reply card, that also shows the controller's name and battery (on
+Windows and Linux a DualSense reports its battery; another pad shows
+"--%") and the session status pill — so a controller-driven change is visible at a glance
 and updates the instant it happens. If the CLI rejects a change, PowerUp
 reverts the setting and shows the error in the Activity feed rather than
 leaving the app and the session out of sync.

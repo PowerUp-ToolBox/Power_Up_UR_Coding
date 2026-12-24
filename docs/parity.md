@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.63) say how each piece is built.
+later Tauri addenda (through v2.64) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -18,14 +18,14 @@ Status:
 |---|---|---|---|
 | Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code; in remote mode "Remote · cmux ws 3", "Remote · WindowsTerminal" or "Remote · frontmost" |
 | Focus chip (remote read-back focus) | Header chip after the mode chip | Done (DESIGN v2.58) | With the hooks installed and Cycle Session Focus mapped, focus a session: the chip names its folder |
-| Controller chip: name, dot, battery | Header chip (name, tooltip); battery in the status data | Differs: no battery gauge drawn yet | Pad name appears when it connects |
+| Controller chip: name, dot, battery | Header chip: name, tooltip and battery gauge | Done (DESIGN v2.64; a DualSense reports its battery, an Xbox or other pad shows "--%", as does a DualSense on Linux without the udev rule) | Pad name appears when it connects; with a DualSense the gauge shows a percent within a moment, a bolt while it charges, amber under 35% and red under 15% |
 | Status pill | Header pill | Done | Ready → Listening → Claude is working → Speaking |
 | Model, effort, permission chips | Header chips | Done | Effort "max" reads "ultra"; bypass is red |
 | Cost chip (hidden when not reported) | Header chip | Done | Shows dollars after a Claude turn |
 | Remote Accessibility warning banner | — | N/A: no Accessibility permission here; Settings → Remote says under each target kind whether it works | |
 | Permission banner (Allow → Confirm when armed) | Banner under the header | Done (ACP agents not in this app yet, so it can't show yet) | Destructive request: Confirm on the second press |
 | Last reply card (what Replay speaks; "Replying…" with the live text; Replay/Stop) | Same card under the header | Done (DESIGN v2.59) | Send a prompt: "Replying…" while it streams, then "Last reply"; Replay reads it, Stop while speaking; with the hooks installed a remote Stop fills it with "From the Claude Code session in your terminal."; switching the control mode empties it |
-| Inline Markdown in the Last reply card | One level: bold, italics, code, strikethrough, links | Differs: links aren't opened on click | `**bold**` and `` `code` `` render |
+| Inline Markdown in the Last reply card | Bold, italics, code, strikethrough, links (titles, `<…>` and bare addresses), references, images as their text | Differs: one level only, so a style inside a style (`**a *b* c**`, a link in bold) shows as typed, where macOS nests them; rarer named references (`&frac58;`) show as typed (DESIGN v2.64 D). On both apps only a web link opens | `**bold**` and `` `code` `` render; clicking an https link opens the default browser, and Enter on it when focused; a `file:` or `mailto:` link does nothing |
 | No-project card | Project bar with Choose… and a path box | Done | Choose… opens the folder dialog |
 | Sidebar: Controls card (the button layout) | Settings → Buttons | Differs: no sidebar | |
 | Activity feed in the main pane, always open (the last 20 presses, where each went, hook statuses, errors outside a press) | Same, under the Last reply card | Differs: an unmapped F13–F24 key says "has no job yet", because this app takes all twelve keys (a Mac's tap only listens, so it adds no line) | Press D-Pad Up: "D-Pad Up · Send prompt → sent … to Claude Code"; press the PS button: "has no job yet"; in remote mode a press names the target ("cmux ws 3"); with the hooks installed a remote Stop adds "Claude Code · <folder> → finished"; a path that isn't a folder in the project bar (Windows/Linux) or a Claude turn that ends with an error adds an amber "Claude Code · …" line |
