@@ -9625,6 +9625,13 @@ driver that owns its process.
 - `context()` fills `acp` from the driver's snapshot (`supports_effort:
   false`), and, while `harnessKind` is `acp`, `acp_agent_command` from
   `agent_launch(acpAgent, acpCustomCommand)` and C with `host.resolve`.
+  Only `feed`'s contexts reuse the last answer, kept for the same
+  `acpAgent` and `acpCustomCommand` and cleared by an ACP start or a new
+  agent environment, so a streaming reply doesn't walk PATH (PATH ×
+  PATHEXT on Windows) for every chunk under the runtime's lock. Every
+  other context (a command, an intent, a hook) looks again, so an agent
+  installed while PowerUp runs is found by the next message. `tests/acp.rs`
+  `a_streaming_reply_doesnt_look_the_agent_up_for_every_chunk` pins it.
 - `poll()` keeps the order the earlier tickets set (controllers, the slot,
   timers, read-back) and then `poll_harnesses`: both drivers `tick`, the
   host is polled once, and each event goes to the driver that `owns()` it.

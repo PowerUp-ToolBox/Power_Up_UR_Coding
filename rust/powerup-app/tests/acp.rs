@@ -17,7 +17,10 @@ use powerup_core::platform::acp_driver::AgentEnvironment;
 use powerup_core::platform::mock::{
     Call, MockAudioInput, MockControllers, MockInputMeter, MockProcesses, MockSynthesizer,
 };
-use powerup_core::platform::{ConnectedDevice, ControllerEvent, ProcessEvent};
+use powerup_core::platform::{
+    ConnectedDevice, ControllerEvent, PlatformResult, ProcessEvent, ProcessHost, ProcessId,
+    ProcessSpec,
+};
 use serde_json::{json, Value};
 
 type Test =
@@ -102,6 +105,12 @@ fn agent_says(runtime: &mut Test, process: u64, text: &str) -> Vec<Value> {
 }
 
 fn status(runtime: &Test) -> Value {
+    serde_json::to_value(runtime.status()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn status_of<P: ProcessHost>(
+    runtime: &Runtime<P, MockAudioInput, MockControllers, MockSynthesizer, MockInputMeter>,
+) -> Value {
     serde_json::to_value(runtime.status()).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -521,4 +530,104 @@ fn an_unexpected_exit_is_shown_and_the_header_reads_stopped() {
         shown.iter().any(|text| text.contains("out of credits")),
         "{shown:?}"
     );
+}
+
+/// The core's mock host, counting how often a program is looked up.
+#[derive(Default)]
+struct CountingHost {
+    inner: MockProcesses,
+    lookups: std::cell::Cell<usize>,
+}
+
+impl ProcessHost for CountingHost {
+    fn resolve(&self, program: &str) -> Option<PathBuf> {
+        self.lookups.set(self.lookups.get() + 1);
+        self.inner.resolve(program)
+    }
+    fn spawn(&mut self, spec: &ProcessSpec) -> PlatformResult<ProcessId> {
+        self.inner.spawn(spec)
+    }
+    fn write(&mut self, process: ProcessId, bytes: &[u8]) -> PlatformResult<()> {
+        self.inner.write(process, bytes)
+    }
+    fn close_stdin(&mut self, process: ProcessId) {
+        self.inner.close_stdin(process);
+    }
+    fn terminate(&mut self, process: ProcessId) {
+        self.inner.terminate(process);
+    }
+    fn poll(&mut self) -> Vec<ProcessEvent> {
+        self.inner.poll()
+    }
+}
+
+type Counted =
+    Runtime<CountingHost, MockAudioInput, MockControllers, MockSynthesizer, MockInputMeter>;
+
+fn counted_says(runtime: &mut Counted, text: &str) {
+    runtime.host.inner.events.push_back(ProcessEvent::Stdout {
+        process: 1,
+        bytes: text.as_bytes().to_vec(),
+    });
+    runtime.poll();
+}
+
+fn counted_command(runtime: &mut Counted, json: Value) {
+    let command: UiCommand = serde_json::from_value(json).unwrap_or_else(|e| panic!("{e}"));
+    runtime.command(command);
+}
+
+#[test]
+fn a_streaming_reply_doesnt_look_the_agent_up_for_every_chunk() {
+    let folder =
+        std::env::temp_dir().join(format!("powerup-app-acp-lookups-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let config = AppConfig {
+        project_dir: placed_folder(&folder.to_string_lossy()),
+        tts_enabled: false,
+        harness_kind: String::from("acp"),
+        acp_agent: String::from("opencode"),
+        ..AppConfig::default()
+    };
+    let mut host = CountingHost::default();
+    host.inner.programs = BTreeMap::from([
+        (String::from("claude"), PathBuf::from("/fake/claude")),
+        (String::from("opencode"), PathBuf::from("/opt/oc/opencode")),
+    ]);
+    let platform = Platform {
+        processes: host,
+        audio: MockAudioInput::default(),
+        controllers: MockControllers::default(),
+        speech: MockSynthesizer::default(),
+        meter: MockInputMeter::default(),
+    };
+    let mut runtime: Counted = Runtime::with_platform(platform, config, None);
+    runtime.launch();
+    counted_says(&mut runtime, INITIALIZED);
+    counted_says(&mut runtime, SESSION);
+    counted_command(
+        &mut runtime,
+        json!({"type": "intent", "name": "sendPrompt", "text": "hello"}),
+    );
+    assert_eq!(status_of(&runtime)["harnessState"], "working");
+
+    let before = runtime.host.lookups.get();
+    let chunk = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"mock-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"word \"}}}}\n";
+    for _ in 0..200 {
+        counted_says(&mut runtime, chunk);
+    }
+    let during = runtime.host.lookups.get() - before;
+    assert!(
+        during <= 1,
+        "at most one lookup for the reply, not one per chunk: {during}"
+    );
+
+    // A person's command looks again, so an agent installed meanwhile is
+    // found (`the_agent_and_its_command_come_from_settings` pins the spawn).
+    let before = runtime.host.lookups.get();
+    counted_command(
+        &mut runtime,
+        json!({"type": "intent", "name": "stopSpeaking"}),
+    );
+    assert!(runtime.host.lookups.get() > before);
 }

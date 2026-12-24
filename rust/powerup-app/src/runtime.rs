@@ -471,6 +471,14 @@ pub struct Platform<P, A, C, S, M = NoMeter> {
     pub meter: M,
 }
 
+/// `Runtime::agent_command_cache`'s entry: the lookup's answer and what
+/// it was found for.
+struct AgentCommandCache {
+    agent: String,
+    custom_command: String,
+    command: Option<Vec<String>>,
+}
+
 /// The session, the Claude driver, the microphone, the Controller slot,
 /// the voice and what the window shows.
 pub struct Runtime<
@@ -638,6 +646,12 @@ pub struct Runtime<
     /// process's own; tests leave it empty, so nothing depends on the
     /// machine.
     agent_environment: AgentEnvironment,
+    /// The ACP agent's command as the last harness event's context found
+    /// it, keyed on the agent and custom command it was found for, so a
+    /// streaming reply doesn't walk PATH for every chunk. Only `feed`
+    /// reads it; every other context looks again, and an ACP start or a
+    /// new environment clears it.
+    agent_command_cache: Option<AgentCommandCache>,
     entries: Vec<UiEntry>,
     live: String,
     pending: Option<PendingPermission>,
@@ -754,6 +768,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             driver: ClaudeDriver::new(format!("powerup-app-{}", std::process::id())),
             acp: None,
             agent_environment: AgentEnvironment::default(),
+            agent_command_cache: None,
             entries: Vec::new(),
             live: String::new(),
             pending: None,
@@ -901,6 +916,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// process's own before `launch`.
     pub fn set_agent_environment(&mut self, environment: AgentEnvironment) {
         self.agent_environment = environment;
+        self.agent_command_cache = None;
     }
 
     /// The harness kind Settings chose.
@@ -925,7 +941,33 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         )
     }
 
+    /// `acp_agent_command`, from the cache when it was found for the same
+    /// agent and custom command (`feed` only).
+    fn cached_acp_agent_command(&mut self) -> Option<Vec<String>> {
+        if self.active_kind() != HarnessKind::Acp {
+            return None;
+        }
+        if let Some(cache) = &self.agent_command_cache {
+            if cache.agent == self.config.acp_agent
+                && cache.custom_command == self.config.acp_custom_command
+            {
+                return cache.command.clone();
+            }
+        }
+        let command = self.acp_agent_command();
+        self.agent_command_cache = Some(AgentCommandCache {
+            agent: self.config.acp_agent.clone(),
+            custom_command: self.config.acp_custom_command.clone(),
+            command: command.clone(),
+        });
+        command
+    }
+
     fn context(&self) -> SessionContext {
+        self.context_with(self.acp_agent_command())
+    }
+
+    fn context_with(&self, acp_agent_command: Option<Vec<String>>) -> SessionContext {
         let claude = self.driver.snapshot();
         SessionContext {
             settings: session_settings(&self.config),
@@ -944,7 +986,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     supports_effort: false,
                 }
             }),
-            acp_agent_command: self.acp_agent_command(),
+            acp_agent_command,
             now: seconds_since_1970() - SECONDS_FROM_1970_TO_2001,
         }
     }
@@ -2048,7 +2090,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// harness's.
     fn feed(&mut self, kind: HarnessKind, events: Vec<HarnessEvent>, out: &mut Vec<UiEvent>) {
         for event in events {
-            let effects = self.session.harness_event(&self.context(), kind, event);
+            let command = self.cached_acp_agent_command();
+            let context = self.context_with(command);
+            let effects = self.session.harness_event(&context, kind, event);
             self.carry_out(effects, out);
         }
     }
@@ -2082,6 +2126,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     harness: HarnessKind::Acp,
                     configuration,
                 } => {
+                    // A fresh session: its own events look the command up again.
+                    self.agent_command_cache = None;
                     let environment = self.agent_environment.clone();
                     let acp = self.acp.get_or_insert_with(AcpDriver::new);
                     let events = acp.start(&mut self.host, &configuration, &environment);
