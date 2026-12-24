@@ -84,6 +84,12 @@ pub enum UiCommand {
     /// Settings → Remote → Read-back's Remove Hooks: only PowerUp's
     /// entries go.
     RemoveHooks,
+    /// Settings → Plugins' Rescan: read the profiles folder again (DESIGN
+    /// v2.60).
+    RescanProfiles,
+    /// Settings → Plugins' Show Folder: the profiles folder, made if
+    /// missing, opened by the system (DESIGN v2.60).
+    ShowProfilesFolder,
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -164,6 +170,8 @@ pub struct UiProfile {
     /// The profile drawn as plain shapes (DESIGN v2.54), or null when it has
     /// none: the editor then shows the list.
     pub picture: Option<ProfilePicture>,
+    /// `builtIn`, or `file` for one from the profiles folder (DESIGN v2.60).
+    pub source: &'static str,
 }
 
 /// Settings → Buttons' test mode (DESIGN v2.55): the test hold's owner,
@@ -401,6 +409,12 @@ pub struct UiSettings {
     pub bluetooth_problem: Option<String>,
     /// Why Play Test Sound last failed.
     pub speaker_problem: Option<String>,
+    /// Settings → Plugins' profiles folder (DESIGN v2.60): its path (null
+    /// with no store), whether Show Folder works here, and why it last
+    /// failed.
+    pub profiles_folder: Option<String>,
+    pub can_show_profiles_folder: bool,
+    pub profiles_folder_problem: Option<String>,
     /// Settings → Remote: which target kinds work here, and cmux as last
     /// checked (DESIGN v2.56).
     pub remote: UiRemote,
@@ -717,6 +731,10 @@ mod tests {
         assert_eq!(command, UiCommand::SetTestMode { on: true });
         let command: UiCommand = serde_json::from_str(r#"{"type":"refreshRemote"}"#).unwrap();
         assert_eq!(command, UiCommand::RefreshRemote);
+        let command: UiCommand = serde_json::from_str(r#"{"type":"rescanProfiles"}"#).unwrap();
+        assert_eq!(command, UiCommand::RescanProfiles);
+        let command: UiCommand = serde_json::from_str(r#"{"type":"showProfilesFolder"}"#).unwrap();
+        assert_eq!(command, UiCommand::ShowProfilesFolder);
         let command: UiCommand = serde_json::from_str(
             r#"{"type":"updateSettings","changes":[{"key":"remoteAppBundleId","value":"wezterm-gui"},{"key":"remoteCmuxWorkspace","value":null}]}"#,
         )

@@ -120,6 +120,43 @@ fn bluetooth(app: &AppHandle) {
     }
 }
 
+/// Whether Show Folder works here (DESIGN v2.60 E): always on Windows, on
+/// Linux when `xdg-open` or `gio` is installed, nowhere else.
+#[cfg(windows)]
+fn can_show_profiles_folder() -> bool {
+    true
+}
+#[cfg(target_os = "linux")]
+fn can_show_profiles_folder() -> bool {
+    powerup_platform_linux::bluetooth::can_open()
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn can_show_profiles_folder() -> bool {
+    false
+}
+
+/// Opens a folder in the system's file manager.
+#[cfg(target_os = "linux")]
+fn open_folder(path: &std::path::Path) -> powerup_core::platform::PlatformResult<()> {
+    powerup_platform_linux::bluetooth::open_target(path.as_os_str())
+}
+#[cfg(not(target_os = "linux"))]
+fn open_folder(path: &std::path::Path) -> powerup_core::platform::PlatformResult<()> {
+    powerup_platform_windows::devices::open_folder(path)
+}
+
+/// Opens the profiles folder off the runtime's lock; a failure is shown
+/// in Settings → Plugins.
+fn profiles_folder(app: &AppHandle, path: &std::path::Path) {
+    if let Err(error) = open_folder(path) {
+        let events = match app.state::<Shared>().lock() {
+            Ok(mut runtime) => runtime.profiles_folder_failed(error.to_string()),
+            Err(_) => return,
+        };
+        emit(app, events);
+    }
+}
+
 /// The window went to the tray or came back: the runtime's meter follows,
 /// and test mode turns off when it goes.
 fn window_shown(app: &AppHandle, shown: bool) {
@@ -306,11 +343,12 @@ fn key_control(app: &AppHandle, control: &str, pressed: bool) {
 
 /// One command from the tray, as the window would send it.
 fn tray_command(app: &AppHandle, command: UiCommand) {
-    let (events, job, open_bluetooth) = match app.state::<Shared>().lock() {
+    let (events, job, open_bluetooth, folder) = match app.state::<Shared>().lock() {
         Ok(mut runtime) => (
             runtime.command(command),
             runtime.take_job(),
             runtime.take_bluetooth(),
+            runtime.take_profiles_folder(),
         ),
         Err(_) => return,
     };
@@ -320,6 +358,9 @@ fn tray_command(app: &AppHandle, command: UiCommand) {
     }
     if open_bluetooth {
         bluetooth(app);
+    }
+    if let Some(folder) = folder {
+        profiles_folder(app, &folder);
     }
 }
 
@@ -487,7 +528,7 @@ fn download(app: AppHandle, id: String) {
 
 #[tauri::command]
 fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Result<(), String> {
-    let (events, job, model, open_bluetooth) = {
+    let (events, job, model, open_bluetooth, folder) = {
         let mut runtime = state.lock().map_err(|_| String::from(INTERNAL_ERROR))?;
         let events = runtime.command(command);
         (
@@ -495,6 +536,7 @@ fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Resu
             runtime.take_job(),
             runtime.take_download(),
             runtime.take_bluetooth(),
+            runtime.take_profiles_folder(),
         )
     };
     emit(&app, events);
@@ -503,6 +545,9 @@ fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Resu
     }
     if open_bluetooth {
         bluetooth(&app);
+    }
+    if let Some(folder) = folder {
+        profiles_folder(&app, &folder);
     }
     if let Some(id) = model {
         download(app, id);
@@ -549,6 +594,8 @@ fn main() {
     };
     let mut runtime = Runtime::with_platform(platform, config, Some(store));
     runtime.set_bluetooth_settings(can_open_bluetooth());
+    runtime.set_profiles_folder_available(can_show_profiles_folder());
+    runtime.rescan_profiles();
     set_read_back(&mut runtime);
     let runtime: Shared = Mutex::new(runtime);
     let app = tauri::Builder::default()
