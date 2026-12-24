@@ -5,7 +5,9 @@
 //! input level meter, Play Test Sound and Open Bluetooth Settings (DESIGN
 //! v2.53); Settings → Buttons' test mode (DESIGN v2.55); the profiles
 //! folder (DESIGN v2.60), always in a temp store root; and profile files'
-//! match rules applied when a gamepad connects (DESIGN v2.61).
+//! match rules applied when a gamepad connects (DESIGN v2.61); the
+//! controller chip's battery and the Last reply card's links (DESIGN
+//! v2.64: only taken, never opened).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -2197,4 +2199,126 @@ fn the_media_keys_buttons_tab_follows_its_toggle() {
     assert_eq!(tab.picture.map(|picture| picture.controls.len()), Some(6));
     turn_media_keys(&mut runtime, true);
     assert!(!media(&mut runtime).off);
+}
+
+fn battery(runtime: &mut Test, device: &str, level: f64, charging: bool) -> Vec<Value> {
+    runtime
+        .controllers
+        .events
+        .push_back(ControllerEvent::Battery {
+            device: device.to_owned(),
+            level,
+            charging,
+        });
+    wire(&runtime.poll())
+}
+
+#[test]
+fn a_battery_report_reaches_the_controller_chip() {
+    let mut runtime = runtime("battery", |_| {});
+    connect(&mut runtime, FIRST);
+    assert_eq!(chip(&runtime)["battery"], Value::Null, "not reported yet");
+    assert_eq!(chip(&runtime)["charging"], false);
+
+    let events = battery(&mut runtime, FIRST, 0.55, true);
+    let status = events
+        .iter()
+        .find(|event| event["type"] == "status")
+        .unwrap_or_else(|| panic!("a battery report updates the status: {events:?}"));
+    assert_eq!(status["status"]["controller"]["battery"], 0.55);
+    assert_eq!(status["status"]["controller"]["charging"], true);
+
+    // Another pad's battery never shows on the slot's chip (ADR 0013):
+    // the newest pad takes the slot under Automatic.
+    connect(&mut runtime, SECOND);
+    assert_eq!(chip(&runtime)["name"], "DualSense 2");
+    assert_eq!(chip(&runtime)["battery"], Value::Null);
+    battery(&mut runtime, FIRST, 0.05, false);
+    assert_eq!(chip(&runtime)["battery"], Value::Null);
+    disconnect(&mut runtime, SECOND);
+    assert_eq!(chip(&runtime)["name"], "DualSense");
+    assert_eq!(
+        chip(&runtime)["battery"],
+        0.05,
+        "the first pad's own reading"
+    );
+
+    // Gone and back: the old reading is not shown again.
+    disconnect(&mut runtime, FIRST);
+    assert_eq!(chip(&runtime)["battery"], Value::Null);
+    connect(&mut runtime, FIRST);
+    assert_eq!(
+        chip(&runtime)["battery"],
+        Value::Null,
+        "cleared on disconnect"
+    );
+    assert_eq!(chip(&runtime)["charging"], false);
+}
+
+#[test]
+fn a_link_is_taken_once_and_only_a_web_address() {
+    let mut runtime = runtime("open-link", |_| {});
+    let opened = [
+        "https://example.com/",
+        "http://example.com:8080/a/b?c=d#e",
+        "https://xn--bcher-kva.example/path%20with%20space",
+        "https://en.wikipedia.org/wiki/The_Hitchhiker's_Guide",
+        "https://[::1]:3000/",
+        "https://example.com/?q=`id`",
+        "https://localhost",
+    ];
+    for url in opened {
+        let events = command(&mut runtime, json!({"type": "openLink", "url": url}));
+        assert!(events.is_empty(), "{url}: no event, no activity line");
+        assert_eq!(runtime.take_link().as_deref(), Some(url));
+        assert_eq!(runtime.take_link(), None, "{url}: taken once");
+    }
+    let long = format!("https://example.com/{}", "a".repeat(2048));
+    let refused = [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "mailto:someone@example.com",
+        "data:text/html,hi",
+        "ftp://example.com/",
+        "HTTPS://example.com/",
+        "https://",
+        "https:///path",
+        "https://:443/",
+        "https://user:secret@example.com/",
+        "https://example.com/a b",
+        "https://example.com/\"quoted\"",
+        "https://example.com/<tag>",
+        "https://example.com/a\\b",
+        "https://bücher.example/",
+        "https://example.com/\n",
+        "//example.com/",
+        "example.com",
+        "",
+        long.as_str(),
+    ];
+    assert_eq!(runtime.snapshot().activity.len(), 0);
+    for url in refused {
+        let events = command(&mut runtime, json!({"type": "openLink", "url": url}));
+        assert!(events.is_empty(), "{url:?}: dropped without a word");
+        assert_eq!(
+            runtime.take_link(),
+            None,
+            "{url:?} never reaches the opener"
+        );
+    }
+    assert_eq!(
+        runtime.snapshot().activity.len(),
+        0,
+        "a link records no activity line"
+    );
+}
+
+#[test]
+fn a_link_that_fails_to_open_is_a_notice() {
+    let mut runtime = runtime("open-link-failed", |_| {});
+    let events = wire(&runtime.link_failed(String::from("no browser answered")));
+    assert_eq!(
+        events,
+        [json!({"type": "notice", "text": "Couldn't open the link: no browser answered"})]
+    );
 }

@@ -339,6 +339,64 @@ pub fn open_folder(_path: &std::path::Path) -> PlatformResult<()> {
     ))
 }
 
+/// A link in the Last reply card (DESIGN v2.64 C): the default browser
+/// opens it, through `ShellExecuteW`'s "open" (no `rundll32` or `cmd`, so
+/// no shell ever reads the address). The runtime has checked it is a web
+/// address. It waits for the shell, so the app calls it off the main
+/// thread; COM is set up for this thread first, as the shell asks.
+#[cfg(windows)]
+pub fn open_link(url: &str) -> PlatformResult<()> {
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() };
+    let operation = wide("open");
+    let file = wide(url);
+    // SAFETY: no reserved pointer; a thread may initialize COM once.
+    let initialized = unsafe {
+        CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    };
+    // SAFETY: both strings are NUL-terminated and outlive the call; the
+    // other pointers may be null.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if initialized >= 0 {
+        // SAFETY: paired with the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    // Above 32 is success; the rest are the shell's error codes.
+    let code = result as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(powerup_core::platform::PlatformError::Failed(format!(
+            "the shell refused it (error {code})"
+        )))
+    }
+}
+
+/// A link in the Last reply card: only on Windows here.
+#[cfg(not(windows))]
+pub fn open_link(_url: &str) -> PlatformResult<()> {
+    Err(powerup_core::platform::PlatformError::Unsupported(
+        String::from("opening a link this way works only on Windows"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

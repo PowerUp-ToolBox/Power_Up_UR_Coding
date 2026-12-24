@@ -162,6 +162,31 @@ fn profiles_folder(app: &AppHandle, path: &std::path::Path) {
     }
 }
 
+/// Opens a Last reply card link in the default browser (DESIGN v2.64 C).
+#[cfg(target_os = "linux")]
+fn open_link(url: &str) -> powerup_core::platform::PlatformResult<()> {
+    powerup_platform_linux::bluetooth::open_target(std::ffi::OsStr::new(url))
+}
+#[cfg(not(target_os = "linux"))]
+fn open_link(url: &str) -> powerup_core::platform::PlatformResult<()> {
+    powerup_platform_windows::devices::open_link(url)
+}
+
+/// Opens a link off the runtime's lock and off the main thread (the
+/// Windows shell waits); a failure is a notice over the prompt box.
+fn link(app: &AppHandle, url: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = open_link(&url) {
+            let events = match app.state::<Shared>().lock() {
+                Ok(mut runtime) => runtime.link_failed(error.to_string()),
+                Err(_) => return,
+            };
+            emit(&app, events);
+        }
+    });
+}
+
 /// The window went to the tray or came back: the runtime's meter follows,
 /// and test mode turns off when it goes.
 fn window_shown(app: &AppHandle, shown: bool) {
@@ -661,7 +686,7 @@ fn download(app: AppHandle, id: String) {
 
 #[tauri::command]
 fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Result<(), String> {
-    let (events, job, model, open_bluetooth, folder) = {
+    let (events, job, model, open_bluetooth, folder, url) = {
         let mut runtime = state.lock().map_err(|_| String::from(INTERNAL_ERROR))?;
         let events = runtime.command(command);
         (
@@ -670,6 +695,7 @@ fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Resu
             runtime.take_download(),
             runtime.take_bluetooth(),
             runtime.take_profiles_folder(),
+            runtime.take_link(),
         )
     };
     emit(&app, events);
@@ -681,6 +707,9 @@ fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Resu
     }
     if let Some(folder) = folder {
         profiles_folder(&app, &folder);
+    }
+    if let Some(url) = url {
+        link(&app, url);
     }
     if let Some(id) = model {
         download(app, id);

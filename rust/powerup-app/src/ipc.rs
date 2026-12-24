@@ -102,6 +102,10 @@ pub enum UiCommand {
     /// registered device's profile may start the microphone. Remove sends
     /// `trusted: false` for one that isn't connected.
     SetDeviceTrust { profile: String, trusted: bool },
+    /// A link clicked in the Last reply card (DESIGN v2.64 C): the web
+    /// view's serialized `http:`/`https:` address, for the system's
+    /// default browser. The runtime checks it again.
+    OpenLink { url: String },
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -798,6 +802,15 @@ mod tests {
         let command: UiCommand =
             serde_json::from_str(r#"{"type":"openBluetoothSettings"}"#).unwrap();
         assert_eq!(command, UiCommand::OpenBluetoothSettings);
+        let command: UiCommand =
+            serde_json::from_str(r#"{"type":"openLink","url":"https://example.com/a?b=c"}"#)
+                .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::OpenLink {
+                url: String::from("https://example.com/a?b=c")
+            }
+        );
         let command: UiCommand =
             serde_json::from_str(r#"{"type":"setTestMode","on":true}"#).unwrap();
         assert_eq!(command, UiCommand::SetTestMode { on: true });

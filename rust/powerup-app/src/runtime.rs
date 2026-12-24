@@ -492,6 +492,8 @@ pub struct Runtime<
     profiles_folder_available: bool,
     profiles_folder_due: bool,
     profiles_folder_problem: Option<String>,
+    /// A Last reply card link to open off the lock (DESIGN v2.64 C).
+    link_due: Option<String>,
     /// The keys the shell wanted and couldn't take (DESIGN v2.62 B).
     keys_taken: Vec<String>,
     /// The controller in the Controller slot.
@@ -642,6 +644,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             profiles_folder_available: false,
             profiles_folder_due: false,
             profiles_folder_problem: None,
+            link_due: None,
             keys_taken: Vec::new(),
             slot: None,
             registered: BTreeMap::new(),
@@ -993,6 +996,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             }
             UiCommand::ShowProfilesFolder => {
                 self.show_profiles_folder(&mut out);
+                Vec::new()
+            }
+            UiCommand::OpenLink { url } => {
+                // Only a web address; anything else is dropped without a
+                // word, as macOS discards it. No activity line (v2.57 C).
+                if web_link(&url) {
+                    self.link_due = Some(url);
+                }
                 Vec::new()
             }
             UiCommand::SetAction {
@@ -1693,6 +1704,19 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             return None;
         }
         self.store.as_ref().map(Store::profiles_dir)
+    }
+
+    /// The Last reply card link the person clicked, for the app to open
+    /// off the lock; taken once (DESIGN v2.64 C).
+    pub fn take_link(&mut self) -> Option<String> {
+        self.link_due.take()
+    }
+
+    /// The link didn't open: a notice over the prompt box says why.
+    pub fn link_failed(&mut self, error: String) -> Vec<UiEvent> {
+        vec![UiEvent::Notice {
+            text: format!("Couldn't open the link: {error}"),
+        }]
     }
 
     /// The profiles folder didn't open: Settings → Plugins says why.
@@ -3628,4 +3652,32 @@ pub fn placed_folder(path: &str) -> Option<String> {
             .to_string_lossy()
             .into_owned(),
     )
+}
+
+/// The longest Last reply card link the app opens, in bytes.
+const MAX_LINK_BYTES: usize = 2048;
+
+/// Whether a Last reply card link may go to the default browser (DESIGN
+/// v2.64 C): what the web view sends (`new URL(href).href`, which is
+/// always ASCII) checked again, so nothing but a web address ever reaches
+/// the system's opener. Printable ASCII with no space, `"`, `<`, `>` or
+/// backslash (`URL` percent-encodes the first four and the web view sends
+/// no backslash), at most 2048 bytes; `http://` or `https://`, then a host
+/// that isn't empty, with no user name or password.
+fn web_link(url: &str) -> bool {
+    if url.len() > MAX_LINK_BYTES
+        || !url
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && !b"\"<>\\".contains(&byte))
+    {
+        return false;
+    }
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    !authority.is_empty() && !authority.starts_with(':') && !authority.contains('@')
 }
