@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AVFAudio
+import CoreAudio
 import Speech
 
 // MARK: - Shared palette (used by SettingsView + MappingView)
@@ -373,6 +374,22 @@ private struct DevicesSettingsTab: View {
     @EnvironmentObject var configStore: ConfigStore
     @EnvironmentObject var controller: ControllerService
     @EnvironmentObject var audioDevices: AudioDeviceStore
+    @EnvironmentObject var speech: SpeechService
+    @EnvironmentObject var tts: TTSService
+    /// The input level meter runs only while this tab is on screen and its
+    /// window shows, and pauses while a dictation capture has the
+    /// microphone (DESIGN v2.53).
+    @StateObject private var meter = InputLevelMeter()
+
+    /// The device dictation would listen on: the pick, else the default
+    /// (resolved, so a new default restarts the meter on it).
+    private var meterInputID: AudioDeviceID? {
+        audioDevices.resolvedInputDeviceID(forUID: configStore.config.audioInputUID)
+    }
+
+    private var captureRunning: Bool {
+        appState.isPTTActive || speech.isListening
+    }
 
     var body: some View {
         let pinnedID = configStore.config.controllerDeviceID
@@ -405,6 +422,8 @@ private struct DevicesSettingsTab: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
+                        pairNewController
+
                         Divider()
 
                         Picker("Input", selection: $configStore.config.audioInputUID) {
@@ -421,17 +440,30 @@ private struct DevicesSettingsTab: View {
                         }
                         .pickerStyle(.menu)
 
-                        Picker("Output", selection: $configStore.config.audioOutputUID) {
-                            Text("System Default").tag(String?.none)
-                            ForEach(audioDevices.outputDevices) { device in
-                                Text(device.name).tag(String?.some(device.uid))
+                        inputLevel
+
+                        HStack {
+                            Picker("Output", selection: $configStore.config.audioOutputUID) {
+                                Text("System Default").tag(String?.none)
+                                ForEach(audioDevices.outputDevices) { device in
+                                    Text(device.name).tag(String?.some(device.uid))
+                                }
+                                if let uid = configStore.config.audioOutputUID,
+                                   audioDevices.outputDevice(forUID: uid) == nil {
+                                    Text("(Disconnected device)").tag(String?.some(uid))
+                                }
                             }
-                            if let uid = configStore.config.audioOutputUID,
-                               audioDevices.outputDevice(forUID: uid) == nil {
-                                Text("(Disconnected device)").tag(String?.some(uid))
+                            .pickerStyle(.menu)
+
+                            // The reply route (the Output pick), even with
+                            // spoken replies off, as Test Voice plays.
+                            Button("Play Test Sound") {
+                                tts.speak(ViewLogic.speakerTestPhrase,
+                                          voiceID: configStore.config.ttsVoiceID,
+                                          rate: configStore.config.ttsRate,
+                                          language: "en")
                             }
                         }
-                        .pickerStyle(.menu)
 
                         Text("Dictation listens on the Input microphone and replies speak through the Output speaker. If one unplugs mid-session, PowerUp falls back to the system default and switches back when it returns.")
                             .font(.caption)
@@ -455,6 +487,130 @@ private struct DevicesSettingsTab: View {
             .padding(20)
         }
         .background(SettingsPalette.background)
+        // Minimizing the window or hiding the app fires no onDisappear.
+        .background(WindowVisibilityObserver { visible in
+            meter.setWindowVisible(visible)
+        })
+        .onAppear {
+            meter.setPaused(captureRunning)
+            meter.start(inputDeviceID: meterInputID)
+        }
+        .onDisappear { meter.stop() }
+        .onChange(of: configStore.config.audioInputUID) { _, _ in
+            meter.start(inputDeviceID: meterInputID)
+        }
+        .onChange(of: audioDevices.inputDevices) { _, _ in
+            meter.start(inputDeviceID: meterInputID)
+        }
+        .onChange(of: audioDevices.defaultInputDeviceID) { _, _ in
+            meter.start(inputDeviceID: meterInputID)
+        }
+        .onChange(of: captureRunning) { _, running in
+            meter.setPaused(running)
+        }
+    }
+
+    /// The Input microphone's live level, its caption, and what to do when
+    /// the meter can't run.
+    @ViewBuilder private var inputLevel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: ViewLogic.inputMeterFraction(rms: meter.level ?? 0))
+                .progressViewStyle(.linear)
+                .accessibilityLabel("Input level")
+            Text(ViewLogic.inputMeterCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if meter.access == .notDetermined {
+                Button("Check Microphone") {
+                    Task { await meter.requestAccess() }
+                }
+            }
+            if let problem = meter.problem {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                if meter.access == .denied {
+                    Button("Open Privacy Settings") {
+                        Self.openSettingsPane(["x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"])
+                    }
+                }
+            }
+        }
+    }
+
+    /// The always-shown pairing shortcut: one line and System Settings →
+    /// Bluetooth.
+    private var pairNewController: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Pair a new controller")
+                Spacer()
+                Button("Open Bluetooth Settings") {
+                    Self.openSettingsPane(["x-apple.systempreferences:com.apple.BluetoothSettings",
+                                           "x-apple.systempreferences:com.apple.preferences.Bluetooth"])
+                }
+            }
+            Text(ViewLogic.pairingLine)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Opens the first System Settings link this macOS takes: the panes'
+    /// anchors have moved between releases.
+    private static func openSettingsPane(_ links: [String]) {
+        for link in links {
+            if let url = URL(string: link), NSWorkspace.shared.open(url) { return }
+        }
+    }
+}
+
+/// Tells its view whether the window it sits in shows on screen. Occlusion
+/// covers a minimized window, a hidden app (Cmd+H), another Space and a
+/// window fully covered by others, none of which fires `onDisappear`; the
+/// input level meter stops for all of them (DESIGN v2.53).
+private struct WindowVisibilityObserver: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class ObserverView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.report() }
+            }
+            // After this layout pass: a published change inside a view
+            // update is dropped.
+            DispatchQueue.main.async { [weak self] in self?.report() }
+        }
+
+        private func report() {
+            guard let window else { return }
+            onChange?(window.occlusionState.contains(.visible))
+        }
     }
 }
 

@@ -168,3 +168,27 @@ recording stops right there with the error buzz, and nothing is sent or left
 in the prompt box: a half sentence never reaches the agent. Just record
 again; the new recording uses the system default until your microphone
 returns.
+
+### Checking the microphone and the speaker
+
+Under the Input picker, a **level meter** moves as you speak, so you can
+see that PowerUp hears the microphone you picked before you dictate.
+
+- It runs only while **Settings → Devices** is on screen. Switch tabs,
+  close Settings, or minimize or hide the window and it stops. While it runs, your
+  system's microphone-in-use indicator shows (the orange dot on a Mac).
+- It only measures how loud the sound is. Each moment of audio becomes
+  one number for the bar and is then dropped: nothing is recorded,
+  transcribed, kept or sent.
+- It pauses while you dictate, and follows your Input pick and devices
+  that come and go. On a Mac with Input on System Default, it moves to a
+  new default microphone.
+- On a Mac, it starts on its own only once PowerUp may use the
+  microphone. Before you've answered that question, press **Check
+  Microphone** to see the system's prompt; if you said no, **Open Privacy
+  Settings** takes you to the switch.
+
+Next to the Output picker, **Play Test Sound** speaks a short phrase
+through the Output speaker, the same way replies are spoken, even when
+spoken replies are off. On Windows and Linux replies always use the
+system's default speaker, so that is what the test plays through.

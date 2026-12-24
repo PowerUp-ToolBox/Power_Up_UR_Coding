@@ -8,9 +8,9 @@ use std::path::PathBuf;
 
 use super::{
     AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, HookInstallerHost,
-    InjectionTarget, Injector, KeyStep, ModelInfo, ModelStore, PlatformError, PlatformResult,
-    ProcessEvent, ProcessHost, ProcessId, ProcessSpec, SocketEvent, SocketHost, SpeechRecognizer,
-    SpeechSynthesizer, Voice,
+    InjectionTarget, Injector, InputMeter, KeyStep, ModelInfo, ModelStore, PlatformError,
+    PlatformResult, ProcessEvent, ProcessHost, ProcessId, ProcessSpec, SocketEvent, SocketHost,
+    SpeechRecognizer, SpeechSynthesizer, Voice,
 };
 use crate::protocol::listener::ConnectionId;
 
@@ -31,6 +31,10 @@ pub enum Call {
         sample_rate: u32,
     },
     CaptureStop,
+    MeterStart {
+        device: Option<String>,
+    },
+    MeterStop,
     Transcribe {
         samples: usize,
         sample_rate: u32,
@@ -135,6 +139,47 @@ impl AudioInput for MockAudioInput {
     fn stop(&mut self) -> Vec<f32> {
         self.calls.push(Call::CaptureStop);
         std::mem::take(&mut self.samples)
+    }
+}
+
+/// An input level meter that reports `levels` in order, then silence.
+/// `fail_start` makes every start fail with that text; `running` is
+/// whether it was started and not stopped.
+#[derive(Debug, Default)]
+pub struct MockInputMeter {
+    pub levels: VecDeque<f32>,
+    pub fail_start: Option<String>,
+    /// `level` fails with this once, as a microphone that went away.
+    pub fail_level: Option<String>,
+    pub running: bool,
+    pub calls: Vec<Call>,
+}
+
+impl InputMeter for MockInputMeter {
+    fn start(&mut self, device_uid: Option<&str>) -> PlatformResult<()> {
+        self.calls.push(Call::MeterStart {
+            device: device_uid.map(str::to_owned),
+        });
+        if let Some(detail) = &self.fail_start {
+            return Err(PlatformError::Failed(detail.clone()));
+        }
+        self.running = true;
+        Ok(())
+    }
+    fn level(&mut self) -> PlatformResult<f32> {
+        if !self.running {
+            return Err(PlatformError::Failed(String::from(
+                "The meter isn't running.",
+            )));
+        }
+        if let Some(detail) = self.fail_level.take() {
+            return Err(PlatformError::Failed(detail));
+        }
+        Ok(self.levels.pop_front().unwrap_or(0.0))
+    }
+    fn stop(&mut self) {
+        self.running = false;
+        self.calls.push(Call::MeterStop);
     }
 }
 

@@ -7,7 +7,7 @@ import {
   canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
   mergeDictation, emptyTranscriptPrompt, shortcutFor, inlineMarkdown, toolParts, timeString,
 } from './view.js';
-import { initSettings, openSettings, refreshSettings, showDownload } from './settings.js';
+import { initSettings, openSettings, refreshSettings, showDownload, showInputLevel } from './settings.js';
 
 const tauri = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
@@ -229,6 +229,10 @@ async function start() {
     }
     if (payload?.type === 'download') {
       showDownload(payload.download ?? null);
+      return;
+    }
+    if (payload?.type === 'inputLevel') {
+      showInputLevel(payload);
       return;
     }
     if (payload?.type === 'notice') {
