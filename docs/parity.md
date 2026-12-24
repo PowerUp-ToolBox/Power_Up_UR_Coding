@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.64) say how each piece is built.
+later Tauri addenda (through v2.65) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -66,7 +66,7 @@ Status:
 | Devices → Media Keys | Devices → Media Keys (global shortcuts, DESIGN v2.62) | Differs: Windows and X11 only (Wayland and no display: unavailable, said on the switch); no Accessibility prompt; a key the desktop keeps is named under the switch | Turn on and give Play/Pause an action: it runs it and your music doesn't pause; Volume Up, left at None, still changes the volume; on Wayland the switch is off with the reason |
 | Settings → Plugins (profiles and harnesses, on/off, why one is unavailable; the profiles folder's path, Show Folder, Rescan) | Settings → Plugins, the same inventory and the same Profiles header (DESIGN v2.60) | Done; the ACP harnesses show as unavailable until this app runs ACP agents; a registered device is listed, but its "May start the microphone" switch is only in Devices → Registered Devices | Turn Xbox off: its Buttons tab goes; on Wayland, Media Keys shows why it is unavailable; the ACP harnesses show why they are unavailable; drop a broken `.json` in the profiles folder and press Rescan: its error shows; Show Folder opens the folder |
 | Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows: SAPI; Linux: speech-dispatcher) | Test Voice speaks |
-| Voice → Summarize long replies | — | Not yet | |
+| Voice → Summarize long replies | Same toggle and note (DESIGN v2.65) | Differs: a cancelled or timed-out summary's `claude` is stopped (macOS lets it run on); a summary that arrives after spoken replies went off is dropped | Turn it on, ask for a long answer: a one-to-two-sentence summary is spoken and "Summary: …" is in the transcript file; Replay reads the full reply; set `summaryModel` to `no-such-model` in the config file and restart: a long reply is spoken in full |
 | Voice → Voice Quality (system voice settings) | — | N/A | |
 | Voice → Speech Recognition (language, on-device) | Language and whisper.cpp models with Download | Differs: always on-device | Download shows progress |
 | Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys) | Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys, then a tab for each profiles-folder file and each connected registered device, DESIGN v2.63 D) | Differs: Media Keys says "Unavailable" on Wayland; each loaded profile file gets a tab with its default layout (the macOS mapping window shows the built-ins, the active registered device, and a file profile's tab only while a controller uses it) | Rebind a button, press it; Media Keys shows six keys, all None; drop a valid profile file, Rescan: its tab shows its default layout, and turning it off in Plugins hides the tab |
