@@ -2912,11 +2912,20 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// What the listener reported: a changed state is a Settings refresh,
     /// a hook goes to the session, a protocol client is welcomed, and its
     /// intents, registrations and controls are acted on (ADR 0017).
+    ///
+    /// The core counts a client as in once it reads the hello, so every
+    /// welcome of the batch is answered before the rest: what another
+    /// event broadcasts then reaches a new client after its welcome and
+    /// snapshot, never before (docs/protocol.md).
     fn drain_read_back(&mut self, out: &mut Vec<UiEvent>) {
         let Some(read_back) = self.read_back.as_mut() else {
             return;
         };
-        for event in read_back.poll() {
+        let (welcomes, rest): (Vec<_>, Vec<_>) = read_back
+            .poll()
+            .into_iter()
+            .partition(|event| matches!(event, ReadBackEvent::Welcome(_)));
+        for event in welcomes.into_iter().chain(rest) {
             match event {
                 ReadBackEvent::Status(_) => out.push(UiEvent::SettingsChanged),
                 ReadBackEvent::Hook(hook) => self.hook_event(hook, out),

@@ -8780,6 +8780,11 @@ registers is a Controller candidate, as on macOS.
 - The welcome snapshot is `[Status(broadcast_status), Session(broadcast_session)]`
   (each the live value until the first send): what clients last heard. So
   the next change reaches every client once, the new one included.
+- The core counts a client as authenticated once it reads the hello, so
+  `drain_read_back` answers every `Welcome` of a batch before the batch's
+  other events. What those events broadcast then reaches a new client
+  after its welcome and snapshot, never before (protocol.md: `welcome`
+  first).
 - With no authenticated client `Listener::broadcast` sends nothing.
 
 **D. Registered devices** (macOS `ControllerService.addRegisteredDevice`,
@@ -8874,7 +8879,8 @@ PowerUp.
 - `rust/powerup-app/tests/protocol.rs`: intents (toggleTTS, approve with a
   pending permission, remote sendPrompt and approve, beginVoiceCapture
   refused), status and session broadcasts once each, the transcript
-  broadcast, a registered device inert until picked, the ordinal and
+  broadcast, a hello welcomed before what another client's intent in the
+  same batch broadcasts, a registered device inert until picked, the ordinal and
   re-registration, the trust gate and `untrusted_device`, de-dup, a stored
   mapping over the layout, foreign and unknown controls, device gone
   mid-hold (a key's hold survives), `deviceState` (dark, memoized, the cue,

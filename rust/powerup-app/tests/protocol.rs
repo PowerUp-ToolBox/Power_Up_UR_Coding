@@ -509,6 +509,61 @@ fn a_protocol_client_intent_is_run() {
     );
 }
 
+/// A hello read in the same batch as another client's intent is welcomed
+/// first: the new client's first frame is `welcome`, then the snapshot,
+/// and only then what the intent broadcast (docs/protocol.md).
+#[test]
+fn a_hello_is_welcomed_before_what_the_same_batch_broadcasts() {
+    let sandbox = Sandbox::new("welcome-first");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    let first = hello(&mut runtime, &sockets);
+
+    let generation = sockets.listening().unwrap_or_else(|| panic!("no Listen"));
+    sockets.push(SocketEvent::Accepted { generation });
+    runtime.poll();
+    let second = sockets
+        .calls()
+        .iter()
+        .rev()
+        .find_map(|call| match call {
+            Call::Admit(connection) => Some(*connection),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("not admitted"));
+    sockets.push(SocketEvent::Received {
+        connection: first,
+        bytes: client_frame(r#"{"type":"intent","intent":"toggleTTS"}"#),
+    });
+    let mut bytes = UPGRADE.as_bytes().to_vec();
+    bytes.extend(client_frame(&format!(
+        r#"{{"type":"hello","token":"{TOKEN}"}}"#
+    )));
+    sockets.push(SocketEvent::Received {
+        connection: second,
+        bytes,
+    });
+    runtime.poll();
+
+    assert!(runtime.config().tts_enabled, "the intent ran");
+    let messages = sockets.messages(second);
+    let types: Vec<Value> = messages
+        .iter()
+        .map(|message| message["type"].clone())
+        .collect();
+    assert_eq!(
+        types.get(..3),
+        Some(&[json!("welcome"), json!("status"), json!("session")][..]),
+        "the welcome and the snapshot come first: {types:?}"
+    );
+    assert!(
+        of_type(&messages, "transcript")
+            .iter()
+            .any(|message| message["entry"]["text"] == "Spoken replies on."),
+        "the intent's entry follows the welcome: {types:?}"
+    );
+}
+
 #[test]
 fn a_protocol_client_prompts_the_remote_target() {
     let sandbox = Sandbox::new("remote");
