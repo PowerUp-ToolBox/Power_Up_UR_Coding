@@ -8,82 +8,111 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="header" aria-label="Session status">
-    <div id="chips-lead" class="chips"></div>
-    <div id="status-pill" class="pill" role="status" aria-live="polite"></div>
-    <div class="spacer"></div>
-    <div id="chips-trail" class="chips"></div>
-    <button id="open-settings" type="button" class="icon-button" title="Settings (Ctrl+,)" aria-label="Settings">⚙</button>
-  </header>
-
-  <section id="project-bar" class="project-bar" hidden aria-label="Project folder">
-    <label for="project-path">Choose the project folder Claude Code works in:</label>
-    <div class="row">
-      <input id="project-path" type="text" spellcheck="false" autocomplete="off"
-             placeholder="The folder's full path">
-      <button id="project-choose" type="button" class="secondary">Choose…</button>
-      <button id="project-use" type="button">Use This Folder</button>
-    </div>
-  </section>
-
-  <section id="permission" class="permission" hidden role="alertdialog" aria-labelledby="permission-text">
-    <span id="permission-icon" class="permission-icon" aria-hidden="true"></span>
-    <div id="permission-text" class="permission-text"></div>
-    <div id="permission-legend" class="permission-legend"></div>
-    <div class="permission-actions">
-      <button id="permission-deny" type="button" class="secondary">Deny</button>
-      <button id="permission-allow" type="button"></button>
-    </div>
-  </section>
-
-  <main id="main" class="main-pane" aria-label="PowerUp">
-    <section id="reply" class="reply-card" aria-live="polite" aria-labelledby="reply-title">
-      <div class="card-head">
-        <h2 id="reply-title" class="card-title"></h2>
-        <button id="reply-action" type="button" class="secondary small"></button>
+  <!-- The Device first window (ADR 0019, DESIGN v2.72 A). Everything in
+       #app is inert while a settings drawer is open. -->
+  <div id="app" class="app">
+    <header class="header" aria-label="Session status">
+      <div class="status">
+        <span id="status-dot" class="status-dot" data-dot="none" aria-hidden="true"></span>
+        <span id="status-word" class="status-word" role="status" aria-live="polite"></span>
+        <span id="status-line" class="status-line"></span>
       </div>
-      <div id="reply-body" class="reply-body" hidden></div>
-      <p id="reply-empty" class="reply-empty" hidden></p>
-      <p id="reply-caption" class="card-caption" hidden></p>
-    </section>
+      <div id="device-chips" class="device-chips" role="radiogroup" aria-label="Device"></div>
+    </header>
 
-    <section id="activity" class="activity" aria-labelledby="activity-title">
-      <h2 id="activity-title" class="card-title">Activity <span id="activity-count" class="activity-count"></span></h2>
-      <p id="activity-empty" class="activity-empty"></p>
-      <ol id="activity-entries" class="activity-entries" aria-live="polite"></ol>
-      <p class="activity-caption">The last 20 things PowerUp did, kept only while it runs.</p>
-    </section>
-  </main>
+    <div id="session-strip" class="session-strip" role="group" aria-label="Session" hidden></div>
 
-  <footer class="composer" aria-label="Prompt">
-    <div id="notice" class="notice" hidden role="status" aria-live="assertive"></div>
-    <div id="voice-banner" class="voice-banner" hidden role="status" aria-live="polite">
-      <span class="wave" aria-hidden="true">〰</span><span id="voice-banner-text"></span>
+    <div id="banners" class="banners">
+      <section id="permission" class="permission" hidden role="alertdialog" aria-labelledby="permission-text">
+        <span id="permission-icon" class="permission-icon" aria-hidden="true"></span>
+        <div id="permission-text" class="permission-text"></div>
+        <div id="permission-legend" class="permission-legend"></div>
+        <div class="permission-actions">
+          <button id="permission-deny" type="button" class="secondary">Deny</button>
+          <button id="permission-allow" type="button"></button>
+        </div>
+      </section>
     </div>
-    <div class="composer-row">
-      <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
-      <textarea id="prompt" rows="1" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
-                aria-label="Prompt"></textarea>
-    </div>
-    <div class="composer-actions">
-      <button id="interrupt" type="button" class="secondary" title="Stop the reply">Stop</button>
-      <button id="new-session" type="button" class="secondary" title="Start a new session">New Session</button>
-      <button id="send" type="button">Send</button>
-    </div>
-  </footer>
 
-  <section id="settings" class="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="settings-card">
-      <div class="settings-head">
-        <h2 id="settings-title">Settings</h2>
-        <nav id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings sections"></nav>
-        <button id="settings-close" type="button">Done</button>
+    <main id="main" class="main-pane" aria-label="PowerUp">
+      <div id="editor-root" class="main-grid">
+        <div id="picture-col" class="picture-col"></div>
+        <aside class="aside" aria-label="The selected button and the session">
+          <div id="editor-cards" class="editor-cards"></div>
+
+          <section id="project-bar" class="card project-bar" hidden aria-label="Project folder">
+            <label for="project-path">Choose the project folder Claude Code works in:</label>
+            <div class="row">
+              <input id="project-path" type="text" spellcheck="false" autocomplete="off"
+                     placeholder="The folder's full path">
+              <button id="project-choose" type="button" class="secondary">Choose…</button>
+              <button id="project-use" type="button">Use This Folder</button>
+            </div>
+          </section>
+
+          <section id="reply" class="card reply-card" aria-live="polite" aria-labelledby="reply-title">
+            <div class="card-head">
+              <h2 id="reply-title" class="card-title"></h2>
+              <button id="reply-action" type="button" class="secondary small"></button>
+            </div>
+            <div id="reply-body" class="reply-body" hidden></div>
+            <p id="reply-empty" class="reply-empty" hidden></p>
+            <p id="reply-caption" class="card-caption" hidden></p>
+          </section>
+
+          <section id="activity" class="card activity" aria-labelledby="activity-title">
+            <h2 id="activity-title" class="card-title">Activity <span id="activity-count" class="activity-count"></span></h2>
+            <p id="activity-empty" class="activity-empty"></p>
+            <ol id="activity-entries" class="activity-entries" aria-live="polite"></ol>
+            <p class="activity-caption">The last 20 things PowerUp did, kept only while it runs.</p>
+          </section>
+        </aside>
       </div>
-      <div id="settings-body" class="settings-body"></div>
-    </div>
-  </section>
-  <!-- Settings → Buttons' picture is drawn into a copy of this (the HTML
-       parser gives it the SVG namespace). -->
+    </main>
+
+    <footer class="composer" aria-label="Prompt">
+      <div id="voice-banner" class="voice-banner" hidden role="status" aria-live="polite">
+        <span class="wave" aria-hidden="true">〰</span><span id="voice-banner-text"></span>
+      </div>
+      <div class="composer-row">
+        <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
+        <textarea id="prompt" rows="1" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
+                  aria-label="Prompt"></textarea>
+        <div class="composer-actions">
+          <button id="interrupt" type="button" class="secondary" title="Stop the reply">Interrupt</button>
+          <button id="new-session" type="button" class="secondary" title="Start a new session (Ctrl+N)">New Session</button>
+          <button id="send" type="button">Send</button>
+        </div>
+      </div>
+    </footer>
+
+    <nav id="more-settings" class="footer-nav" aria-label="Settings">
+      <span class="footer-label" aria-hidden="true">Settings</span>
+    </nav>
+  </div>
+
+  <!-- A brief notice, drawn as a toast (a cancelled recording). Outside
+       #app, so it is announced while a drawer is open. -->
+  <div id="notice" class="notice" hidden role="status" aria-live="assertive"></div>
+
+  <div id="drawer" class="drawer" hidden>
+    <div id="drawer-scrim" class="drawer-scrim"></div>
+    <section id="drawer-panel" class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div id="drawer-head" class="drawer-head">
+        <div class="drawer-title-row">
+          <div class="drawer-words">
+            <h2 id="drawer-title" class="drawer-title" tabindex="-1"></h2>
+            <p id="drawer-intro" class="drawer-intro"></p>
+          </div>
+          <button id="drawer-close" type="button" class="secondary">Done</button>
+        </div>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+    </section>
+  </div>
+
+  <!-- The device picture is drawn into a copy of this (the HTML parser
+       gives it the SVG namespace). -->
   <template id="picture-template"><svg class="picture"></svg></template>
 </body>
 </html>
