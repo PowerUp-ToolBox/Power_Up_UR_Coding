@@ -168,11 +168,15 @@ The rules for core work:
   one serial queue), the timers and the order the effects run in.
   `ProtocolServerTests` stays the only test that opens a real loopback
   port, a random one that is never the default.
-  The button editor's Pictures (each built-in profile drawn as plain
-  shapes, `picture`) are the core's too, played against
+  The button editor's Pictures (each built-in profile's illustration,
+  `picture`) are the core's too, played against
   `Tests/Fixtures/device/profile-pictures.json`; `ProfilePicture.swift`
   holds the app's value types, and the conversion stays in
-  `CoreBridge.swift` (DESIGN v2.54).
+  `CoreBridge.swift` (DESIGN v2.54, v2.73). The art is
+  `assets/pictures/*.svg`: after changing one, run
+  `python3 scripts/gen-pictures.py` and commit the regenerated
+  `rust/powerup-core/src/picture/art.rs` (`cargo test` fails while it is
+  stale).
   The activity feed's rules (`activity`: the short action labels, the
   target labels, how the steps of one press become its line, the hook
   status lines, newest first and at most 20) are the core's too, reached
