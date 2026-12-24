@@ -112,6 +112,19 @@ input, textarea, select {
 }
 input[type=text], input[type=number], input:not([type]), select { min-height: 36px; padding: 0 10px; }
 textarea { padding: 8px 10px; line-height: 1.45; }
+/* Drawn by hand, so a select is 36 high on every webview (macOS WebKit
+   ignores the height of a native one); the chevron is two gradients. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--pu-text-2) 50%),
+    linear-gradient(135deg, var(--pu-text-2) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
 select option, select optgroup { background: var(--pu-window); color: var(--pu-text); }
 input::placeholder, textarea::placeholder { color: var(--pu-text-2); }
 input[type=range] { accent-color: var(--pu-accent); width: 200px; }
