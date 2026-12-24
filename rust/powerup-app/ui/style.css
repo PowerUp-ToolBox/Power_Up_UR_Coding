@@ -34,21 +34,6 @@
   --pu-scrim: rgba(0, 0, 0, 0.55);
   --pu-mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
 
-  /* The old names, kept while the layout moves over (removed after it). */
-  --accent: var(--pu-accent);
-  --accent-bright: var(--pu-accent-text);
-  --bg-top: var(--pu-window);
-  --bg-bottom: var(--pu-window);
-  --card: var(--pu-card);
-  --card-raised: var(--pu-hover);
-  --stroke: var(--pu-card-border);
-  --text: var(--pu-text);
-  --text-2: var(--pu-text-2);
-  --text-3: var(--pu-text-2);
-  --danger: var(--pu-listening);
-  --success: var(--pu-ready);
-  --amber: var(--pu-working);
-  --violet: var(--pu-speaking);
   color-scheme: dark;
   /* Latin first, then Han in the Chinese fonts; the Japanese and Korean
      fonts after them supply kana and Hangul (CJK check, #176). System
