@@ -85,6 +85,7 @@ mod tests {
             id: id.to_owned(),
             profile_id: String::from("dualsense"),
             display_name: display_name_for_id(id),
+            ..Default::default()
         }
     }
 

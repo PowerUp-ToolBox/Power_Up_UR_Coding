@@ -20,7 +20,36 @@ fn pad(id: &str) -> ConnectedDevice {
         id: id.to_owned(),
         profile_id: "dualsense".to_owned(),
         display_name: "DualSense".to_owned(),
+        ..Default::default()
     }
+}
+
+#[test]
+fn a_connected_device_carries_what_a_match_rule_sees() {
+    use powerup_core::platform::{ControllerEvent, ControllerHost};
+    use powerup_core::profile_file::DeviceIdentity;
+    let identity = DeviceIdentity {
+        vendor_id: Some(0x2DC8),
+        product_id: Some(0x6012),
+        product_category: None,
+        name: "8BitDo Pro 2".to_owned(),
+    };
+    let device = ConnectedDevice {
+        identity: identity.clone(),
+        ..pad("Gamepad/8BitDo Pro 2")
+    };
+    let mut host = MockControllers {
+        devices: vec![device.clone()],
+        ..Default::default()
+    };
+    host.events
+        .push_back(ControllerEvent::Connected(device.clone()));
+    assert_eq!(host.connected()[0].identity, identity);
+    assert_eq!(host.poll(), [ControllerEvent::Connected(device)]);
+    assert_eq!(
+        ConnectedDevice::default().identity,
+        DeviceIdentity::default()
+    );
 }
 
 #[test]

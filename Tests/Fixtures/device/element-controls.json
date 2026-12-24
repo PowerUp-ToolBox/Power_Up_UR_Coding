@@ -1,7 +1,7 @@
 {
   "description": "Which control of a built-in profile a standard gamepad element is (spec #106, DESIGN v2.20). Elements are named by position, as every OS's controller API reports them: south/east/west/north face buttons, the D-pad, shoulders, triggers, stick clicks, back (left of centre), start (right of centre), guide (the logo button) and touchpad. Input is {\"profileID\", \"element\"}; expected is the control id, or null when the profile has no such control or the profile or element is unknown. Every control of every built-in profile is reached by exactly one element.",
   "function": "CoreBridge.control(forElement:profileID:) — input {profileID, element}, expected the control id or null",
-  "verifiedBy": "DESIGN v2.20; Tests/PowerUpTests/DeviceFixtureTests.swift testElementControlTable plays it through the bridge, which ControllerService uses to wire a pad's buttons. Rust: rust/powerup-core/tests/device.rs element_control_cases compares profile::control_for_element.",
+  "verifiedBy": "DESIGN v2.20; Tests/PowerUpTests/DeviceFixtureTests.swift testElementControlTable plays it through the bridge, which ControllerService uses to wire a pad's buttons. Rust: rust/powerup-core/tests/device.rs element_control_cases compares profile::control_for_element, and checks that profile::element_for_control turns every control found back into its element (DESIGN v2.61 B), which the Windows and Linux app uses for a pad on a profile file.",
   "capturedAgainst": "PowerUp core at the #186 branch (stage-4.1.2-macos-profile-selection); written by hand from DESIGN v2.20 and checked against the core",
   "cases": [
     {

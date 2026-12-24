@@ -29,6 +29,9 @@ use crate::transcript::CoreTranscriptEntry;
 use crate::{contain, CoreBridgeError};
 
 /// A message a client sent.
+// A registration carries its whole profile file by value, as uniffi
+// records cross; one message at a time, so the size doesn't matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum CoreClientMessage {
     Hello {
@@ -59,6 +62,7 @@ pub struct CoreClientMessageFailure {
 }
 
 /// How one client text frame's payload reads.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum CoreClientMessageRead {
     Message { message: CoreClientMessage },
