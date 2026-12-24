@@ -120,6 +120,18 @@ The details, honestly stated:
   falls back to speaking the full reply — the toggle can never silence you.
 - Replies in other languages get summaries in their language, read by the
   matching voice.
+- A summary still being made is dropped when you press Stop Speaking, start
+  talking, send the next prompt, start a new session or turn spoken replies
+  off. On Windows and Linux its `claude` process is stopped too.
+
+It works the same way on **Windows and Linux** (Settings → Voice → Text to
+Speech). The summary uses the same `claude` as the built-in session: the
+one in **Settings → General → Claude Binary** when that is set to a file,
+otherwise the one PowerUp finds on its own (PATH, the native installer or
+npm's `claude.cmd`). It runs `claude -p` in your temp folder, never in your
+project, and gives up after 30 seconds. To use a different model than
+Haiku, set `summaryModel` in the config file
+([configuration](configuration.md)).
 
 ## Getting a better voice
 

@@ -9077,3 +9077,165 @@ was captured first, and `inlineMarkdown` now reads what it reads:
 4. On a Linux box without `xdg-open` or `gio`, a click shows "Couldn't
    open the link: …" over the prompt box.
 5. On macOS, a `file:` link in a reply no longer opens.
+
+# v2.65 addendum — Spoken summaries in the Windows and Linux app (#275)
+
+Issue #275; no spec step. It builds on v2.14 (the core's speech text
+rules, with the summary rules), v2.56 (the remote worker, whose pattern
+the summary worker follows), v2.58 (read-back, so a remote session's
+reply also reaches `SpeakReply`) and v2.59 (the Last reply card). No ADR:
+`powerup-app/src/summary.rs` is one more private module of the existing
+crate, as `remote.rs` was for v2.56; there is no new dependency, no new
+Platform adapter trait, no new IPC event and no protocol, wire or config
+change (`speakSummaries` and `summaryModel` are already read and written
+by the core's config rules). The macOS app doesn't change. **The change:**
+Settings → Voice → "Summarize long replies (uses a fast model)" works on
+Windows and Linux, with the macOS threshold, prompt and fallbacks.
+
+**A. The rule, the same as macOS.** When `SessionEffect::SpeakReply(reply)`
+arrives with spoken replies on, `Runtime::speak_completed_reply` asks the
+core's `wants_summary(reply, config.speak_summaries)`: 350 Characters,
+counted on the reply as the session hands it over (HK-169, HK-173).
+
+- No: the reply is spoken as before (`spoken_reply(reply,
+  max_spoken_chars)`).
+- Yes: the runtime cancels any running summary (D), then queues
+  `SummaryJob { generation, prompt: summary_prompt(reply), model:
+  config.summary_model, claude_path: config.claude_path, cancel }` and
+  keeps `(generation, reply)` as the pending summary. Nothing is spoken
+  yet.
+- The full reply stays in the transcript, on the Last reply card and in
+  Replay Last Reply, which always speaks it in full (macOS
+  `speakLastReply`) and never asks for a summary.
+
+**B. The one-shot process (HK-280 to HK-285, ported).**
+`summary::run(job, resolve, timeout)` runs on the app's summary worker
+thread, never under the runtime's lock.
+
+- **Binary** (`summary::chosen_binary`): `claude_path` trimmed, used when
+  it is a file; otherwise `resolve()`, which in the app is
+  `StdProcesses::resolve("claude")`, the core's `program_candidates` rule.
+  It is the same choice as `ClaudeDriver`'s `ResolveBinary`, so a summary
+  uses the `claude` the built-in session uses. No binary is no summary.
+- **Arguments** (`summary::summary_arguments`): exactly `-p --model <m>
+  --output-format text --permission-mode default`. There is no
+  `--input-format`, and never `bypassPermissions`.
+- **Process.** The working directory is `std::env::temp_dir()`, never a
+  project; on Windows it starts with `CREATE_NO_WINDOW`. An npm
+  `claude.cmd` shim runs through std's batch-file handling, as
+  `StdCommandRunner`'s children do. An argument std can't escape for a
+  batch file (a model name holding a line break) is a spawn error, which
+  is no summary.
+- **The prompt** is written to stdin from a thread of its own, then the
+  pipe is closed. So a child that neither reads nor exits can't hold the
+  deadline or the cancel. A child that stops reading makes the write fail
+  quietly: Rust ignores SIGPIPE, so it is an error, never a signal
+  (HK-282, #213).
+- **Output.** Stdout and stderr are drained on their own threads
+  (`remote::drain`, now `pub(crate)`). `try_wait` runs every 5 ms against
+  the deadline (`SUMMARY_TIMEOUT`, 30 s) and the job's cancel flag. Past
+  the deadline, or once cancelled, the child is killed and waited for:
+  no summary. A non-zero exit is no summary. After the exit, stdout is
+  waited for at most `DRAIN_GRACE` (2 s, HK-283), then given up on; it is
+  read as lossy UTF-8.
+- **Cancel ends the child.** On macOS `cancel()` drops only the answer
+  and the summarizer runs on (the HK-281 gap). Here the child is killed.
+  One limit: when `claude` is npm's `claude.cmd`, killing it ends
+  `cmd.exe`, and `node` may run on until it finishes. The grace keeps the
+  worker from waiting for it. A Job Object would end it too, but it needs
+  more `windows-sys` features, so it is left out.
+
+**C. The answer.** The worker hands back `Runtime::summarized(generation,
+answer: Option<String>) -> Vec<UiEvent>`. The runtime:
+
+- drops it when the generation isn't the pending summary's or the
+  current one, and also when a capture is running (macOS `isPTTActive`)
+  or spoken replies are off. Nothing is spoken then, not even the full
+  reply;
+- otherwise checks it with the core's `usable_summary(answer, reply)`:
+  not empty after trimming, and shorter than max(200, Characters / 2)
+  (HK-170). If the check fails, the full reply is spoken;
+- if it passes, appends the System entry "Summary: <text>" (to the
+  transcript file too) and speaks `spoken_reply(text, 0)` through `say`:
+  Markdown stripped, never cut, in a voice for its language. If that
+  spoken text is empty (a summary of only markup), the full reply is
+  spoken instead.
+
+Every failure ends in the full reply, never in silence. Speech goes
+through `say`, so it uses the voice, rate and Output routing every reply
+uses.
+
+**D. Cancel points.** Each bumps the generation, forgets the pending
+summary and sets the running job's cancel flag:
+
+- `SessionEffect::CancelSummary`, which the session sends on a new
+  session, a sent user turn, a project switch and a harness switch;
+- `Intent::StopSpeaking`;
+- the start of a voice capture (`begin_capture`);
+- spoken replies turned off, by Toggle Speech or in Settings (where
+  speech already stops). **A difference from macOS**, which would still
+  speak a summary that arrives after the toggle went off; here it is
+  dropped, as `SpeakReply` is with spoken replies off;
+- `shutdown`.
+
+**E. Settings.**
+
+- `Setting::SpeakSummaries(bool)` (key `speakSummaries`) and
+  `UiSettingValues.speak_summaries`. A value that isn't a boolean fails to
+  parse, as every toggle's does.
+- Settings → Voice → Text to Speech has the macOS toggle "Summarize long
+  replies (uses a fast model)" under "Speak Claude's replies", with its
+  note word for word.
+- `summaryModel` stays config-only, as on macOS.
+
+**F. Plumbing.**
+
+- The runtime sends jobs to `summary_sink: Option<Sender<SummaryJob>>`,
+  set by `set_summary_sink` in main.rs's setup, beside `set_remote_sink`.
+  With no sink (the tests), jobs wait for `take_summary_jobs()`.
+- main.rs `start_summary_worker` is one thread. It runs one job at a time,
+  skips a job whose cancel flag is already set, runs `summary::run(&job,
+  || StdProcesses::new().resolve("claude"), SUMMARY_TIMEOUT)`, then calls
+  `summarized` under the lock and emits the events. It is the only place
+  that looks `claude` up for a summary.
+
+**G. Tests.**
+
+- `summary.rs` unit tests: `the_invocation_is_one_shot_toolless_text_out`
+  (HK-280, after `SummaryServiceTests`), `the_override_wins_when_it_is_a_file`
+  and `a_cancelled_job_runs_nothing`.
+- `rust/powerup-app/tests/summary.rs`, the runtime against the core's
+  mocks: a short reply and the setting off speak in full and queue
+  nothing; a long reply queues one job as the config says; a usable
+  answer is the entry and is spoken uncut; `None`, empty, blank,
+  not-shorter and only-markup answers speak the full reply; the answer is
+  dropped after a sent turn, New Session, Stop Speaking, a capture,
+  spoken replies turned off and a newer long reply; Replay speaks the
+  full reply; `speakSummaries` round-trips through Settings; shutdown
+  cancels.
+- The same file, against `tests/support/fake_summarizer.py` installed as
+  `claude` in a temp folder (on Windows as an npm-style `claude.cmd`
+  beside it), one test at a time (the Linux ETXTBSY race): its answer,
+  argv, stdin (byte for byte) and working folder; a non-zero exit; no
+  binary; the deadline and a cancel kill it (and on Unix the child is
+  gone); a fake that closes stdin at once gets a prompt over 64 KB and
+  the test lives (#213); on Windows, a model the shim can't take; and a
+  long reply end to end. No test resolves a real `claude`: each passes an
+  explicit path and a lookup that panics.
+- Node `view.test.js`: `speakSummaries` sends its boolean.
+
+**H. Left for the maintainer.**
+
+1. Windows 11 with the native installer's `claude.exe`, and again with
+   npm's `claude.cmd`: turn the toggle on, ask for a long answer, and hear
+   a one-to-two-sentence summary; "Summary: …" is in the transcript file;
+   Replay reads the full reply.
+2. The same on Linux (GNOME and KDE).
+3. Quit, set `summaryModel` in the config file to `no-such-model` and
+   start again: `claude -p` fails, and a long reply is spoken in full.
+   (A Claude Binary override that is a missing file is not a test of
+   this: like the built-in session, the summary then uses the `claude`
+   the normal lookup finds.)
+4. Press Stop Speaking while a summary is being made: nothing is spoken,
+   and no `claude -p` is left running (with `claude.cmd`, `node` may run
+   on until it is done; see B).
