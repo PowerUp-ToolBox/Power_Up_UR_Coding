@@ -71,6 +71,9 @@ pub enum UiCommand {
     TestSpeaker,
     /// Settings → Devices' Open Bluetooth Settings.
     OpenBluetoothSettings,
+    /// Settings → Buttons' Test buttons (DESIGN v2.55): while on, presses
+    /// are reported as `testMode` events and never run.
+    SetTestMode { on: bool },
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -151,6 +154,35 @@ pub struct UiProfile {
     /// The profile drawn as plain shapes (DESIGN v2.54), or null when it has
     /// none: the editor then shows the list.
     pub picture: Option<ProfilePicture>,
+}
+
+/// Settings → Buttons' test mode (DESIGN v2.55): the test hold's owner,
+/// the hold-control ids down now (a pad's raw id, `keyboard/<key>` for a
+/// key), sorted, and the last press reported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UiTestMode {
+    pub owner: Option<String>,
+    pub down: Vec<String>,
+    pub last: Option<UiPress>,
+}
+
+/// One press or release test mode reported: what it would have done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPress {
+    /// The profile and its control as Settings → Buttons names them (a
+    /// key's own id, not its hold id).
+    pub profile: String,
+    pub control: String,
+    /// `began` or `ended`.
+    pub phase: &'static str,
+    pub action: UiAction,
+    /// The hold rule's effect (`HoldEffect::name`): `beginCapture`,
+    /// `endCapture`, `cancelCapture`, `deliver` or `ignore`.
+    pub effect: &'static str,
+    /// A `beginCapture`'s mode.
+    pub mode: Option<VoiceMode>,
 }
 
 /// One setting the Settings window changes, by its config key. A value
@@ -489,6 +521,12 @@ pub enum UiEvent {
         level: Option<f32>,
         problem: Option<String>,
     },
+    /// Settings → Buttons' test mode (DESIGN v2.55): its state after a
+    /// press, a release or a change; `None` when it is off (or turning it
+    /// on was refused).
+    TestMode {
+        test: Option<UiTestMode>,
+    },
 }
 
 /// Everything the window shows, for its first render.
@@ -527,6 +565,9 @@ mod tests {
         let command: UiCommand =
             serde_json::from_str(r#"{"type":"openBluetoothSettings"}"#).unwrap();
         assert_eq!(command, UiCommand::OpenBluetoothSettings);
+        let command: UiCommand =
+            serde_json::from_str(r#"{"type":"setTestMode","on":true}"#).unwrap();
+        assert_eq!(command, UiCommand::SetTestMode { on: true });
         assert!(serde_json::from_str::<UiCommand>(r#"{"type":"openSocket"}"#).is_err());
     }
 
@@ -568,6 +609,31 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
             r#"{"type":"inputLevel","level":0.5,"problem":null}"#
+        );
+        let event = UiEvent::TestMode {
+            test: Some(UiTestMode {
+                owner: Some(String::from("r2")),
+                down: vec![String::from("keyboard/f13"), String::from("r2")],
+                last: Some(UiPress {
+                    profile: String::from("dualsense"),
+                    control: String::from("r2"),
+                    phase: "began",
+                    action: UiAction {
+                        kind: String::from("pushToTalk"),
+                        text: None,
+                    },
+                    effect: "beginCapture",
+                    mode: Some(VoiceMode::Send),
+                }),
+            }),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"testMode","test":{"owner":"r2","down":["keyboard/f13","r2"],"last":{"profile":"dualsense","control":"r2","phase":"began","action":{"kind":"pushToTalk"},"effect":"beginCapture","mode":"send"}}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&UiEvent::TestMode { test: None }).unwrap(),
+            r#"{"type":"testMode","test":null}"#
         );
     }
 }

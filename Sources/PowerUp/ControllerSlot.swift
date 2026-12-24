@@ -109,3 +109,43 @@ struct HoldTracker: Equatable {
         return step.effect
     }
 }
+
+// MARK: - Test mode
+
+/// The Buttons editor's test mode tracker (DESIGN v2.55; CONTEXT.md: Test
+/// mode). Presses run through the hold rule on this tracker, never the live
+/// `HoldTracker`, and the effect is only reported. It keeps the test hold's
+/// owner and the hold-control ids that are down (a pad's raw id, or
+/// `KeySourceService.holdControl` for a key), sorted. One bridge call per
+/// input, in the `HoldTracker` style.
+struct TestModeTracker: Equatable {
+    private(set) var owner: String?
+    private(set) var down: [String] = []
+
+    /// What one input would do; `owner` and `down` follow it. The caller
+    /// shows the effect and never applies it.
+    mutating func report(
+        for action: Action,
+        control: String,
+        phase: ControlPhase,
+        toggleCaptureActive: Bool
+    ) -> HoldEffect {
+        let step = CoreBridge.testModeStep(owner: owner, down: down, action: action, control: control,
+                                           phase: phase, toggleCaptureActive: toggleCaptureActive)
+        owner = step.owner
+        down = step.down
+        return step.effect
+    }
+}
+
+/// The last press or release test mode reported, for the Buttons editor's
+/// line: the profile and the control as the editor names them (a key's
+/// raw id, not its hold id), the action it is mapped to and the effect it
+/// would have had.
+struct TestPress: Equatable {
+    let profileID: String
+    let control: String
+    let phase: ControlPhase
+    let action: Action
+    let effect: HoldEffect
+}

@@ -241,6 +241,23 @@ enum CoreBridge {
         }
     }
 
+    /// One input in the Buttons editor's test mode (`powerup-core`
+    /// `hold::TestModeState::step`, DESIGN v2.55): the test owner and the ids
+    /// down to keep, and the effect the press would have had. It is reported,
+    /// never applied. When the core fails the state is kept and the effect
+    /// is `.ignore`.
+    static func testModeStep(owner: String?, down: [String], action: Action, control: String,
+                             phase: ControlPhase,
+                             toggleCaptureActive: Bool) -> (owner: String?, down: [String], effect: HoldEffect) {
+        call("testModeStep", fallback: (owner, down, HoldEffect.ignore)) {
+            let step = try PowerUpCore.testModeStep(state: CoreTestModeState(owner: owner, down: down),
+                                                    action: action.core, controlId: control,
+                                                    phase: phase.core,
+                                                    toggleCaptureActive: toggleCaptureActive)
+            return (step.state.owner, step.state.down, HoldEffect(step.report.effect))
+        }
+    }
+
     /// Runs one bridge call; a failure is logged and answered with `fallback`.
     static func call<T>(_ name: String, fallback: T, _ body: () throws -> T) -> T {
         do {

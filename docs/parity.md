@@ -72,6 +72,7 @@ Status:
 | Voice → Speech Recognition (language, on-device) | Language and whisper.cpp models with Download | Differs: always on-device | Download shows progress |
 | Buttons (DualSense, Xbox, Other gamepad, Keys, Media Keys) | Buttons (DualSense, Xbox, Other gamepad, Keys) | Differs: no Media Keys tab | Rebind a button, press it |
 | Buttons: the picture editor (click a control; Start from…, Send now, the empty-prompt warning; Show as list) | Buttons: the same picture and editor, from the core's Pictures | Done; Keys shows F13–F20 on macOS and F13–F24 here | Click ✕ (or A) on the picture, change its action, press it; Show as list lists the same controls |
+| Buttons: Test buttons (presses shown, nothing sent; off when the tab or window goes) | Buttons: the same switch, line and lit controls | Done | Turn it on, press R2 then L2: both light, "Would cancel both recordings", nothing recorded, no rumble |
 | Feedback → Haptics, Light bar | Same | Done | Only the slot's pad lights up |
 | Remote → Control Mode, Target, Accessibility | Shown, Remote Control marked as coming | Not yet | |
 | Remote → Accessibility prompt | Linux: Remote → On This Desktop (what this desktop allows, Use cmux, the uinput consent) | Differs: per desktop (the probe matrix in the [guide](windows-linux.md)) | On Sway: the unsupported message and Use cmux; on GNOME Wayland: the portal prompt, then typing |

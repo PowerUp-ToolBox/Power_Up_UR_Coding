@@ -1,0 +1,117 @@
+{
+  "description": "Settings → Buttons' test mode line (DESIGN v2.55 F): what one reported press or release would have done, from its phase, the hold rule's effect (with the capture mode for beginCapture) and the action's name in the action menu's words (null for a control with no action). Input is {phase: \"began\" or \"ended\", effect: beginCapture, endCapture, cancelCapture, deliver or ignore, mode: \"send\", \"draft\" or null, actionName}. Expected is the line.",
+  "function": "ViewLogic.testPressLine(phase:effect:actionName:) (Tauri: testPressLine) — input {phase, effect, mode, actionName}, expected the line",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testTestPressTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two editors' lines the same.",
+  "cases": [
+    {
+      "name": "a talk press",
+      "input": {
+        "phase": "began",
+        "effect": "beginCapture",
+        "mode": "send",
+        "actionName": "Push to Talk"
+      },
+      "expected": "Would start recording — sent when you let go",
+      "reason": "A send hold records until the release, then sends; test mode says so without recording."
+    },
+    {
+      "name": "a dictate press",
+      "input": {
+        "phase": "began",
+        "effect": "beginCapture",
+        "mode": "draft",
+        "actionName": "Dictate to Prompt Box"
+      },
+      "expected": "Would start dictating into the prompt box",
+      "reason": "A draft hold's words go to the prompt box, never sent."
+    },
+    {
+      "name": "the owner's release",
+      "input": {
+        "phase": "ended",
+        "effect": "endCapture",
+        "mode": null,
+        "actionName": "Push to Talk"
+      },
+      "expected": "Would stop recording",
+      "reason": "The owner's release ends the capture it would have started."
+    },
+    {
+      "name": "a second hold press",
+      "input": {
+        "phase": "began",
+        "effect": "cancelCapture",
+        "mode": null,
+        "actionName": "Push to Talk"
+      },
+      "expected": "Would cancel both recordings — nothing sent",
+      "reason": "Cancel-both (v2.7 C) is the case people most need to see before relying on it."
+    },
+    {
+      "name": "a mapped press",
+      "input": {
+        "phase": "began",
+        "effect": "deliver",
+        "mode": null,
+        "actionName": "Approve (Yes)"
+      },
+      "expected": "Would run Approve (Yes)",
+      "reason": "A non-hold action is named in the action menu's words."
+    },
+    {
+      "name": "a send prompt press",
+      "input": {
+        "phase": "began",
+        "effect": "deliver",
+        "mode": null,
+        "actionName": "Send Prompt: Continue"
+      },
+      "expected": "Would run Send Prompt: Continue",
+      "reason": "The prompt text is part of the name, as the picture's tooltip shows it."
+    },
+    {
+      "name": "an unmapped press",
+      "input": {
+        "phase": "began",
+        "effect": "ignore",
+        "mode": null,
+        "actionName": null
+      },
+      "expected": "Has no job yet",
+      "reason": "A control with no action says so in the activity feed's words (#256), not as an error."
+    },
+    {
+      "name": "a hold press during a toggle capture",
+      "input": {
+        "phase": "began",
+        "effect": "ignore",
+        "mode": null,
+        "actionName": "Push to Talk"
+      },
+      "expected": "Ignored — a recording is already running",
+      "reason": "A mapped press that is ignored can only be a hold during a capture the pad didn't start."
+    },
+    {
+      "name": "a release that does nothing",
+      "input": {
+        "phase": "ended",
+        "effect": "ignore",
+        "mode": null,
+        "actionName": "Approve (Yes)"
+      },
+      "expected": "Released",
+      "reason": "Most releases do nothing; the row stops being lit."
+    },
+    {
+      "name": "an unmapped release",
+      "input": {
+        "phase": "ended",
+        "effect": "ignore",
+        "mode": null,
+        "actionName": null
+      },
+      "expected": "Released",
+      "reason": "A release reads the same whatever the control is mapped to."
+    }
+  ]
+}

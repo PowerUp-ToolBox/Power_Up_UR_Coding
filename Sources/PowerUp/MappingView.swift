@@ -87,14 +87,19 @@ struct MappingView: View {
             .padding(12)
             .background(SettingsPalette.background)
 
+            testStrip
+
             if editor.mode == .picture, let picture {
                 pictureEditor(picture, selectedID: editor.selected)
             } else {
                 List {
                     ForEach(shownControls) { control in
                         MappingRow(control: control, profileID: profile.id, configStore: configStore,
-                                   canAcceptInput: appState.canAcceptInput, sendNow: sendNow)
-                            .listRowBackground(SettingsPalette.card)
+                                   canAcceptInput: appState.canAcceptInput, sendNow: sendNow,
+                                   testing: isTesting, isHeld: isTestHeld(control.id),
+                                   ownsHold: ownsTestHold(control.id))
+                            .listRowBackground(isTestHeld(control.id) ? SettingsPalette.accent.opacity(0.18)
+                                                                      : SettingsPalette.card)
                             .listRowSeparatorTint(SettingsPalette.border)
                     }
                 }
@@ -119,6 +124,75 @@ struct MappingView: View {
             .background(SettingsPalette.background)
         }
         .background(SettingsPalette.background)
+        // Test mode never outlives the editor: leaving the tab or closing
+        // Settings turns it off, and so does the window going out of sight
+        // (minimized, the app hidden), or the pad would seem dead with
+        // nobody seeing why (DESIGN v2.55).
+        .onDisappear { appState.setButtonsTestMode(false) }
+        .background(WindowVisibilityObserver { visible in
+            if !visible { appState.setButtonsTestMode(false) }
+        })
+    }
+
+    // MARK: Test mode (DESIGN v2.55)
+
+    private var isTesting: Bool { appState.buttonsTestMode != nil }
+
+    /// The profile whose raw control ids test mode's `down` holds.
+    private var activeProfileID: String {
+        controller.active?.profileID ?? DeviceProfile.dualSenseID
+    }
+
+    private func isTestHeld(_ control: String) -> Bool {
+        guard let tracker = appState.buttonsTestMode else { return false }
+        return ViewLogic.isTestHeld(profileID: profile.id, control: control, activeProfileID: activeProfileID,
+                                    down: tracker.down)
+    }
+
+    private func ownsTestHold(_ control: String) -> Bool {
+        guard let owner = appState.buttonsTestMode?.owner else { return false }
+        return ViewLogic.isTestHeld(profileID: profile.id, control: control, activeProfileID: activeProfileID,
+                                    down: [owner])
+    }
+
+    private var testBinding: Binding<Bool> {
+        Binding(get: { appState.buttonsTestMode != nil }, set: { appState.setButtonsTestMode($0) })
+    }
+
+    /// The Test buttons switch, what test mode does, and the last press's
+    /// line: `<profile> · <control> — <what it would do>`.
+    private var testStrip: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Toggle("Test buttons", isOn: testBinding)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!isTesting && !appState.canStartButtonsTest)
+                .help("Press a control to see what it would do, without doing it.")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isTesting ? ViewLogic.testModeBanner
+                     : appState.canStartButtonsTest ? "Press a control to see what it would do. Nothing is sent."
+                     : "Finish the recording first.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if isTesting, let press = appState.lastTestPress {
+                    Text(testLine(press))
+                        .font(.caption.weight(.medium))
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(isTesting ? SettingsPalette.accent.opacity(0.12) : SettingsPalette.background)
+    }
+
+    private func testLine(_ press: TestPress) -> String {
+        let pressed = DeviceProfile.shown(forProfileID: press.profileID)
+        let name = pressed.controls.first { $0.id == press.control }?.displayName ?? press.control
+        let action = press.action == .none ? nil : ActionKind.summary(of: press.action)
+        return "\(pressed.displayName) · \(name) — "
+            + ViewLogic.testPressLine(phase: press.phase, effect: press.effect, actionName: action)
     }
 
     /// The picture beside the selected control's name and editor.
@@ -127,6 +201,8 @@ struct MappingView: View {
         return ScrollView {
             HStack(alignment: .top, spacing: 16) {
                 DevicePictureView(picture: picture, controls: shownControls, selectedID: selectedID,
+                                  heldControlIDs: Set(shownControls.map(\.id).filter(isTestHeld)),
+                                  ownerControlID: shownControls.map(\.id).first(where: ownsTestHold),
                                   actionName: { ActionKind.summary(of: mapping[$0.id] ?? .none) },
                                   select: { selectedControlID = $0 })
                     .frame(maxWidth: .infinity)
@@ -141,7 +217,8 @@ struct MappingView: View {
                                 .font(.headline)
                         }
                         ControlActionEditor(control: control, profileID: profile.id, configStore: configStore,
-                                            canAcceptInput: appState.canAcceptInput, sendNow: sendNow)
+                                            canAcceptInput: appState.canAcceptInput, sendNow: sendNow,
+                                            testing: isTesting)
                     }
                 }
                 .padding(12)
@@ -175,12 +252,17 @@ private struct MappingRow: View {
     @ObservedObject var configStore: ConfigStore
     let canAcceptInput: Bool
     let sendNow: (String) -> Void
-    /// Drawn as an outline while the control is held; for a later test mode.
+    /// Test mode is on: Send now is off (DESIGN v2.55).
+    var testing = false
+    /// Drawn as an outline while test mode has the control down.
     var isHeld = false
+    /// The control owns the recording test mode says would run.
+    var ownsHold = false
 
     var body: some View {
         ControlActionEditor(control: control, profileID: profileID, configStore: configStore,
-                            canAcceptInput: canAcceptInput, sendNow: sendNow, promptIndent: 40) {
+                            canAcceptInput: canAcceptInput, sendNow: sendNow, testing: testing,
+                            promptIndent: 40) {
             Image(systemName: Theme.symbol(for: control, profileID: profileID))
                 .font(.title3)
                 .foregroundStyle(SettingsPalette.accent)
@@ -188,6 +270,14 @@ private struct MappingRow: View {
 
             Text(control.displayName)
                 .fontWeight(.medium)
+
+            if ownsHold {
+                Text("Would record")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(SettingsPalette.accent.opacity(0.3), in: Capsule())
+            }
         }
         .padding(.vertical, 4)
         .overlay {
@@ -210,6 +300,8 @@ private struct ControlActionEditor<Header: View>: View {
     @ObservedObject var configStore: ConfigStore
     let canAcceptInput: Bool
     let sendNow: (String) -> Void
+    /// Test mode is on: it says nothing is sent, so Send now is off.
+    var testing = false
     var promptIndent: CGFloat = 0
     @ViewBuilder var header: () -> Header
 
@@ -302,8 +394,8 @@ private struct ControlActionEditor<Header: View>: View {
                 }
                 .fixedSize()
                 Button("Send now") { sendNow(text) }
-                    .disabled(!view.canSend)
-                    .help(view.sendHelp)
+                    .disabled(!view.canSend || testing)
+                    .help(testing ? ViewLogic.testModeSendHelp : view.sendHelp)
             }
             .controlSize(.small)
             if let warning = view.warning {
@@ -322,9 +414,10 @@ private struct ControlActionEditor<Header: View>: View {
 
 extension ControlActionEditor where Header == EmptyView {
     init(control: ControlDescriptor, profileID: String, configStore: ConfigStore,
-         canAcceptInput: Bool, sendNow: @escaping (String) -> Void) {
+         canAcceptInput: Bool, sendNow: @escaping (String) -> Void, testing: Bool = false) {
         self.init(control: control, profileID: profileID, configStore: configStore,
-                  canAcceptInput: canAcceptInput, sendNow: sendNow, header: { EmptyView() })
+                  canAcceptInput: canAcceptInput, sendNow: sendNow, testing: testing,
+                  header: { EmptyView() })
     }
 }
 
@@ -339,8 +432,10 @@ private struct DevicePictureView: View {
     /// The controls the editor shows; only these are drawn.
     let controls: [ControlDescriptor]
     let selectedID: String?
-    /// Drawn with an outline while held; for a later test mode.
+    /// Drawn with an outline (and lit) while test mode has them down.
     var heldControlIDs: Set<String> = []
+    /// The control that owns the recording test mode says would run.
+    var ownerControlID: String?
     let actionName: (ControlDescriptor) -> String
     let select: (String) -> Void
 
@@ -377,6 +472,7 @@ private struct DevicePictureView: View {
                                scale: CGFloat) -> some View {
         let selected = shape.controlID == selectedID
         let held = heldControlIDs.contains(shape.controlID)
+        let owns = shape.controlID == ownerControlID
         let width = CGFloat(shape.width) * scale
         let height = CGFloat(shape.height) * scale
         let fontSize = min(14, CGFloat(shape.height) * 0.6,
@@ -386,9 +482,11 @@ private struct DevicePictureView: View {
         } label: {
             ZStack {
                 filled(shape.shape, size: CGSize(width: width, height: height),
-                       fill: selected ? SettingsPalette.accent : Color.white.opacity(0.08),
-                       stroke: held || selected ? Color.white.opacity(0.9) : Color.white.opacity(0.35),
-                       lineWidth: held ? 2.5 : 1)
+                       fill: selected ? SettingsPalette.accent
+                           : held ? SettingsPalette.accent.opacity(0.45) : Color.white.opacity(0.08),
+                       stroke: owns ? Color.orange : held || selected ? Color.white.opacity(0.9)
+                           : Color.white.opacity(0.35),
+                       lineWidth: owns ? 3 : held ? 2.5 : 1)
                 Text(shape.label)
                     .font(.system(size: max(fontSize, 6)))
                     .lineLimit(1)
@@ -402,7 +500,7 @@ private struct DevicePictureView: View {
         .buttonStyle(.plain)
         .help("\(control.displayName) — \(actionName(control))")
         .accessibilityLabel(control.displayName)
-        .accessibilityValue(actionName(control))
+        .accessibilityValue(held ? "\(actionName(control)), held" : actionName(control))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

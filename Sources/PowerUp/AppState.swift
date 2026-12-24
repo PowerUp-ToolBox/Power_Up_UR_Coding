@@ -171,6 +171,13 @@ final class AppState: ObservableObject {
     /// microphone), it is replaced with a fresh `HoldTracker()` so a trigger
     /// still physically held can't end or cancel the next capture.
     private var holdTracker = HoldTracker()
+    /// Settings → Buttons' test mode (DESIGN v2.55): nil when off. While on,
+    /// every press and release from the slot's controller, the keys and the
+    /// media keys steps this tracker instead of `holdTracker`, and nothing
+    /// is applied: no intent, capture, haptic or light.
+    @Published private(set) var buttonsTestMode: TestModeTracker?
+    /// What the last press in test mode would have done; nil when off.
+    @Published private(set) var lastTestPress: TestPress?
     /// The registered devices' profile files, by protocol connection.
     @Published private(set) var registeredDevices: [UInt64: ProfileFile] = [:]
 
@@ -704,6 +711,12 @@ final class AppState: ObservableObject {
             source.onKeyPhase = { [weak self] profileID, control, phase in
                 guard let self else { return }
                 let action = self.configStore.config.action(onProfile: profileID, control: control)
+                if self.reportTestPress(profileID: profileID, control: control,
+                                        holdControl: KeySourceService.holdControl(profileID: profileID,
+                                                                                  control: control),
+                                        action: action, phase: phase) {
+                    return
+                }
                 self.apply(self.holdTracker.effect(
                     for: action,
                     control: KeySourceService.holdControl(profileID: profileID, control: control),
@@ -724,6 +737,12 @@ final class AppState: ObservableObject {
         // in the slot delivers presses, so its profile is the one to resolve
         // against (DESIGN v2.7 B).
         let action = activeAction(for: control)
+        // Test mode reports the press and starts nothing, so a registered
+        // device's hold is not refused there either (DESIGN v2.55).
+        if reportTestPress(profileID: activeProfileID, control: control, holdControl: control,
+                           action: action, phase: .began) {
+            return
+        }
         // A registered device's hold needs the person's permission to start
         // the microphone (DESIGN v2.26); it is told when refused.
         if action.isHoldAction, let connection = controller.activeRegisteredConnection,
@@ -740,7 +759,7 @@ final class AppState: ObservableObject {
     /// mapping, or for a registered device's control with none stored, the
     /// default layout its profile brought (DESIGN v2.26).
     private func activeAction(for control: String) -> Action {
-        let profileID = controller.active?.profileID ?? DeviceProfile.dualSenseID
+        let profileID = activeProfileID
         if let connection = controller.activeRegisteredConnection,
            let file = registeredDevices[connection] {
             return configStore.config.deviceMappings[profileID]?[control]
@@ -749,14 +768,58 @@ final class AppState: ObservableObject {
         return configStore.config.action(onProfile: profileID, control: control)
     }
 
+    /// The profile of the controller in the slot (the DualSense when empty).
+    private var activeProfileID: String {
+        controller.active?.profileID ?? DeviceProfile.dualSenseID
+    }
+
     private func handleControlUp(_ control: String) {
         // The tracker ends the capture only for the control that started it,
         // whatever that control is mapped to *now* — so a mapping edit mid-hold
         // can't strand the recorder, and every other release (both releases
         // after a cancel included) does nothing.
         let action = activeAction(for: control)
+        if reportTestPress(profileID: activeProfileID, control: control, holdControl: control,
+                           action: action, phase: .ended) {
+            return
+        }
         apply(holdTracker.effect(for: action, control: control, phase: .ended,
                                  toggleCaptureActive: isToggleCaptureActive))
+    }
+
+    // MARK: - Buttons test mode (DESIGN v2.55)
+
+    /// Turns Settings → Buttons' test mode on or off. Turning it on is
+    /// refused while a capture runs (`canStartButtonsTest`), so no live hold
+    /// can be left without its release. Turning it off drops the test
+    /// state: a control still held then releases into the live tracker,
+    /// which has no owner, so the release does nothing.
+    func setButtonsTestMode(_ on: Bool) {
+        if on {
+            guard buttonsTestMode == nil, canStartButtonsTest else { return }
+            buttonsTestMode = TestModeTracker()
+        } else if buttonsTestMode != nil || lastTestPress != nil {
+            buttonsTestMode = nil
+            lastTestPress = nil
+        }
+    }
+
+    /// Test mode can start only while no capture runs.
+    var canStartButtonsTest: Bool { !isPTTActive }
+
+    /// While test mode is on, one press or release is reported instead of
+    /// run: it steps the test tracker and publishes what it would have done,
+    /// and the caller returns before `apply(_:)`. False (and nothing
+    /// published) when test mode is off.
+    private func reportTestPress(profileID: String, control: String, holdControl: String,
+                                 action: Action, phase: ControlPhase) -> Bool {
+        guard var tracker = buttonsTestMode else { return false }
+        let effect = tracker.report(for: action, control: holdControl, phase: phase,
+                                    toggleCaptureActive: isToggleCaptureActive)
+        buttonsTestMode = tracker
+        lastTestPress = TestPress(profileID: profileID, control: control, phase: phase,
+                                  action: action, effect: effect)
+        return true
     }
 
     /// A capture is running that the pad does not own: started by the mic
