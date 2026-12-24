@@ -57,7 +57,7 @@ final class AppState: ObservableObject {
     let claude: ClaudeService
 
     /// The session driver, seen strictly through the harness contract; which
-    /// adapter that is follows Settings → General → Harness. The session
+    /// adapter that is follows Settings → Where Input Goes → Harness. The session
     /// rules run in the core and reach the adapters through `HarnessEvent`
     /// and the effects (`execute`). `claude` stays exposed for the views
     /// until the UI fully generalizes.
@@ -199,7 +199,7 @@ final class AppState: ObservableObject {
     /// microphone), it is replaced with a fresh `HoldTracker()` so a trigger
     /// still physically held can't end or cancel the next capture.
     private var holdTracker = HoldTracker()
-    /// Settings → Buttons' test mode (DESIGN v2.55): nil when off. While on,
+    /// The button editor's test mode (DESIGN v2.55, v2.72 H.4): nil when off. While on,
     /// every press and release from the slot's controller, the keys and the
     /// media keys steps this tracker instead of `holdTracker`, and nothing
     /// is applied: no intent, capture, haptic or light.
@@ -947,7 +947,7 @@ final class AppState: ObservableObject {
         return configStore.config.action(onProfile: profileID, control: control)
     }
 
-    /// Settings → Buttons' Profile for this controller (DESIGN v2.61 F):
+    /// The button editor's Profile for this controller (DESIGN v2.61 F):
     /// the profile picked by hand for the controller with this id, or nil
     /// for Automatic. It is saved under the controller's id, so it follows
     /// the controller across a reconnect, and applies at once.
@@ -990,7 +990,7 @@ final class AppState: ObservableObject {
 
     // MARK: - Buttons test mode (DESIGN v2.55)
 
-    /// Turns Settings → Buttons' test mode on or off. Turning it on is
+    /// Turns the button editor's test mode on or off. Turning it on is
     /// refused while a capture runs (`canStartButtonsTest`), so no live hold
     /// can be left without its release. Turning it off drops the test
     /// state: a control still held then releases into the live tracker,
@@ -1155,6 +1155,9 @@ final class AppState: ObservableObject {
         }
         if key == "n", chord == [.command] { return .newSession }
         if key == ",", chord == [.command] { return .openSettings }
+        // Escape with no modifier closes the drawer; the monitor takes it
+        // only when `shouldConsume` says so (DESIGN v2.72 F.5).
+        if key == "\u{1b}", chord.isEmpty { return .closeSettings }
         // Return and keypad Enter both mean "send" under ⌘.
         if key == "\r" || key == "\u{3}" {
             if chord == [.command] { return .sendDraft }
@@ -1169,6 +1172,13 @@ final class AppState: ObservableObject {
             guard let self,
                   let key = event.charactersIgnoringModifiers?.lowercased(),
                   let command = AppState.keyboardCommand(forKey: key, modifiers: event.modifierFlags)
+            else { return event }
+            let window = event.window
+            let marked = (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
+            guard AppState.shouldConsume(command, drawerShown: self.shownSection != nil,
+                                         eventInMainWindow: window != nil && window === self.mainWindow,
+                                         hasMarkedText: marked,
+                                         sheetAttached: window?.attachedSheet != nil || NSApp.modalWindow != nil)
             else { return event }
             self.perform(command)
             return nil    // consumed — never reaches menu key-equivalent routing
@@ -1189,28 +1199,10 @@ final class AppState: ObservableObject {
             guard canAcceptInput else { return }
             sendDraft()
         case .openSettings:
-            openSettingsWindow()
+            openSettings(nil)
         case .closeSettings:
             closeSettings()
         }
-    }
-
-    /// Opens the Settings scene by firing the app menu's own "Settings…"
-    /// item (action → target). Every conventional route is broken on
-    /// macOS 26 for macOS 14 SDK builds — `SettingsLink` silently does
-    /// nothing, and `showSettingsWindow:` is accepted (sendAction returns
-    /// true) but never presents the window; firing the menu item's own
-    /// wiring is what the OS still honors (probe-verified 2026-08-31).
-    /// The item is found by its ⌘, key equivalent, not its localized title.
-    func openSettingsWindow() {
-        if let appMenu = NSApp.mainMenu?.items.first?.submenu,
-           let item = appMenu.items.first(where: { $0.keyEquivalent == "," }),
-           let action = item.action {
-            NSApp.sendAction(action, to: item.target, from: item)
-            return
-        }
-        // No Settings… item found (unexpected) — try the legacy selector.
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
     }
 
     // MARK: - Settings drawers (DESIGN v2.72 F, ADR 0019)
@@ -1360,12 +1352,16 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The pad's Show Window: the main window to the front, or back when
+    /// it was closed (through `reopenMainWindow`, which opens the drawer
+    /// too, so it is closed again: Show Window shows only the window).
     private func showWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first
-        guard let window else { return }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
+        if let mainWindow {
+            bringForward(mainWindow)
+            return
+        }
+        reopenMainWindow()
+        closeSettings()
     }
 
     // MARK: - Spoken confirmations

@@ -428,18 +428,21 @@ struct SessionChip: View {
     var help: String?
 
     var body: some View {
-        HStack(spacing: 4) {
+        // Device first (v2.72 A.2): a quiet card-coloured pill; the tint
+        // marks only the symbol.
+        HStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
             Text(label)
-                .font(Theme.monoSmall)
+                .font(Theme.Fonts.caption.weight(.medium))
+                .foregroundStyle(Theme.textPill)
                 .lineLimit(1)
         }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Capsule(style: .continuous).fill(tint.opacity(0.14)))
-        .overlay(Capsule(style: .continuous).strokeBorder(tint.opacity(0.32), lineWidth: 1))
+        .padding(.horizontal, 10)
+        .frame(minHeight: 28)
+        .background(Capsule(style: .continuous).fill(Theme.card))
+        .overlay(Capsule(style: .continuous).strokeBorder(Theme.cardBorder, lineWidth: 1))
         .fixedSize()
         .help(help ?? label)
     }
@@ -790,7 +793,7 @@ struct AllButtonsSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 9.5, weight: .semibold))
-                Text("Edit in Settings → Buttons")
+                Text("Click a button on the picture to change it.")
                     .font(.system(size: 11))
                 Spacer(minLength: 0)
             }
@@ -911,9 +914,11 @@ struct PTTIndicator: View {
             }
             return partialTranscript
         }
+        // The keyboard hints card is gone (v2.72 A.5): the chords are here.
         let target = isRemoteMode ? "the remote session" : "the prompt box"
-        if let hint { return "Click to dictate into \(target) (⌘D) — or hold \(hint) on the controller" }
-        return "Click to dictate into \(target) (⌘D) — no controller needed"
+        let chords = "⌘D dictates, ⇧⌘D talks"
+        if let hint { return "Click to dictate into \(target). \(chords) — or hold \(hint) on the controller" }
+        return "Click to dictate into \(target). \(chords) — no controller needed"
     }
 }
 
@@ -1041,7 +1046,8 @@ extension View {
 /// The Device first buttons: primary (accent fill), secondary (outlined),
 /// text (accent-text, no frame) and quiet (muted text with a hover fill).
 struct PowerUpButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, text, quiet, danger }
+    /// `stop` is the engaged Interrupt: listening-red with dark text.
+    enum Kind { case primary, secondary, text, quiet, danger, stop }
     var kind: Kind = .secondary
     var small = false
 
@@ -1080,6 +1086,7 @@ struct PowerUpButtonStyle: ButtonStyle {
         private var foreground: Color {
             switch kind {
             case .primary: return Theme.textStrong
+            case .stop: return Theme.window
             case .secondary: return Theme.text
             case .text: return Theme.accentText
             case .quiet: return Theme.textMuted
@@ -1090,6 +1097,7 @@ struct PowerUpButtonStyle: ButtonStyle {
         private var fill: Color {
             switch kind {
             case .primary: return configuration.isPressed ? Theme.accent.opacity(0.85) : Theme.accent
+            case .stop: return configuration.isPressed ? Theme.statusListening.opacity(0.85) : Theme.statusListening
             case .secondary, .danger: return configuration.isPressed ? Theme.hover : Color.clear
             case .text, .quiet: return Color.clear
             }

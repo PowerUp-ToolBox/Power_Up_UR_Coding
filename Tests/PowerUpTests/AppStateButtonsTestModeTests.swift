@@ -182,6 +182,41 @@ final class AppStateButtonsTestModeTests: XCTestCase {
         withExtendedLifetime(rig.app) {}
     }
 
+    /// DESIGN v2.72 H.4: the editor is always on screen, so opening a
+    /// settings drawer ends test mode, and the next press runs for real.
+    func testOpeningASettingsDrawerEndsTestModeAndPressesRunAgain() async {
+        let rig = await makeRig()
+        rig.app.reopenMainWindow = {}
+        rig.app.setButtonsTestMode(true)
+        rig.controller.simulateButton(.square, pressed: true)
+        rig.controller.simulateButton(.square, pressed: false)
+        XCTAssertNotNil(rig.app.lastTestPress)
+
+        rig.app.openSettings(.devices)
+        XCTAssertNil(rig.app.buttonsTestMode)
+        XCTAssertNil(rig.app.lastTestPress)
+        rig.controller.simulateButton(.square, pressed: true)
+        rig.controller.simulateButton(.square, pressed: false)
+        await settle(until: self.sends(rig) == ["hello from the pad"])
+        withExtendedLifetime(rig.app) {}
+    }
+
+    /// DESIGN v2.72 H.4: switching to the terminal (the window resigns key)
+    /// ends test mode, so the pad never seems dead there; a control held
+    /// across it releases into nothing.
+    func testTheWindowLosingFocusEndsTestMode() async {
+        let rig = await makeRig()
+        rig.app.setButtonsTestMode(true)
+        rig.controller.simulateButton(.r2, pressed: true)
+        rig.app.windowResignedKey()
+        XCTAssertNil(rig.app.buttonsTestMode)
+        rig.controller.simulateButton(.r2, pressed: false)
+        await letPendingTasksRun()
+        XCTAssertFalse(rig.app.isPTTActive)
+        XCTAssertTrue(rig.engine.calls.isEmpty, "the held control never reaches the recognizer")
+        withExtendedLifetime(rig.app) {}
+    }
+
     func testItCannotStartWhileACaptureRuns() async {
         let rig = await makeRig()
         rig.controller.simulateButton(.r2, pressed: true)

@@ -17,38 +17,6 @@ enum SettingsPalette {
     static let danger = Theme.statusListening
 }
 
-// MARK: - SettingsView
-
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            GeneralSettingsTab()
-                .tabItem { Label("General", systemImage: "gearshape") }
-
-            DevicesSettingsTab()
-                .tabItem { Label("Devices", systemImage: "headphones") }
-
-            PluginsSettingsTab()
-                .tabItem { Label("Plugins", systemImage: "puzzlepiece.extension") }
-
-            VoiceSettingsTab()
-                .tabItem { Label("Voice", systemImage: "waveform") }
-
-            ButtonsSettingsTab()
-                .tabItem { Label("Buttons", systemImage: "gamecontroller") }
-
-            FeedbackSettingsTab()
-                .tabItem { Label("Feedback", systemImage: "bolt.horizontal.circle") }
-
-            RemoteSettingsTab()
-                .tabItem { Label("Remote", systemImage: "antenna.radiowaves.left.and.right") }
-        }
-        .frame(minWidth: 640, minHeight: 560)
-        .background(SettingsPalette.backgroundGradient)
-        .preferredColorScheme(.dark)
-    }
-}
-
 // MARK: - Reusable section card
 
 private struct SettingsCard<Content: View>: View {
@@ -569,8 +537,8 @@ private struct DevicesSettingsTab: View {
 /// Tells its view whether the window it sits in shows on screen. Occlusion
 /// covers a minimized window, a hidden app (Cmd+H), another Space and a
 /// window fully covered by others, none of which fires `onDisappear`; the
-/// input level meter stops for all of them (DESIGN v2.53), and Settings →
-/// Buttons' test mode turns off (DESIGN v2.55).
+/// input level meter stops for all of them (DESIGN v2.53), and the button
+/// editor's test mode turns off (DESIGN v2.55).
 struct WindowVisibilityObserver: NSViewRepresentable {
     let onChange: (Bool) -> Void
 
@@ -681,7 +649,7 @@ private struct KeyboardKeysSection: View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Use F13–F20 keys (pedals and macro pads)", isOn: $configStore.config.keyboardKeysEnabled)
 
-            Text("Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them in Settings → Buttons → Keys. They work alongside the controller.")
+            Text("Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them by picking Keys at the top of the window. They work alongside the controller.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -731,7 +699,7 @@ private struct MediaKeysSection: View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Use the media keys as PowerUp buttons", isOn: $configStore.config.mediaKeysEnabled)
 
-            Text("While this is on, a media key you give an action in Settings → Buttons → Media Keys is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back.")
+            Text("While this is on, a media key you give an action by picking Media Keys at the top of the window is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1060,15 +1028,6 @@ private struct VoiceSettingsTab: View {
         .onChange(of: configStore.config.onDeviceRecognition) { _, newValue in
             speech.configure(localeID: configStore.config.localeID, onDevice: newValue)
         }
-    }
-}
-
-// MARK: - Buttons tab
-
-private struct ButtonsSettingsTab: View {
-    var body: some View {
-        MappingView()
-            .background(SettingsPalette.background)
     }
 }
 
@@ -1956,7 +1915,7 @@ private struct PedalKeyRows: View {
         .onAppear { keySource.refreshPermission() }
     }
 
-    static let help = "Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them in Settings → Buttons → Keys. They work alongside the controller."
+    static let help = "Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them by picking Keys at the top of the window. They work alongside the controller."
 }
 
 /// The media-keys profile's switch (DESIGN v2.23): play/pause, next,
@@ -1986,7 +1945,7 @@ private struct MediaKeyRows: View {
         .onChange(of: remote.axTrusted) { _, _ in source.refreshPermission() }
     }
 
-    static let help = "While this is on, a media key you give an action in Settings → Buttons → Media Keys is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back."
+    static let help = "While this is on, a media key you give an action by picking Media Keys at the top of the window is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back."
 }
 
 /// A key source's state: listening, the permission it still needs with

@@ -58,7 +58,7 @@ struct PadProfile: Equatable {
     var source: Source
     /// The profile file it comes from; nil for a built-in profile.
     var fileName: String?
-    /// The sentence Settings → Buttons shows: "Matched acme.json by name
+    /// The sentence the button editor shows: "Matched acme.json by name
     /// "8BitDo*"", "Picked by hand", "Built in for this kind of controller".
     var reason: String
     /// Standard gamepad element → control id on `profileID`; an element

@@ -3,60 +3,43 @@ import AppKit
 
 // MARK: - MainView
 
-/// The app's single window: a full-width top info bar, a slim Controls
-/// sidebar, and the main pane — the Last reply card, the activity feed and
-/// the prompt box (DESIGN v2.59, ADR 0015). There is no chat: the transcript
-/// is still kept and saved, but not drawn.
+/// The app's single window, built around the device (DESIGN v2.72 A, ADR
+/// 0019): the status header with the device chips, the session strip, the
+/// banners, the picture column beside the aside (the Selected button card,
+/// Quick switches, the Last reply card and the activity feed), the prompt
+/// bar and the footer nav that opens the settings drawers. There is no
+/// chat: the transcript is still kept and saved, but not drawn (ADR 0015).
 ///
 /// Everything that changes while you play — controller battery, status, model /
-/// effort / permission mode, cost — lives in the top info bar, built from small
-/// subviews that each declare the environment objects they read. That is
-/// deliberate: values handed down through `init` from a parent that doesn't
-/// observe the same object go stale, and toolbar item closures have their own
-/// refresh quirks, which is why the chips moved out of `.toolbar` and into the
-/// content hierarchy.
+/// effort / permission mode, cost — lives in small subviews that each
+/// declare the environment objects they read. That is deliberate: values
+/// handed down through `init` from a parent that doesn't observe the same
+/// object go stale (v1.3 C). MainView itself observes only the editor's
+/// state; the drawer overlay and the footer observe the open section.
 struct MainView: View {
 
-    @State private var showsAllButtons = false
+    /// The device chips, the picture column and the Selected button card
+    /// share it (v2.72 F.7).
+    @StateObject private var editor = ButtonsEditorState()
 
     var body: some View {
-        VStack(spacing: 0) {
-            TopInfoBar()
-            RemoteAXWarningBanner()
-            PermissionRequestBanner()
-
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 1)
-
-            HStack(spacing: 0) {
-                SidebarPane(showsAllButtons: $showsAllButtons)
-                    .frame(width: 240)
-                Rectangle()
-                    .fill(Theme.hairline)
-                    .frame(width: 1)
-                    .ignoresSafeArea(edges: .bottom)
-                MainPane()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ZStack {
+            VStack(spacing: 0) {
+                StatusHeader(editor: editor)
+                SessionStrip()
+                MainBanners()
+                MainGrid(editor: editor)
+                PromptBoxBar()
+                FooterNav()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(BehindDrawer())
+
+            SettingsDrawerOverlay()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppBackground())
+        .background(Theme.window.ignoresSafeArea())
+        .background(MainWindowHooks())
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showsAllButtons) {
-            AllButtonsSheet()
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                ProjectPickerButton()
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                InterruptButton()
-                NewSessionButton()
-                SettingsGearButton()
-            }
-        }
     }
 }
 
@@ -113,7 +96,7 @@ private struct RemoteAXWarningBanner: View {
 
     var body: some View {
         if shouldShow {
-            WarningBanner(text: "Remote typing needs Accessibility — use cmux or grant access in Settings → Remote")
+            WarningBanner(text: "Remote typing needs Accessibility — use cmux or grant access in Settings → Where Input Goes")
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
         }
@@ -390,21 +373,11 @@ private struct InterruptButton: View {
 
     var body: some View {
         let engaged = claude.state == .working || (isRemote && appState.remoteTurnActive)
-        Group {
-            if engaged {
-                Button { appState.interruptClaude() } label: {
-                    Label("Interrupt", systemImage: "stop.fill")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.danger)
-            } else {
-                Button { appState.interruptClaude() } label: {
-                    Label("Interrupt", systemImage: "stop.fill")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!isRemote)
-            }
+        Button { appState.interruptClaude() } label: {
+            Label("Interrupt", systemImage: "stop.fill")
         }
+        .buttonStyle(.powerUp(engaged ? .stop : .secondary))
+        .disabled(!engaged && !isRemote)
         .help(isRemote ? "Send Escape to the remote session to stop its current turn"
                        : "Stop what Claude is doing right now")
     }
@@ -420,29 +393,8 @@ private struct NewSessionButton: View {
         } label: {
             Label("New Session", systemImage: "plus.bubble")
         }
-        .buttonStyle(.bordered)
-        .help("Start a fresh Claude session with an empty context")
-    }
-}
-
-@MainActor
-private struct SettingsGearButton: View {
-    /// A plain Button routed through `AppState.openSettingsWindow()` instead
-    /// of `SettingsLink`: on macOS 26, SettingsLink's internal scene-open
-    /// action silently does nothing in macOS 14 SDK builds — the click lands
-    /// but Settings never appears (and `openSettings` doesn't exist in the
-    /// 14.2 SDK). DESIGN's MainView spec explicitly allows a fallback
-    /// mechanism; the working one is firing the app menu's own Settings…
-    /// item, which is what openSettingsWindow does.
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        Button {
-            appState.openSettingsWindow()
-        } label: {
-            Label("Settings", systemImage: "gearshape.fill")
-        }
-        .help("Open PowerUp settings")
+        .buttonStyle(.powerUpSecondary)
+        .help("Start a fresh Claude session with an empty context (⌘N)")
     }
 }
 
@@ -512,7 +464,7 @@ private struct ControlsCard: View {
             SectionLabel(text: "Controls", symbol: "gamecontroller.fill")
 
             if hints.isEmpty {
-                Text("None of the main actions are mapped yet. Open Settings → Buttons to assign them.")
+                Text("None of the main actions are mapped yet. Click a button on the picture to change it.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -809,15 +761,20 @@ private struct PromptBoxBar: View {
                                     recognitionLanguage: recognitionLanguageWarning)
             }
 
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
                 micButton
                 inputField
+                InterruptButton()
+                NewSessionButton()
                 sendButton
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.Space.headerHorizontal)
         .padding(.vertical, 12)
-        .background(Color.black.opacity(0.25))
+        .background(Theme.window)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
         .animation(.easeInOut(duration: 0.2), value: appState.isPTTActive)
     }
 
@@ -863,41 +820,39 @@ private struct PromptBoxBar: View {
     private var inputField: some View {
         TextField(placeholder, text: $appState.draftText, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.textPrimary)
+            .font(Theme.Fonts.body)
+            .foregroundStyle(Theme.text)
             .lineLimit(1...3)
             .focused($isFocused)
             .onSubmit(send)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Theme.cardFillRaised)
+                RoundedRectangle(cornerRadius: Theme.Radius.banner, style: .continuous)
+                    .fill(Theme.card)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isFocused ? Theme.accent.opacity(0.55) : Theme.cardStroke,
-                                  lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.Radius.banner, style: .continuous)
+                    .strokeBorder(isFocused ? Theme.accentText : Theme.controlBorder,
+                                  lineWidth: isFocused ? 2 : 1)
             )
             .disabled(!canCompose)
-            .opacity(canCompose ? 1 : 0.6)
+            .opacity(canCompose ? 1 : Theme.disabledOpacity)
+            .accessibilityLabel("Prompt box")
     }
 
     private var sendButton: some View {
         Button(action: send) {
             Image(systemName: "arrow.up")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(canSend ? Color.white : Theme.textTertiary)
+                .foregroundStyle(canSend ? Theme.textStrong : Theme.textSecondary)
                 .frame(width: 36, height: 36)
-                .background(
-                    Circle().fill(canSend
-                                  ? AnyShapeStyle(Theme.accentGradient)
-                                  : AnyShapeStyle(Theme.cardFillRaised))
-                )
-                .overlay(Circle().strokeBorder(Theme.cardStroke, lineWidth: canSend ? 0 : 1))
-                .shadow(color: canSend ? Theme.accent.opacity(0.45) : .clear, radius: 10, y: 2)
+                .background(Circle().fill(canSend ? Theme.accent : Theme.hover))
+                .overlay(Circle().strokeBorder(Theme.controlBorder, lineWidth: canSend ? 0 : 1))
+                .powerUpFocusRing(cornerRadius: 18)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Send")
         .disabled(!canSend)
         .keyboardShortcut(.return, modifiers: [.command])
         .help("Send to Claude (⌘↩)")
@@ -916,8 +871,9 @@ private struct PromptBoxBar: View {
     }
 
     private var placeholder: String {
-        if isRemote { return "Message the remote Claude session…" }
-        return hasProject ? "Message Claude…" : "Choose a project folder to start"
+        // The keyboard hints card is gone (v2.72 A.5): ⌘↩ is named here.
+        if isRemote { return "Type or dictate to the remote session — ⌘↩ sends" }
+        return hasProject ? "Type or dictate — ⌘↩ sends" : "Choose a project folder to start"
     }
 
     /// Typed text and dictated text leave through the same door: `sendDraft()`
