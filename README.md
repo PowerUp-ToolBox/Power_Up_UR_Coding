@@ -11,7 +11,8 @@ Prefer to check your words before they go out? Hold the other trigger and
 dictate into the prompt box instead, then edit and send when you're happy.
 The controller's light bar and haptics mirror what your Claude session is
 doing, so you always know at a glance whether it's idle, listening, thinking,
-or speaking.
+or speaking. PowerUp's window is not a chat: it shows the status, where your
+input goes, Claude's last reply, what each button did, and a small prompt box.
 
 On macOS it is a native SwiftUI app (no Xcode project required to build it —
 just Swift Package Manager); on Windows and Linux it is a Tauri app built on
@@ -25,9 +26,9 @@ the same Rust core.
 | Windows 10 and 11 | `PowerUp-<version>-windows-x64.zip` on the Releases page | [Getting started on Windows](docs/getting-started-windows.md) |
 | Linux (X11 and Wayland) | The `.deb` or `.AppImage` on the Releases page | [Getting started on Linux](docs/getting-started-linux.md) |
 
-Windows and Linux have the conversation, dictation, spoken replies and
-controllers, and Remote Control types into other apps and reads Claude
-Code's status back through its hooks. The
+Windows and Linux have the prompt box, the last-reply card, dictation,
+spoken replies and controllers, and Remote Control types into other apps and
+reads Claude Code's status back through its hooks. The
 [parity table](docs/parity.md) lists every difference.
 
 ## The bigger picture

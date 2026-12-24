@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.58) say how each piece is built.
+later Tauri addenda (through v2.59) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -24,18 +24,16 @@ Status:
 | Cost chip (hidden when not reported) | Header chip | Done | Shows dollars after a Claude turn |
 | Remote Accessibility warning banner | — | N/A: no Accessibility permission here; Settings → Remote says under each target kind whether it works | |
 | Permission banner (Allow → Confirm when armed) | Banner under the header | Done (ACP agents not in this app yet, so it can't show yet) | Destructive request: Confirm on the second press |
-| Transcript: user, assistant, tool, system, error bubbles | Same five kinds | Done | Each kind looks distinct |
-| Streaming reply with typing dots | Live bubble | Done | Text grows while Claude replies |
-| Inline Markdown in replies | One level: bold, italics, code, strikethrough, links | Differs: links aren't opened on click | `**bold**` and `` `code` `` render |
-| Empty-transcript card | Empty hint | Done | "Click the mic (or press Ctrl+D)…" |
+| Last reply card (what Replay speaks; "Replying…" with the live text; Replay/Stop) | Same card under the header | Done (DESIGN v2.59) | Send a prompt: "Replying…" while it streams, then "Last reply"; Replay reads it, Stop while speaking; with the hooks installed a remote Stop fills it with "From the Claude Code session in your terminal." |
+| Inline Markdown in the Last reply card | One level: bold, italics, code, strikethrough, links | Differs: links aren't opened on click | `**bold**` and `` `code` `` render |
 | No-project card | Project bar with Choose… and a path box | Done | Choose… opens the folder dialog |
 | Sidebar: Controls card (the button layout) | Settings → Buttons | Differs: no sidebar | |
-| Sidebar: Activity card (the last 20 presses, where each went, hook statuses) | Activity panel above the prompt box (collapsed) | Differs: an unmapped F13–F24 key says "has no job yet", because this app takes all twelve keys (a Mac's tap only listens, so it adds no line) | Press D-Pad Up: "D-Pad Up · Send prompt → sent … to Claude Code"; press the PS button: "has no job yet"; in remote mode a press names the target ("cmux ws 3"); with the hooks installed a remote Stop adds "Claude Code · <folder> → finished" |
+| Activity feed in the main pane, always open (the last 20 presses, where each went, hook statuses, errors outside a press) | Same, under the Last reply card | Differs: an unmapped F13–F24 key says "has no job yet", because this app takes all twelve keys (a Mac's tap only listens, so it adds no line) | Press D-Pad Up: "D-Pad Up · Send prompt → sent … to Claude Code"; press the PS button: "has no job yet"; in remote mode a press names the target ("cmux ws 3"); with the hooks installed a remote Stop adds "Claude Code · <folder> → finished"; a path that isn't a folder in the project bar (Windows/Linux) or a Claude turn that ends with an error adds an amber "Claude Code · …" line |
 | Sidebar: Keyboard hints card | [Windows/Linux guide](windows-linux.md#keyboard-shortcuts) | Differs: in the docs, not on screen | |
 | Sidebar: Pairing hint card | Settings → Devices (no controller) and Buttons | Differs: in Settings | Steps name this system's Bluetooth settings |
 | Devices → Pair a new controller (always shown) | Same row | Done (Linux: off with a `bluetoothctl` hint when no Bluetooth panel is installed) | Open Bluetooth Settings opens Bluetooth & devices (Windows) or the desktop's Bluetooth panel (Linux) |
 | Sidebar: Pinned controller away card | Controller chip tooltip and Devices note | Differs: no card | Pin a pad, unplug it: the note says so |
-| Prompt box: Enter sends, Shift+Enter new line | Same | Done | |
+| Prompt box (one to three lines): Enter sends, Shift+Enter new line | Same | Done | |
 | Mic button and push-to-talk banner | Same | Done (dictation on Windows and Linux) | Ctrl+D, speak, Ctrl+D: the words land in the box |
 | Cancel by two holds (buzz) | Buzz plus a short notice | Differs: the notice is new here | Hold R2, press L2 |
 

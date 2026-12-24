@@ -7,7 +7,8 @@ PowerUp 把 PS5 的 DualSense 手柄变成 [Claude Code](https://www.anthropic.c
 都可以映射成适合你工作流的操作——批准修改、打断当前回合、重播上一条回复、发送
 预设提示词等等。想在发送前先检查一下措辞？按住另一个扳机键，把话听写进输入框，
 满意后再编辑、发送。手柄的光条和振动会实时反映 Claude 会话的状态，一眼就能看出
-它是在空闲、聆听、思考还是朗读。
+它是在空闲、聆听、思考还是朗读。PowerUp 的窗口不是聊天界面：它显示状态、输入的去向、
+Claude 的最新回复、每个按键做了什么，以及一个小小的输入框。
 
 在 macOS 上，它是用 SwiftUI 构建的原生应用（构建不需要 Xcode 工程——只要
 Swift Package Manager）；在 Windows 和 Linux 上，它是基于同一个 Rust 核心的
@@ -24,7 +25,7 @@ Tauri 应用。
 | Windows 10 和 11 | Releases 页面上的 `PowerUp-<version>-windows-x64.zip` | [Windows 入门指南](docs/getting-started-windows.md) |
 | Linux（X11 和 Wayland） | Releases 页面上的 `.deb` 或 `.AppImage` | [Linux 入门指南](docs/getting-started-linux.md) |
 
-Windows 和 Linux 上已有对话、听写、语音朗读和手柄，远程控制也能输入到其他应用，
+Windows 和 Linux 上已有输入框、最新回复卡片、听写、语音朗读和手柄，远程控制也能输入到其他应用，
 并通过 Claude Code 的钩子回读它的状态（hook read-back）。所有差异见[对照表](docs/parity.md)。
 
 ## 更大的愿景

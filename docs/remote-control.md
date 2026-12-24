@@ -75,7 +75,7 @@ etc.) all work the same way.
      no folder chosen it hears every session.
    - **Automatically start a local listener** on your machine (port 48738 by
      default, token-authenticated) that receives those hooks and feeds replies
-     back to PowerUp for text-to-speech and transcript display.
+     back to PowerUp for text-to-speech and the Last reply card.
    - The listener is only accessible from your machine (`127.0.0.1`), and all
      requests are validated with an auth token generated and stored in your
      config.
@@ -121,9 +121,11 @@ etc.) all work the same way.
   **L1** (Send Prompt Box: when PowerUp's own box is empty, it presses Enter
   in the target), the Approve button (✕ = Enter), or Enter in that app.
   Push to Talk (R2) still sends immediately, honoring the Auto-submit toggle.
-- **Claude's replies** stream back via the listener hooks and appear in
-  PowerUp's transcript, are read aloud by text-to-speech (if enabled), and
-  trigger light/haptic feedback as usual.
+- **Claude's replies** come back via the listener hooks: the focused
+  session's reply shows on the **Last reply card** (with "From the Claude
+  Code session in your terminal."), is read aloud by text-to-speech (if
+  enabled), and triggers light/haptic feedback as usual. Every reply is
+  also saved in PowerUp's transcript file.
 - **Session controls** (cycle model, cycle effort, cycle permission mode)
   translate to typed commands (e.g. `/model sonnet`, `/effort high`,
   Shift+Tab for permission mode).
@@ -131,9 +133,9 @@ etc.) all work the same way.
   purely a remote control for whatever session is already there.
 - If the listener detects a reply from a session PowerUp is also running
   locally (unlikely, but possible), it filters it out to avoid echo.
-- **Check where a press went in the Activity feed.** The sidebar's
-  Activity card (the Activity panel above the prompt box on Windows and
-  Linux) names the target of every press, the way the mode chip does:
+- **Check where a press went in the Activity feed.** The Activity feed
+  in the main window names the target of every press, the way the mode
+  chip does:
   `D-Pad Up · Send prompt → sent "Continue" to cmux ws 11`, or
   `Circle (○) · Interrupt → pressed Esc in cmux ws 11`, with the focused
   session after it when you've picked one. A delivery that fails later
@@ -205,7 +207,7 @@ not when it doesn't.
 - **Whatever is in front** types into the window that has the focus when
   you press, so keep the Claude Code session in front. That includes a
   password field. It never types into PowerUp's own window: when PowerUp
-  is in front, the conversation says so, and nothing is typed. Click into
+  is in front, the Activity feed says so, and nothing is typed. Click into
   your terminal first, then press again. **A window or program** leaves
   PowerUp's own windows out of its search too.
 - **cmux** needs the `cmux` command on your PATH. PowerUp checks for it
@@ -227,10 +229,10 @@ not when it doesn't.
 
 ### Read-back on Windows and Linux
 
-Spoken replies, the working light, the activity lines and session focus
-come back from Claude Code's hooks, as on the Mac. Without the hooks your
-words, dictation and buttons still reach the session; you just read the
-replies there.
+Spoken replies, the Last reply card, the working light, the activity lines
+and session focus come back from Claude Code's hooks, as on the Mac.
+Without the hooks your words, dictation and buttons still reach the
+session; you just read the replies there.
 
 1. Open **Settings → Remote → Read-back**. The dot should be green with
    "Listener running on 127.0.0.1:48738". PowerUp listens only on your own
@@ -294,10 +296,10 @@ If something goes wrong there:
   Control, that the session runs in your project folder, and that you
   started it after installing the hooks.
 
-- **Not sure where a press went?** Open the **Activity** panel above the
-  prompt box: each press says what it typed and into which target, and a
-  delivery that failed gets a line of its own.
-- **Nothing appears and the conversation shows an error.** The error says
+- **Not sure where a press went?** Look at the **Activity** feed under the
+  Last reply card: each press says what it typed and into which target, and
+  a delivery that failed gets a line of its own.
+- **Nothing appears and the Activity feed shows an error.** The error says
   what failed: cmux not found or not running, a window not found, or the
   desktop refusing to type. Fix that, or pick another target kind.
 - **Words land in the wrong window.** Use the program name instead of a
@@ -327,16 +329,18 @@ closes mid-turn. Three layers of recovery:
 
 Also worth knowing: the hooks fire for **every** Claude session on your
 machine. PowerUp keeps only the sessions working in your project folder or a
-folder inside it; sessions in other folders never reach the transcript, the
-read-back or the light. Switching the project folder drops the old folder's
+folder inside it; sessions in other folders never reach the transcript file,
+the Last reply card, the read-back or the light. Switching the project folder drops the old folder's
 sessions at once. (With no folder chosen, every session counts.) Within the
 folder, any session mid-turn — including a background one — shows as
 "working" (map **Cycle Session Focus** to a button to pick ONE session for
-read-back and the light; the rest still log into the transcript). Tool calls
+read-back, the Last reply card and the light; the rest still log into the
+transcript file, and their "finished" shows in the Activity feed). Tool calls
 act as a heartbeat (`PostToolUse`), so a long busy turn stays visibly alive —
 after updating PowerUp, reinstall the hooks when Settings says "out of date"
-to get the heartbeat event added. When a session that never replied goes away, the transcript notes
-"Claude session ended before replying."
+to get the heartbeat event added. When a session that never replied goes away, the transcript file notes
+"Claude session ended before replying." and the Activity feed shows
+"session ended".
 
 **Text isn't appearing in the target app (keystroke injection).** This requires
 Accessibility permission — open **Settings → Remote → Accessibility** and make

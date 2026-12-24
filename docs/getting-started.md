@@ -95,10 +95,30 @@ for you automatically the moment your first message is sent — typed, dictated
 and then sent with ⌘↩, spoken with ⇧⌘D, or fired from a mapped controller
 button. (Merely starting a dictation doesn't spawn anything.)
 
+### What the window shows
+
+PowerUp's window is not a chat. You talk to Claude with your voice, the
+controller or the small prompt box, and it shows:
+
+- **the status and where input goes**, in the bar at the top: the status
+  pill, the mode chip (built-in or remote, and the target), the
+  controller, and the model, effort, permission and cost chips;
+- the **Last reply card**: Claude's newest reply, which is also read
+  aloud. While Claude is writing it shows the text so far ("Replying…").
+  Its **Replay** button reads the reply again, and turns into **Stop**
+  while PowerUp is speaking;
+- the **Activity** feed: what each button press did and where it went,
+  and any error;
+- the **prompt box** at the bottom, with the mic and Send.
+
+The whole conversation (tool lines and earlier replies included) is still
+saved, one file per project; see
+[Configuration → Transcript history](configuration.md#transcript-history).
+
 ## Next steps
 
 - Learn the [buttons and controls](controls.md) — especially the three core
-  controls that cover the whole conversational loop.
+  controls that cover the whole voice loop.
 - Set up [voice and speech](voice.md) — including how to get a much
   nicer-sounding voice.
 - Want to drive a Claude Code session that's already running in a terminal or
