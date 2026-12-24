@@ -7,7 +7,7 @@ import {
   headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
-  profilesFolderView, showsPairing,
+  profilesFolderView, showsPairing, padProfileLine, padProfileRows,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
@@ -520,4 +520,34 @@ test('Settings → Remote → Read-back follows the runtime (DESIGN v2.58)', () 
   assert.deepEqual(readBackRows({}), { supported: false, note: READ_BACK_UNSUPPORTED });
   assert.equal(settingValue('listenerPort', '5151'), 5151);
   assert.equal(settingValue('listenerPort', 'x'), 0);
+});
+
+test('the Buttons tab says which profile the gamepad uses and why (DESIGN v2.61)', () => {
+  const profiles = [
+    { id: 'generic-gamepad', displayName: 'Gamepad', inUse: false, reason: null },
+    { id: 'acme-pad', displayName: 'Acme Pad', inUse: true, reason: 'Matched acme.json by name "8BitDo*"' },
+  ];
+  assert.equal(padProfileLine(profiles), 'Uses: Acme Pad — Matched acme.json by name "8BitDo*"');
+  assert.equal(padProfileLine([{ id: 'xbox', displayName: 'Xbox Controller', inUse: true, reason: 'Picked by hand' }]),
+    'Uses: Xbox Controller — Picked by hand');
+  assert.equal(padProfileLine([{ id: 'keyboard', inUse: true, reason: null }]), '', 'no reason, no line');
+  assert.equal(padProfileLine([]), '');
+  assert.equal(padProfileLine(undefined), '');
+});
+
+test('the Profile for this controller menu offers Automatic, then the choices (DESIGN v2.61)', () => {
+  const menu = {
+    device: 'Gamepad/8BitDo Pro 2', profile: 'acme-pad', picked: null,
+    choices: [
+      { id: 'dualsense', displayName: 'DualSense' }, { id: 'xbox', displayName: 'Xbox Controller' },
+      { id: 'generic-gamepad', displayName: 'Gamepad' }, { id: 'acme-pad', displayName: 'Acme Pad' },
+    ],
+  };
+  assert.deepEqual(padProfileRows(menu).map((row) => row.value), ['', 'dualsense', 'xbox', 'generic-gamepad', 'acme-pad']);
+  assert.equal(padProfileRows(menu)[0].label, 'Automatic');
+  assert.equal(padProfileRows(menu)[4].label, 'Acme Pad', 'a file by its own name');
+  assert.equal(padProfileRows(menu)[3].label, 'Other gamepad', 'a built-in by its tab name');
+  const gone = padProfileRows({ ...menu, picked: 'old-pad' });
+  assert.deepEqual(gone[0], { value: 'old-pad', label: 'old-pad — not available, so Automatic' }, 'a stale pick stays listed');
+  assert.deepEqual(padProfileRows(null), []);
 });

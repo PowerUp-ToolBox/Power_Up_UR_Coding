@@ -3,8 +3,9 @@
 //! ADR 0013), the hold rule, the light and haptics on the slot's controller
 //! only, spoken replies, and Settings changes; and Settings → Devices'
 //! input level meter, Play Test Sound and Open Bluetooth Settings (DESIGN
-//! v2.53); Settings → Buttons' test mode (DESIGN v2.55); and the profiles
-//! folder (DESIGN v2.60), always in a temp store root.
+//! v2.53); Settings → Buttons' test mode (DESIGN v2.55); the profiles
+//! folder (DESIGN v2.60), always in a temp store root; and profile files'
+//! match rules applied when a gamepad connects (DESIGN v2.61).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -34,6 +35,7 @@ fn pad(id: &str) -> ConnectedDevice {
         id: id.to_owned(),
         profile_id: String::from("dualsense"),
         display_name: powerup_app::devices::display_name_for_id(id),
+        ..Default::default()
     }
 }
 
@@ -1473,7 +1475,10 @@ fn file_profiles_get_a_buttons_tab() {
     assert_eq!(settings.profiles[0].source, "builtIn");
     assert!(pedal.picture.is_none(), "the editor shows the list");
     assert!(!pedal.off);
-    assert!(!pedal.in_use, "no pad attaches to a file profile yet");
+    assert!(
+        !pedal.in_use,
+        "a file without element bindings never attaches to a pad (DESIGN v2.61)"
+    );
     assert_eq!(pedal.mapping["left"].kind, "pushToTalk");
     assert_eq!(
         pedal.mapping["right"].text.as_deref(),
@@ -1596,5 +1601,235 @@ fn show_profiles_folder_is_taken_once_where_it_works() {
         Value::Null,
         "a new try clears the old problem"
     );
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+// MARK: Profile match rules (DESIGN v2.61)
+
+const PAD8: &str = "Gamepad/8BitDo Pro 2";
+
+/// A generic gamepad as the Linux adapter reports an 8BitDo pad: its
+/// built-in profile, and the ids and raw name a match rule sees.
+fn eight_bitdo() -> ConnectedDevice {
+    ConnectedDevice {
+        id: PAD8.to_owned(),
+        profile_id: String::from("generic-gamepad"),
+        display_name: String::from("8BitDo Pro 2"),
+        identity: powerup_core::profile_file::DeviceIdentity {
+            vendor_id: Some(0x2DC8),
+            product_id: Some(0x6012),
+            product_category: None,
+            name: String::from("8BitDo Pro 2"),
+        },
+    }
+}
+
+fn connect_device(runtime: &mut Test, device: ConnectedDevice) -> Vec<Value> {
+    runtime.controllers.devices.insert(0, device.clone());
+    runtime
+        .controllers
+        .events
+        .push_back(ControllerEvent::Connected(device));
+    wire(&runtime.poll())
+}
+
+/// A profile file for the 8BitDo pad: its vendor and product ids, two
+/// buttons bound to elements, the south one talking by default.
+fn acme_pad_file() -> String {
+    json!({
+        "formatVersion": 1,
+        "id": "acme-pad",
+        "displayName": "Acme Pad",
+        "controls": [
+            {"id": "jump", "kind": "button", "displayName": "Jump", "symbolName": "j.circle", "element": "south"},
+            {"id": "dash", "kind": "button", "displayName": "Dash", "symbolName": "d.circle", "element": "east"},
+            {"id": "spare", "kind": "button", "displayName": "Spare", "symbolName": "s.circle"}
+        ],
+        "defaultMapping": {
+            "jump": {"pushToTalk": {}},
+            "dash": {"sendPrompt": {"_0": "Run the tests"}}
+        },
+        "match": {"vendorID": 0x2DC8, "productID": 0x6012}
+    })
+    .to_string()
+}
+
+fn profile<'a>(
+    settings: &'a powerup_app::ipc::UiSettings,
+    id: &str,
+) -> &'a powerup_app::ipc::UiProfile {
+    settings
+        .profiles
+        .iter()
+        .find(|profile| profile.profile.id == id)
+        .unwrap_or_else(|| panic!("{id}"))
+}
+
+#[test]
+fn a_matching_profile_file_drives_the_pad_it_matches() {
+    let store = temp_store("match");
+    write_profile(&store, "acme.json", &acme_pad_file());
+    let mut runtime = runtime_with("profiles-match", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    connect_device(&mut runtime, eight_bitdo());
+
+    let settings = runtime.settings(Vec::new());
+    let acme = profile(&settings, "acme-pad");
+    assert!(acme.in_use, "the file is the pad's profile now");
+    assert_eq!(
+        acme.reason.as_deref(),
+        Some("Matched acme.json by vendor ID 11720 (0x2DC8) and product ID 24594 (0x6012)")
+    );
+    assert!(!profile(&settings, "generic-gamepad").in_use);
+    assert_eq!(profile(&settings, "generic-gamepad").reason, None);
+    let menu = settings
+        .pad_profile
+        .clone()
+        .unwrap_or_else(|| panic!("a menu"));
+    assert_eq!(menu.device, PAD8);
+    assert_eq!(menu.profile, "acme-pad");
+    assert_eq!(menu.picked, None, "Automatic");
+    let choices: Vec<&str> = menu.choices.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        choices,
+        ["dualsense", "xbox", "generic-gamepad", "acme-pad"]
+    );
+    assert_eq!(
+        plugin(&runtime.plugins(), "profile:acme-pad").source,
+        "Profiles folder · acme.json"
+    );
+
+    // The adapter says button-1 (the generic pad's south button): it is
+    // the file's Jump, whose default is push-to-talk.
+    let began = press(&mut runtime, PAD8, "button-1", true);
+    assert!(
+        began
+            .iter()
+            .any(|event| event["type"] == "voice" && event["voice"]["mode"] == "send"),
+        "{began:?}"
+    );
+    press(&mut runtime, PAD8, "button-1", false);
+    assert!(runtime.take_job().is_some(), "the release ends the capture");
+
+    // An element the file doesn't bind reaches nothing.
+    let unbound = press(&mut runtime, PAD8, "button-4", true);
+    assert!(
+        !unbound.iter().any(|event| event["type"] == "voice"),
+        "{unbound:?}"
+    );
+
+    // The chip still names the pad as the adapter saw it.
+    assert_eq!(chip(&runtime)["isDualSense"], false);
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn a_profile_picked_by_hand_wins_and_is_saved() {
+    let store = temp_store("pick");
+    write_profile(&store, "acme.json", &acme_pad_file());
+    let mut runtime = runtime_with("profiles-pick", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    connect_device(&mut runtime, eight_bitdo());
+
+    let events = command(
+        &mut runtime,
+        json!({"type": "setControllerProfile", "device": PAD8, "profile": "generic-gamepad"}),
+    );
+    assert!(
+        events.contains(&json!({"type": "settingsChanged"})),
+        "{events:?}"
+    );
+    assert_eq!(
+        runtime
+            .config()
+            .controller_profiles
+            .get(PAD8)
+            .map(String::as_str),
+        Some("generic-gamepad")
+    );
+    let saved = std::fs::read_to_string(store.root.join("config.json")).unwrap_or_default();
+    assert!(saved.contains("controllerProfiles"), "{saved}");
+    let settings = runtime.settings(Vec::new());
+    assert!(profile(&settings, "generic-gamepad").in_use);
+    assert_eq!(
+        profile(&settings, "generic-gamepad").reason.as_deref(),
+        Some("Picked by hand")
+    );
+    assert_eq!(
+        settings.pad_profile.and_then(|menu| menu.picked).as_deref(),
+        Some("generic-gamepad")
+    );
+
+    // The pick follows the controller's id across a reconnect.
+    disconnect(&mut runtime, PAD8);
+    connect_device(&mut runtime, eight_bitdo());
+    assert!(profile(&runtime.settings(Vec::new()), "generic-gamepad").in_use);
+
+    // Back to Automatic: the match applies again.
+    command(
+        &mut runtime,
+        json!({"type": "setControllerProfile", "device": PAD8, "profile": null}),
+    );
+    assert!(runtime.config().controller_profiles.is_empty());
+    assert!(profile(&runtime.settings(Vec::new()), "acme-pad").in_use);
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn a_rescan_that_changes_the_pads_profile_ends_its_hold() {
+    let store = temp_store("rescan-hold");
+    let mut runtime = runtime_with("profiles-rescan-hold", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    connect_device(&mut runtime, eight_bitdo());
+    assert!(profile(&runtime.settings(Vec::new()), "generic-gamepad").in_use);
+    // The generic pad's Right Trigger talks by default.
+    press(&mut runtime, PAD8, "right-trigger", true);
+    assert_eq!(runtime.snapshot().status.status, "listening");
+
+    write_profile(&store, "acme.json", &acme_pad_file());
+    command(&mut runtime, json!({"type": "rescanProfiles"}));
+    assert!(
+        runtime.take_job().is_some(),
+        "the hold ends and keeps its words, as on a slot change"
+    );
+    assert_ne!(runtime.snapshot().status.status, "listening");
+    assert!(profile(&runtime.settings(Vec::new()), "acme-pad").in_use);
+    // The trigger's late release is harmless.
+    press(&mut runtime, PAD8, "right-trigger", false);
+    assert!(runtime.take_job().is_none());
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn a_file_turned_off_keeps_the_pad_using_it_until_it_reconnects() {
+    let store = temp_store("off");
+    write_profile(&store, "acme.json", &acme_pad_file());
+    let mut runtime = runtime_with("profiles-off", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    connect_device(&mut runtime, eight_bitdo());
+    command(
+        &mut runtime,
+        json!({"type": "setPlugin", "key": "profile:acme-pad", "enabled": false}),
+    );
+    assert!(
+        profile(&runtime.settings(Vec::new()), "acme-pad").in_use,
+        "a controller in use keeps working (DESIGN v2.28 D)"
+    );
+    command(&mut runtime, json!({"type": "rescanProfiles"}));
+    assert!(profile(&runtime.settings(Vec::new()), "acme-pad").in_use);
+
+    disconnect(&mut runtime, PAD8);
+    connect_device(&mut runtime, eight_bitdo());
+    let settings = runtime.settings(Vec::new());
+    assert!(profile(&settings, "generic-gamepad").in_use);
+    assert_eq!(
+        profile(&settings, "generic-gamepad").reason.as_deref(),
+        Some("Built in for this kind of controller")
+    );
+    let choices: Vec<String> = settings
+        .pad_profile
+        .map(|menu| menu.choices.into_iter().map(|c| c.id).collect())
+        .unwrap_or_default();
+    assert!(!choices.contains(&String::from("acme-pad")), "{choices:?}");
     let _ = std::fs::remove_dir_all(&store.root);
 }

@@ -36,9 +36,12 @@ use powerup_core::platform::{
     InputMeter, PlatformError, PlatformResult, ProcessHost, SpeechSynthesizer,
 };
 use powerup_core::profile::{
-    built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS, KEYBOARD_PROFILE_ID,
+    built_in_profile, element_for_control, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS,
+    KEYBOARD_PROFILE_ID,
 };
-use powerup_core::profile_file::{load_profiles, ProfileLoad};
+use powerup_core::profile_file::{
+    load_profiles, pad_profile, pad_profile_reason, PadProfile, ProfileLoad,
+};
 use powerup_core::protocol::listener::{HookPost, MIN_PORT};
 use powerup_core::protocol::message::{ServerMessage, SessionMessage};
 use powerup_core::session::{
@@ -445,6 +448,10 @@ pub struct Runtime<
     /// The profiles folder as last read (DESIGN v2.60): the kept files and
     /// every problem, the unopenable ones merged in, in name order.
     profile_load: ProfileLoad,
+    /// The profile each connected gamepad uses, by device id (DESIGN
+    /// v2.61 E): worked out when it connects and again on Rescan, a pick
+    /// or a Plugins toggle, so a profile turned off keeps the pad using it.
+    applied: BTreeMap<String, PadProfile>,
     /// Settings → Plugins' Show Folder: this system can, it was asked for,
     /// and why it last failed.
     profiles_folder_available: bool,
@@ -580,6 +587,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             bluetooth_problem: None,
             speaker_problem: None,
             profile_load: ProfileLoad::default(),
+            applied: BTreeMap::new(),
             profiles_folder_available: false,
             profiles_folder_due: false,
             profiles_folder_problem: None,
@@ -852,6 +860,21 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             }
             UiCommand::RescanProfiles => {
                 self.rescan_profiles();
+                self.reapply_profiles(&mut out);
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
+            UiCommand::SetControllerProfile { device, profile } => {
+                match profile.filter(|id| !id.trim().is_empty()) {
+                    Some(id) => {
+                        self.config.controller_profiles.insert(device, id);
+                    }
+                    None => {
+                        self.config.controller_profiles.remove(&device);
+                    }
+                }
+                self.save_config(&mut out);
+                self.reapply_profiles(&mut out);
                 out.push(UiEvent::SettingsChanged);
                 Vec::new()
             }
@@ -886,6 +909,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 self.config =
                     powerup_core::inventory::set_plugin_enabled(&self.config, &key, enabled);
                 self.save_config(&mut out);
+                self.reapply_profiles(&mut out);
                 out.push(UiEvent::SettingsChanged);
                 Vec::new()
             }
@@ -1401,6 +1425,78 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .map(|loaded| &loaded.file.default_mapping)
     }
 
+    /// The profile a connected gamepad uses (the core's `pad_profile`):
+    /// its pick, else the best-matching file, else its built-in profile.
+    fn resolve_pad(&self, pad: &ConnectedDevice, current: Option<&str>) -> PadProfile {
+        pad_profile(
+            &pad.profile_id,
+            &pad.identity,
+            &self.profile_load.profiles,
+            &self.config.disabled_plugins,
+            self.config
+                .controller_profiles
+                .get(&pad.id)
+                .map(String::as_str),
+            current,
+        )
+    }
+
+    /// The profile a connected gamepad uses now: as worked out, or for a
+    /// pad not seen connecting, worked out afresh.
+    fn applied_profile(&self, pad: &ConnectedDevice) -> PadProfile {
+        self.applied
+            .get(&pad.id)
+            .cloned()
+            .unwrap_or_else(|| self.resolve_pad(pad, None))
+    }
+
+    /// Works out every connected gamepad's profile again, keeping the one
+    /// it uses as `current` (DESIGN v2.61 B). When the slot's gamepad
+    /// changes profile, its held controls now mean other controls, so a
+    /// hold it owns ends as on a slot change (HK-439).
+    fn reapply_profiles(&mut self, out: &mut Vec<UiEvent>) {
+        let before = self
+            .slot_pad()
+            .map(|pad| self.applied_profile(&pad).profile_id);
+        let applied: BTreeMap<String, PadProfile> = self
+            .controllers
+            .connected()
+            .iter()
+            .map(|pad| {
+                let current = self.applied.get(&pad.id).map(|p| p.profile_id.as_str());
+                (pad.id.clone(), self.resolve_pad(pad, current))
+            })
+            .collect();
+        self.applied = applied;
+        let after = self
+            .slot_pad()
+            .map(|pad| self.applied_profile(&pad).profile_id);
+        if before != after {
+            self.release_slot_hold(out);
+            self.update_status(out);
+        }
+    }
+
+    /// A control's name in the feed: its profile's display name ("R2
+    /// Trigger", a profile file's own name), else its id.
+    fn control_name(&self, profile_id: &str, control: &str) -> String {
+        let file = self
+            .profile_load
+            .profiles
+            .iter()
+            .find(|loaded| loaded.file.profile.id == profile_id)
+            .and_then(|loaded| {
+                loaded
+                    .file
+                    .profile
+                    .controls
+                    .iter()
+                    .find(|descriptor| descriptor.id == control)
+                    .map(|descriptor| descriptor.display_name.clone())
+            });
+        file.unwrap_or_else(|| control_name(profile_id, control))
+    }
+
     /// Whether Show Folder works here (the app finds out at launch:
     /// Windows can; Linux when `xdg-open` or `gio` is installed).
     pub fn set_profiles_folder_available(&mut self, available: bool) {
@@ -1838,13 +1934,17 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// hold rules as macOS `handleControlDown`/`Up` run them.
     fn controller_event(&mut self, event: ControllerEvent, out: &mut Vec<UiEvent>) {
         match event {
-            ControllerEvent::Connected(_) => {
+            ControllerEvent::Connected(pad) => {
+                let current = self.applied.get(&pad.id).map(|p| p.profile_id.clone());
+                let resolved = self.resolve_pad(&pad, current.as_deref());
+                self.applied.insert(pad.id, resolved);
                 self.shown_light = None;
                 self.sync_slot(out);
                 out.push(UiEvent::SettingsChanged);
             }
             ControllerEvent::Disconnected { id } => {
                 self.battery.remove(&id);
+                self.applied.remove(&id);
                 self.shown_light = None;
                 self.sync_slot(out);
                 out.push(UiEvent::SettingsChanged);
@@ -1865,14 +1965,40 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 if self.slot.as_deref() != Some(device.as_str()) {
                     return;
                 }
-                let profile = self
+                let Some(pad) = self
                     .controllers
                     .connected()
                     .into_iter()
                     .find(|pad| pad.id == device)
-                    .map_or_else(|| DUALSENSE_PROFILE_ID.to_owned(), |pad| pad.profile_id);
-                let action =
-                    resolve_action_or_default(&self.config.device_mappings, &profile, &control);
+                else {
+                    return;
+                };
+                // The adapter names the control on its built-in profile; a
+                // pad on another profile reaches that profile's control
+                // through the standard element (DESIGN v2.61 E).
+                let applied = self.applied_profile(&pad);
+                let profile = applied.profile_id.clone();
+                let control = if profile == pad.profile_id {
+                    control
+                } else {
+                    let Some(mapped) = element_for_control(&pad.profile_id, &control)
+                        .and_then(|element| applied.element_controls.get(element))
+                    else {
+                        return;
+                    };
+                    mapped.clone()
+                };
+                let action = match self.file_default_mapping(&profile) {
+                    Some(fallback) => {
+                        effective_mapping_with(&self.config, &profile, Some(fallback))
+                            .get(&control)
+                            .cloned()
+                            .unwrap_or(Action::None)
+                    }
+                    None => {
+                        resolve_action_or_default(&self.config.device_mappings, &profile, &control)
+                    }
+                };
                 let phase = if pressed {
                     ControlPhase::Began
                 } else {
@@ -1885,7 +2011,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 let step = self.hold.step(&action, &control, phase, toggle_active);
                 self.hold = step.state;
                 if phase == ControlPhase::Began {
-                    let name = control_name(&profile, &control);
+                    let name = self.control_name(&profile, &control);
                     self.dispatch_press(&name, &action, step.effect, out);
                 } else {
                     self.run_hold_effect(step.effect, out);
@@ -1904,8 +2030,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .connected()
             .into_iter()
             .map(|pad| ConnectedController {
+                profile_id: self.applied_profile(&pad).profile_id,
                 id: pad.id,
-                profile_id: pad.profile_id,
                 display_name: pad.display_name,
             })
             .collect();
@@ -1915,6 +2041,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         if active == self.slot {
             return;
         }
+        self.release_slot_hold(out);
+        self.slot = active;
+        self.update_status(out);
+    }
+
+    /// The slot's controller left, changed, or changed profile: a test
+    /// hold it owned is gone, and a live hold it owned ends and keeps what
+    /// was said (HK-031); a key's hold stays.
+    fn release_slot_hold(&mut self, out: &mut Vec<UiEvent>) {
         // Test mode: the pad that left has nothing down any more, and a test
         // hold it owned is gone; a key's stays (DESIGN v2.55).
         if let Some(test) = self.test_mode.as_mut() {
@@ -1941,8 +2076,6 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 self.carry_out(effects, out);
             }
         }
-        self.slot = active;
-        self.update_status(out);
     }
 
     fn controller_chip(&self) -> UiController {
@@ -2157,6 +2290,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .collect(),
             download: self.download.clone(),
             profiles: self.profiles(),
+            pad_profile: self.pad_profile_view(),
             platform: std::env::consts::OS,
             can_open_bluetooth: self.bluetooth_settings,
             bluetooth_problem: self.bluetooth_problem.clone(),
@@ -2587,13 +2721,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// order (DESIGN v2.60 D), each with its file's layout until one is
     /// stored and no picture.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
-        let in_use = self.slot.as_ref().and_then(|slot| {
-            self.controllers
-                .connected()
-                .into_iter()
-                .find(|pad| &pad.id == slot)
-                .map(|pad| pad.profile_id)
-        });
+        let slot_profile = self.slot_pad().map(|pad| self.applied_profile(&pad));
+        let in_use = slot_profile.as_ref().map(|p| p.profile_id.clone());
+        let reason = |id: &str| {
+            slot_profile
+                .as_ref()
+                .filter(|p| p.profile_id == id)
+                .map(pad_profile_reason)
+        };
         let ui_mapping = |mapping: DeviceMapping| {
             mapping
                 .iter()
@@ -2610,6 +2745,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 off: profile.id == KEYBOARD_PROFILE_ID && !self.config.keyboard_keys_enabled,
                 picture: built_in_picture(&profile.id),
                 source: "builtIn",
+                reason: reason(&profile.id),
                 profile,
             });
         let files = self
@@ -2626,9 +2762,59 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 off: false,
                 picture: None,
                 source: "file",
+                reason: reason(&loaded.file.profile.id),
                 profile: loaded.file.profile.clone(),
             });
         built_ins.chain(files).collect()
+    }
+
+    /// The connected controller in the slot.
+    fn slot_pad(&self) -> Option<ConnectedDevice> {
+        let slot = self.slot.as_ref()?;
+        self.controllers
+            .connected()
+            .into_iter()
+            .find(|pad| &pad.id == slot)
+    }
+
+    /// Settings → Buttons' Profile for this controller (DESIGN v2.61 F):
+    /// for the gamepad in the slot, what it uses, what was picked, and
+    /// what can be: the three gamepad built-ins, then each file with
+    /// element bindings that is on, or that it uses now.
+    fn pad_profile_view(&self) -> Option<crate::ipc::UiPadProfile> {
+        use powerup_core::inventory::{plugin_key, PluginKind};
+        let pad = self.slot_pad()?;
+        let applied = self.applied_profile(&pad);
+        let built_ins = GAMEPAD_PROFILE_IDS
+            .iter()
+            .filter_map(|id| built_in_profile(id));
+        let files = self
+            .profile_load
+            .profiles
+            .iter()
+            .filter(|loaded| !loaded.file.element_controls.is_empty())
+            .filter(|loaded| {
+                let id = &loaded.file.profile.id;
+                *id == applied.profile_id
+                    || !self
+                        .config
+                        .disabled_plugins
+                        .contains(&plugin_key(PluginKind::Profile, id))
+            })
+            .map(|loaded| loaded.file.profile.clone());
+        let choices = built_ins
+            .chain(files)
+            .map(|profile| crate::ipc::UiProfileChoice {
+                id: profile.id,
+                display_name: profile.display_name,
+            })
+            .collect();
+        Some(crate::ipc::UiPadProfile {
+            picked: self.config.controller_profiles.get(&pad.id).cloned(),
+            device: pad.id,
+            profile: applied.profile_id,
+            choices,
+        })
     }
 
     /// The model download asked for, for the app to run; taken once.
@@ -2762,7 +2948,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 }
 
 /// A control's name in the feed: its built-in profile's display name ("R2
-/// Trigger", "F19"), else its id.
+/// Trigger", "F19"), else its id (`Runtime::control_name` also knows the
+/// profile files').
 fn control_name(profile_id: &str, control: &str) -> String {
     built_in_profile(profile_id)
         .and_then(|profile| {
