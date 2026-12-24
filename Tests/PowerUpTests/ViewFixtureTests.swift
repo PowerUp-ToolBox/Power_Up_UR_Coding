@@ -170,4 +170,66 @@ final class ViewFixtureTests: XCTestCase {
                                            help: card.replay.help))
         }
     }
+
+    func testBatteryGaugeTable() throws {
+        struct Input: Decodable { let level: Double?; let charging: Bool }
+        struct Expected: Decodable, Equatable {
+            let percent: String; let fraction: Double?; let tint: String; let help: String; let charging: Bool
+        }
+        try play("battery-gauge.json", Input.self, Expected.self) { input in
+            let gauge = ViewLogic.batteryGauge(level: input.level, isCharging: input.charging)
+            // BatteryGauge takes GameController's Float: the same percent and
+            // tint through it (0.35 as a Float is 0.3499999940…).
+            let throughFloat = ViewLogic.batteryGauge(level: input.level.map { Double(Float($0)) },
+                                                      isCharging: input.charging)
+            XCTAssertEqual(throughFloat.percent, gauge.percent, "\(String(describing: input.level))")
+            XCTAssertEqual(throughFloat.tint, gauge.tint, "\(String(describing: input.level))")
+            return Expected(percent: gauge.percent, fraction: gauge.fraction, tint: gauge.tint.rawValue,
+                            help: gauge.help, charging: gauge.charging)
+        }
+    }
+
+    func testReplyLinkTable() throws {
+        struct Input: Decodable { let href: String }
+        struct Expected: Decodable, Equatable { let opens: Bool }
+        try play("reply-link.json", Input.self, Expected.self) { input in
+            Expected(opens: URL(string: input.href).map(ViewLogic.opensReplyLink) ?? false)
+        }
+    }
+
+    /// Apple's parser, as the Last reply card's `ReplyText` draws it, in
+    /// the shared run model: one style or a link per run, adjacent text
+    /// merged. A run with two styles (or a style and a link) can't be
+    /// written in it, so it reads "mixed" and the table holds none.
+    func testReplyMarkdownTable() throws {
+        struct Input: Decodable { let text: String }
+        struct Run: Decodable, Equatable { let type: String; let text: String; let href: String? }
+        try play("reply-markdown.json", Input.self, [Run].self) { input in
+            let parsed = Theme.markdown(input.text)
+            var runs: [Run] = []
+            for run in parsed.runs {
+                let text = String(parsed[run.range].characters)
+                guard !text.isEmpty else { continue }
+                let intent = run.inlinePresentationIntent ?? []
+                let styles = [(InlinePresentationIntent.stronglyEmphasized, "strong"), (.emphasized, "em"),
+                              (.code, "code"), (.strikethrough, "strike")]
+                    .filter { intent.contains($0.0) }.map(\.1)
+                let next: Run
+                if let link = run.link {
+                    next = styles.isEmpty ? Run(type: "link", text: text, href: link.absoluteString)
+                        : Run(type: "mixed", text: text, href: nil)
+                } else if styles.count > 1 {
+                    next = Run(type: "mixed", text: text, href: nil)
+                } else {
+                    next = Run(type: styles.first ?? "text", text: text, href: nil)
+                }
+                if next.type == "text", let last = runs.last, last.type == "text" {
+                    runs[runs.count - 1] = Run(type: "text", text: last.text + text, href: nil)
+                } else {
+                    runs.append(next)
+                }
+            }
+            return runs
+        }
+    }
 }

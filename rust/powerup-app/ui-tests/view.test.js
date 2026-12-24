@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emptyState, fromSnapshot, reduce, statusLabel, folderName, printfFixed,
-  headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput,
+  headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput, batteryGauge, replyLink,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   profilesFolderView, showsPairing, padProfileLine, padProfileRows,
@@ -165,22 +165,60 @@ test('shortcuts are the macOS chords with Ctrl', async () => {
 });
 
 test('inline Markdown becomes runs, never markup', () => {
-  assert.deepEqual(inlineMarkdown('Run **npm test** then `git push`.'), [
-    { type: 'text', text: 'Run ' }, { type: 'strong', text: 'npm test' },
-    { type: 'text', text: ' then ' }, { type: 'code', text: 'git push' }, { type: 'text', text: '.' },
+  // The cases Apple's parser agrees on are Tests/Fixtures/view/reply-markdown.json;
+  // these pin what the run model can't share with it (DESIGN v2.64 D).
+  const types = new Set(['text', 'strong', 'em', 'code', 'strike', 'link']);
+  for (const sample of ['<script>x</script> **a** [b](javascript:alert(1)) <https://x.y>', '&lt;img src=x&gt;']) {
+    for (const run of inlineMarkdown(sample)) {
+      assert.ok(types.has(run.type), run.type);
+      assert.equal(typeof run.text, 'string');
+    }
+  }
+  // One level: a style inside a style shows as typed in the outer one
+  // (Apple nests them; docs/parity.md row 28 records the difference).
+  assert.deepEqual(inlineMarkdown('**bold *nested* bold**'), [{ type: 'strong', text: 'bold *nested* bold' }]);
+  assert.deepEqual(inlineMarkdown('**[x](https://example.com)**'), [{ type: 'strong', text: '[x](https://example.com)' }]);
+  // The href is the destination as written: URL normalizes it on the way out.
+  assert.deepEqual(inlineMarkdown('[x](<https://example.com/a b>)'), [
+    { type: 'link', text: 'x', href: 'https://example.com/a b' },
   ]);
-  assert.deepEqual(inlineMarkdown('<b>hi</b> & snake_case_name'), [{ type: 'text', text: '<b>hi</b> & snake_case_name' }]);
-  assert.deepEqual(inlineMarkdown('*a* _b_ ~~c~~'), [
-    { type: 'em', text: 'a' }, { type: 'text', text: ' ' }, { type: 'em', text: 'b' },
-    { type: 'text', text: ' ' }, { type: 'strike', text: 'c' },
-  ]);
-  assert.deepEqual(inlineMarkdown('see [the docs](https://example.com/x)'), [
-    { type: 'text', text: 'see ' }, { type: 'link', text: 'the docs', href: 'https://example.com/x' },
-  ]);
-  assert.deepEqual(inlineMarkdown('2 * 3 * 4 and \\*not em\\*'), [{ type: 'text', text: '2 * 3 * 4 and *not em*' }]);
-  assert.deepEqual(inlineMarkdown('line one\n\n  - kept'), [{ type: 'text', text: 'line one\n\n  - kept' }]);
-  assert.deepEqual(inlineMarkdown('``a ` b``'), [{ type: 'code', text: 'a ` b' }]);
-  assert.deepEqual(inlineMarkdown(''), []);
+  assert.equal(replyLink('https://example.com/a b'), 'https://example.com/a%20b');
+  // A long reply full of unclosed marks stays quick.
+  const started = Date.now();
+  inlineMarkdown('**a [b a@b@ '.repeat(2000));
+  assert.ok(Date.now() - started < 2000);
+});
+
+test('a reply link opens only as a web address, sent as ASCII (DESIGN v2.64 C)', () => {
+  assert.equal(replyLink('https://例え.jp/パス'), 'https://xn--r8jz45g.jp/%E3%83%91%E3%82%B9');
+  assert.equal(replyLink('HTTPS://Example.COM'), 'https://example.com/', 'the scheme and host lowercased');
+  assert.equal(replyLink('http://localhost:8080/x?y=1#z'), 'http://localhost:8080/x?y=1#z');
+  for (const refused of ['javascript:alert(1)', 'file:///etc/passwd', 'mailto:a@b.co', 'data:text/html,hi',
+    'https://user:pw@example.com/', 'https://@example.com/', 'https://', 'https:///x', 'https:example.com',
+    'https://example.com:99999/', '/relative', '#frag', '', null, undefined]) {
+    assert.equal(replyLink(refused), null, String(refused));
+  }
+  // Every opening address is printable ASCII (what the runtime checks again).
+  for (const href of ['https://例え.jp/パス', 'https://example.com/"<>`', 'https://example.com/?q=a b']) {
+    assert.match(replyLink(href), /^[!-~]+$/, href);
+  }
+});
+
+test('the controller chip carries its battery only while connected (DESIGN v2.64 A)', () => {
+  const status = { controlMode: 'builtin', model: 'opus', effort: 'max', permissionMode: 'default' };
+  const chip = (controller) => headerChips({ ...status, controller }).lead.find((c) => c.id === 'controller');
+  assert.deepEqual(chip({ connected: true, name: 'DualSense', battery: 0.57, charging: false }).battery, {
+    percent: '57%', fraction: 0.57, tint: 'success', help: 'Controller battery', charging: false,
+  });
+  assert.deepEqual(chip({ connected: true, name: 'DualSense', battery: 0.05, charging: true }).battery, {
+    percent: '5%', fraction: 0.05, tint: 'success', help: 'Controller is charging', charging: true,
+  });
+  const unreported = chip({ connected: true, name: 'Xbox Controller', battery: null, charging: false }).battery;
+  assert.equal(unreported.percent, '--%', 'an Xbox pad reports none yet');
+  assert.equal(unreported.fraction, null, 'no fill');
+  assert.equal(chip({ connected: true, name: 'Pad' }).battery.percent, '--%', 'a status from before the field');
+  assert.equal(chip({ connected: false, battery: 0.9 }).battery, null, 'no gauge without a controller');
+  assert.equal(batteryGauge({ level: Number.NaN, charging: false }).percent, '--%', 'NaN is no reading');
 });
 
 test('the Controller picker keeps a pin that is away and marks the slot', () => {

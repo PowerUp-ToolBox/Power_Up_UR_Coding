@@ -1,0 +1,1278 @@
+{
+  "description": "The Last reply card's inline Markdown as runs to draw (DESIGN v2.59 B.6, v2.64 D): text, strong, em, code, strike and link (with its href), whitespace kept. The cases were captured from Apple's parser (AttributedString with .inlineOnlyPreservingWhitespace, what Theme.markdown uses), and only cases both apps agree on are here. A style inside a style, or a link inside a style, has no one-type run and is a recorded difference (docs/parity.md row 28); so are hrefs Foundation normalizes (an internationalized host, a space in a <…> destination) and the rarer named references.",
+  "function": "Theme.markdown(_:) runs mapped to {type, text, href}: inlinePresentationIntent's stronglyEmphasized, emphasized, code and strikethrough, link's absoluteString, an image as text, adjacent text merged (Tauri: inlineMarkdown) — input {text}, expected the runs",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift (Apple's parser) and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two Last reply cards drawing the same reply.",
+  "capturedAgainst": "Foundation AttributedString(markdown:) on macOS 27.2 (Swift 5.9.2), 2026-12-23",
+  "cases": [
+    {
+      "name": "plain text",
+      "input": {
+        "text": "plain text"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "plain text"
+        }
+      ],
+      "reason": "Text with no Markdown is one text run."
+    },
+    {
+      "name": "nothing",
+      "input": {
+        "text": ""
+      },
+      "expected": [],
+      "reason": "An empty reply draws nothing."
+    },
+    {
+      "name": "strong and code",
+      "input": {
+        "text": "Run **npm test** then `git push`."
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "Run "
+        },
+        {
+          "type": "strong",
+          "text": "npm test"
+        },
+        {
+          "type": "text",
+          "text": " then "
+        },
+        {
+          "type": "code",
+          "text": "git push"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ],
+      "reason": "The everyday styles, in order."
+    },
+    {
+      "name": "each style once",
+      "input": {
+        "text": "**bold** and *em* and `code` and ~~gone~~"
+      },
+      "expected": [
+        {
+          "type": "strong",
+          "text": "bold"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "em",
+          "text": "em"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "code",
+          "text": "code"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "strike",
+          "text": "gone"
+        }
+      ],
+      "reason": "Strong, emphasis, code and strikethrough each become their run."
+    },
+    {
+      "name": "underscores",
+      "input": {
+        "text": "__bold__ and _em_"
+      },
+      "expected": [
+        {
+          "type": "strong",
+          "text": "bold"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "em",
+          "text": "em"
+        }
+      ],
+      "reason": "Underscores make strong and emphasis too."
+    },
+    {
+      "name": "snake_case stays text",
+      "input": {
+        "text": "file_name.py and __init__.py and snake_case_word"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "file_name.py and "
+        },
+        {
+          "type": "strong",
+          "text": "init"
+        },
+        {
+          "type": "text",
+          "text": ".py and snake_case_word"
+        }
+      ],
+      "reason": "An underscore inside a word is never emphasis, so file names read as typed."
+    },
+    {
+      "name": "a star between numbers",
+      "input": {
+        "text": "2 * 3 * 4 and 2*3*4"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "2 * 3 * 4 and 2"
+        },
+        {
+          "type": "em",
+          "text": "3"
+        },
+        {
+          "type": "text",
+          "text": "4"
+        }
+      ],
+      "reason": "Spaced stars are text; unspaced ones are emphasis, as Apple's parser has it."
+    },
+    {
+      "name": "escaped punctuation",
+      "input": {
+        "text": "\\*not em\\* \\_x\\_ \\[x\\] \\&amp; \\\\ backslash"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "*not em* _x_ [x] &amp; \\ backslash"
+        }
+      ],
+      "reason": "A backslash before any ASCII punctuation shows that character, references included."
+    },
+    {
+      "name": "a backslash before a letter",
+      "input": {
+        "text": "\\a not an escape and C:\\path\\to\\file"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "\\a not an escape and C:\\path\\to\\file"
+        }
+      ],
+      "reason": "A backslash before anything else is kept, so Windows paths read as typed."
+    },
+    {
+      "name": "line breaks and indents kept",
+      "input": {
+        "text": "line one\n\n  - kept\n# Heading\n1. **Step** do it"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "line one\n\n  - kept\n# Heading\n1. "
+        },
+        {
+          "type": "strong",
+          "text": "Step"
+        },
+        {
+          "type": "text",
+          "text": " do it"
+        }
+      ],
+      "reason": "Inline only, whitespace kept: list and heading marks are text; styles in them still work."
+    },
+    {
+      "name": "a code span with backticks",
+      "input": {
+        "text": "``a ` b``"
+      },
+      "expected": [
+        {
+          "type": "code",
+          "text": "a ` b"
+        }
+      ],
+      "reason": "A longer fence holds a backtick."
+    },
+    {
+      "name": "a code span's padding",
+      "input": {
+        "text": "`` code with ` tick `` and `  two  `"
+      },
+      "expected": [
+        {
+          "type": "code",
+          "text": "code with ` tick"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "code",
+          "text": " two "
+        }
+      ],
+      "reason": "One space either side of a code span goes when both are there (CommonMark)."
+    },
+    {
+      "name": "a code span over a line break",
+      "input": {
+        "text": "`code\nspan`"
+      },
+      "expected": [
+        {
+          "type": "code",
+          "text": "code span"
+        }
+      ],
+      "reason": "A line break in a code span reads as a space."
+    },
+    {
+      "name": "an unclosed backtick",
+      "input": {
+        "text": "``` x and `y"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "``` x and `y"
+        }
+      ],
+      "reason": "An unmatched fence is text, the rest still parses."
+    },
+    {
+      "name": "html is text",
+      "input": {
+        "text": "<b>hi</b> & a <span>tag</span>"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "<b>hi</b> & a <span>tag</span>"
+        }
+      ],
+      "reason": "Apple keeps inline HTML as text; the window shows it as typed, never as markup."
+    },
+    {
+      "name": "single tildes",
+      "input": {
+        "text": "~strike~ and ~~double~~ but ~~~triple~~~"
+      },
+      "expected": [
+        {
+          "type": "strike",
+          "text": "strike"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "strike",
+          "text": "double"
+        },
+        {
+          "type": "text",
+          "text": " but ~~~triple~~~"
+        }
+      ],
+      "reason": "One or two tildes strike through; three are text (GitHub's rule)."
+    },
+    {
+      "name": "unclosed bold",
+      "input": {
+        "text": "**unclosed bold"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "**unclosed bold"
+        }
+      ],
+      "reason": "A style with no end is text."
+    },
+    {
+      "name": "a link",
+      "input": {
+        "text": "see [the docs](https://example.com/docs) now"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "see "
+        },
+        {
+          "type": "link",
+          "text": "the docs",
+          "href": "https://example.com/docs"
+        },
+        {
+          "type": "text",
+          "text": " now"
+        }
+      ],
+      "reason": "A link shows its text and keeps its address."
+    },
+    {
+      "name": "two links",
+      "input": {
+        "text": "[a](https://example.com) and [b](https://example.org)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "a",
+          "href": "https://example.com"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "link",
+          "text": "b",
+          "href": "https://example.org"
+        }
+      ],
+      "reason": "Links side by side stay apart."
+    },
+    {
+      "name": "a link title",
+      "input": {
+        "text": "[label](https://example.com \"Title\") [b](https://example.org 'T') [c](https://example.net (paren))"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "label",
+          "href": "https://example.com"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "b",
+          "href": "https://example.org"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "c",
+          "href": "https://example.net"
+        }
+      ],
+      "reason": "A title in any of its three quotes is read and not shown."
+    },
+    {
+      "name": "an angle-bracket destination",
+      "input": {
+        "text": "[label](<https://example.com/a>) and [x]( <https://example.org> \"t\")"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "label",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "link",
+          "text": "x",
+          "href": "https://example.org"
+        }
+      ],
+      "reason": "A <…> destination, spaces around it allowed."
+    },
+    {
+      "name": "balanced parentheses",
+      "input": {
+        "text": "[wiki](https://en.wikipedia.org/wiki/Foo_(bar)_(baz))"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "wiki",
+          "href": "https://en.wikipedia.org/wiki/Foo_(bar)_(baz)"
+        }
+      ],
+      "reason": "Parentheses in a destination balance, so a Wikipedia link keeps its tail."
+    },
+    {
+      "name": "an escaped parenthesis",
+      "input": {
+        "text": "[x](https://example.com/a\\)b)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "x",
+          "href": "https://example.com/a)b"
+        }
+      ],
+      "reason": "An escaped parenthesis is part of the destination."
+    },
+    {
+      "name": "an unbalanced destination",
+      "input": {
+        "text": "[x](https://example.com/a(b)"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "[x]("
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a(b)",
+          "href": "https://example.com/a(b)"
+        }
+      ],
+      "reason": "With a parenthesis left open it is no link; the bare address inside is."
+    },
+    {
+      "name": "a space in a destination",
+      "input": {
+        "text": "[sp](https://example.com/a b)"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "[sp]("
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": " b)"
+        }
+      ],
+      "reason": "A raw destination has no space: the brackets are text, the address before the space a bare link."
+    },
+    {
+      "name": "brackets in a label",
+      "input": {
+        "text": "[nested [brackets]](https://example.com)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "nested [brackets]",
+          "href": "https://example.com"
+        }
+      ],
+      "reason": "Brackets in a label balance."
+    },
+    {
+      "name": "a styled label",
+      "input": {
+        "text": "[**bold link**](https://example.com) [`code link`](https://example.com)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "bold link",
+          "href": "https://example.com"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "code link",
+          "href": "https://example.com"
+        }
+      ],
+      "reason": "A link's text is plain: its styles are read and not drawn (one level)."
+    },
+    {
+      "name": "references in a link",
+      "input": {
+        "text": "[a&amp;b](https://example.com/?a&amp;b)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "a&b",
+          "href": "https://example.com/?a&b"
+        }
+      ],
+      "reason": "References are read in a link's text and its address."
+    },
+    {
+      "name": "an empty destination",
+      "input": {
+        "text": "[empty]() and [x](<>)"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "empty and x"
+        }
+      ],
+      "reason": "A link to nothing shows only its text."
+    },
+    {
+      "name": "an image",
+      "input": {
+        "text": "![img](https://example.com/i.png)"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "img"
+        }
+      ],
+      "reason": "An image shows its alt text; the card loads nothing."
+    },
+    {
+      "name": "a reference link",
+      "input": {
+        "text": "[ref][1]\n\n[1]: https://example.com"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "[ref][1]\n\n[1]: "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com",
+          "href": "https://example.com"
+        }
+      ],
+      "reason": "Reference definitions are block Markdown: the text stays, the address is a bare link."
+    },
+    {
+      "name": "non-web links",
+      "input": {
+        "text": "[javascript](javascript:alert(1)) [rel](/relative/path) [file](file:///etc/passwd) [x](#frag)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "javascript",
+          "href": "javascript:alert(1)"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "rel",
+          "href": "/relative/path"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "file",
+          "href": "file:///etc/passwd"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "x",
+          "href": "#frag"
+        }
+      ],
+      "reason": "Any destination is a link run; whether it opens is reply-link.json's rule."
+    },
+    {
+      "name": "an autolink",
+      "input": {
+        "text": "an autolink <https://example.com/a?b=c> mid"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "an autolink "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a?b=c",
+          "href": "https://example.com/a?b=c"
+        },
+        {
+          "type": "text",
+          "text": " mid"
+        }
+      ],
+      "reason": "A <…> address is a link showing itself."
+    },
+    {
+      "name": "e-mail autolinks",
+      "input": {
+        "text": "<mailto:a@b.c> <a@b.c> <a+b@example.com>"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "mailto:a@b.c",
+          "href": "mailto:a@b.c"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "a@b.c",
+          "href": "mailto:a@b.c"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "a+b@example.com",
+          "href": "mailto:a+b@example.com"
+        }
+      ],
+      "reason": "A mailto: or bare e-mail in brackets links with mailto:."
+    },
+    {
+      "name": "other schemes in brackets",
+      "input": {
+        "text": "<ftp://x.y> <irc://x>"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "ftp://x.y",
+          "href": "ftp://x.y"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "irc://x",
+          "href": "irc://x"
+        }
+      ],
+      "reason": "Any scheme in brackets is a link run."
+    },
+    {
+      "name": "not an autolink",
+      "input": {
+        "text": "<a@b> <details> 1 < 2 > 0"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "a@b",
+          "href": "mailto:a@b"
+        },
+        {
+          "type": "text",
+          "text": " <details> 1 < 2 > 0"
+        }
+      ],
+      "reason": "A host with no dot, a tag and loose brackets are text."
+    },
+    {
+      "name": "a bare address",
+      "input": {
+        "text": "https://example.com/bare and http://localhost:8080/x"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "https://example.com/bare",
+          "href": "https://example.com/bare"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "link",
+          "text": "http://localhost:8080/x",
+          "href": "http://localhost:8080/x"
+        }
+      ],
+      "reason": "A bare web address is a link, as GitHub's Markdown has it."
+    },
+    {
+      "name": "trailing punctuation",
+      "input": {
+        "text": "see https://example.com/a. and https://example.com/a, then https://example.com/a?b=c&d=e."
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "see "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": ". and "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": ", then "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a?b=c&d=e",
+          "href": "https://example.com/a?b=c&d=e"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ],
+      "reason": "Punctuation after a bare address is not part of it."
+    },
+    {
+      "name": "parentheses around an address",
+      "input": {
+        "text": "(see https://example.com/a) and (https://example.com) and https://en.wikipedia.org/wiki/Foo_(bar)"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "(see "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": ") and ("
+        },
+        {
+          "type": "link",
+          "text": "https://example.com",
+          "href": "https://example.com"
+        },
+        {
+          "type": "text",
+          "text": ") and "
+        },
+        {
+          "type": "link",
+          "text": "https://en.wikipedia.org/wiki/Foo_(bar)",
+          "href": "https://en.wikipedia.org/wiki/Foo_(bar)"
+        }
+      ],
+      "reason": "A closing parenthesis belongs to the address only when it has an opening one."
+    },
+    {
+      "name": "a reference after an address",
+      "input": {
+        "text": "https://example.com/a&amp; and https://example.com/a&b;"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": "& and "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": "&b;"
+        }
+      ],
+      "reason": "A trailing reference is not part of the address."
+    },
+    {
+      "name": "a star after an address",
+      "input": {
+        "text": "x https://example.com/*em* and https://example.com/a~"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "x "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/*em",
+          "href": "https://example.com/*em"
+        },
+        {
+          "type": "text",
+          "text": "* and "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/a",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "text",
+          "text": "~"
+        }
+      ],
+      "reason": "Trailing stars and tildes are not part of the address."
+    },
+    {
+      "name": "quotes around an address",
+      "input": {
+        "text": "\"https://example.com\" and 'https://example.org'"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "\""
+        },
+        {
+          "type": "link",
+          "text": "https://example.com",
+          "href": "https://example.com"
+        },
+        {
+          "type": "text",
+          "text": "\" and '"
+        },
+        {
+          "type": "link",
+          "text": "https://example.org",
+          "href": "https://example.org"
+        },
+        {
+          "type": "text",
+          "text": "'"
+        }
+      ],
+      "reason": "Quotes are not part of the address."
+    },
+    {
+      "name": "an address glued to a word",
+      "input": {
+        "text": "xhttps://example.com"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "xhttps://example.com"
+        }
+      ],
+      "reason": "A scheme glued to letters is no address."
+    },
+    {
+      "name": "an address ends at a bracket",
+      "input": {
+        "text": "https://example.com/<x>"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "https://example.com/",
+          "href": "https://example.com/"
+        },
+        {
+          "type": "text",
+          "text": "<x>"
+        }
+      ],
+      "reason": "An address stops at <."
+    },
+    {
+      "name": "no host",
+      "input": {
+        "text": "https:// and https://exa_mple.com"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "https:// and https://exa_mple.com"
+        }
+      ],
+      "reason": "A scheme alone, or an underscore in the last parts of the host, is no address."
+    },
+    {
+      "name": "short hosts",
+      "input": {
+        "text": "https://a https://a.b https://127.0.0.1/x https://localhost:3000"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "https://a",
+          "href": "https://a"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "https://a.b",
+          "href": "https://a.b"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "https://127.0.0.1/x",
+          "href": "https://127.0.0.1/x"
+        },
+        {
+          "type": "text",
+          "text": " "
+        },
+        {
+          "type": "link",
+          "text": "https://localhost:3000",
+          "href": "https://localhost:3000"
+        }
+      ],
+      "reason": "A bare address needs no dot in its host."
+    },
+    {
+      "name": "underscores in an address",
+      "input": {
+        "text": "https://example.com/a_b_c and https://example.com/path_(x)?q=a_b"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "https://example.com/a_b_c",
+          "href": "https://example.com/a_b_c"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "link",
+          "text": "https://example.com/path_(x)?q=a_b",
+          "href": "https://example.com/path_(x)?q=a_b"
+        }
+      ],
+      "reason": "Underscores in a path are part of it, never emphasis."
+    },
+    {
+      "name": "a GitHub address",
+      "input": {
+        "text": "https://github.com/org/repo/pull/12#issuecomment-1"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "https://github.com/org/repo/pull/12#issuecomment-1",
+          "href": "https://github.com/org/repo/pull/12#issuecomment-1"
+        }
+      ],
+      "reason": "A fragment is part of the address."
+    },
+    {
+      "name": "ftp",
+      "input": {
+        "text": "ftp://example.com/x"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "ftp://example.com/x",
+          "href": "ftp://example.com/x"
+        }
+      ],
+      "reason": "Bare ftp addresses link too; they never open (reply-link.json)."
+    },
+    {
+      "name": "the scheme in capitals",
+      "input": {
+        "text": "HTTPS://EXAMPLE.com/x"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "HTTPS://EXAMPLE.com/x",
+          "href": "HTTPS://EXAMPLE.com/x"
+        }
+      ],
+      "reason": "A scheme is matched in any case."
+    },
+    {
+      "name": "www addresses",
+      "input": {
+        "text": "www.example.com and (see www.example.com) and www.a.b/path?q=1."
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "www.example.com",
+          "href": "http://www.example.com"
+        },
+        {
+          "type": "text",
+          "text": " and (see "
+        },
+        {
+          "type": "link",
+          "text": "www.example.com",
+          "href": "http://www.example.com"
+        },
+        {
+          "type": "text",
+          "text": ") and "
+        },
+        {
+          "type": "link",
+          "text": "www.a.b/path?q=1",
+          "href": "http://www.a.b/path?q=1"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ],
+      "reason": "A bare www. address links as plain http, its trailing punctuation left out."
+    },
+    {
+      "name": "www punctuation",
+      "input": {
+        "text": "www.example.com. www.example.com,"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "www.example.com",
+          "href": "http://www.example.com"
+        },
+        {
+          "type": "text",
+          "text": ". "
+        },
+        {
+          "type": "link",
+          "text": "www.example.com",
+          "href": "http://www.example.com"
+        },
+        {
+          "type": "text",
+          "text": ","
+        }
+      ],
+      "reason": "Trailing punctuation stays out of a www. address too."
+    },
+    {
+      "name": "bare e-mail",
+      "input": {
+        "text": "mail me at a@b.co now, or foo.bar@example.com."
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "mail me at "
+        },
+        {
+          "type": "link",
+          "text": "a@b.co",
+          "href": "mailto:a@b.co"
+        },
+        {
+          "type": "text",
+          "text": " now, or "
+        },
+        {
+          "type": "link",
+          "text": "foo.bar@example.com",
+          "href": "mailto:foo.bar@example.com"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ],
+      "reason": "A bare e-mail address links with mailto:."
+    },
+    {
+      "name": "mailto in text",
+      "input": {
+        "text": "mailto:a@b.co"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "mailto:a@b.co",
+          "href": "mailto:a@b.co"
+        }
+      ],
+      "reason": "mailto: before an address is part of the link."
+    },
+    {
+      "name": "not e-mail",
+      "input": {
+        "text": "foo@bar and v1.2.3@beta and npm i @scope/pkg@1.0 and x a@b@c.com y"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "foo@bar and v1.2.3@beta and npm i @scope/pkg@1.0 and x a@"
+        },
+        {
+          "type": "link",
+          "text": "b@c.com",
+          "href": "mailto:b@c.com"
+        },
+        {
+          "type": "text",
+          "text": " y"
+        }
+      ],
+      "reason": "No dot after the @, or a second @, is no address."
+    },
+    {
+      "name": "an address in code",
+      "input": {
+        "text": "`https://example.com` and `[code](not-a-link)` and `&amp;`"
+      },
+      "expected": [
+        {
+          "type": "code",
+          "text": "https://example.com"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "code",
+          "text": "[code](not-a-link)"
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "code",
+          "text": "&amp;"
+        }
+      ],
+      "reason": "Nothing is read inside a code span."
+    },
+    {
+      "name": "an address in a link's text",
+      "input": {
+        "text": "[link https://example.com](https://example.org)"
+      },
+      "expected": [
+        {
+          "type": "link",
+          "text": "link https://example.com",
+          "href": "https://example.org"
+        }
+      ],
+      "reason": "A link's text never holds a second link."
+    },
+    {
+      "name": "references",
+      "input": {
+        "text": "AT&amp;T &lt;tag&gt; &copy; &#65; &#x42; &quot;hi&quot; &eacute;t&eacute; &Aacute;"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "AT&T <tag> © A B \"hi\" été Á"
+        }
+      ],
+      "reason": "Named, decimal and hex references read as their characters."
+    },
+    {
+      "name": "broken references",
+      "input": {
+        "text": "&notanentity; & alone &amp &Amp; &#x; & amp; &ThisIsNotReal;"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "&notanentity; & alone &amp &Amp; &#x; & amp; &ThisIsNotReal;"
+        }
+      ],
+      "reason": "Anything that is not a reference, or misses its ;, is text."
+    },
+    {
+      "name": "invalid code points",
+      "input": {
+        "text": "&#0; &#1234567; &#xD800; &#x1F600;"
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "� � � 😀"
+        }
+      ],
+      "reason": "Zero, surrogates and code points past U+10FFFF read as U+FFFD."
+    },
+    {
+      "name": "the CJK check",
+      "input": {
+        "text": "你好，世界：测试中文输入法。繁體中文：測試。日本語の入力をテストします。한국어 입력 테스트. Emoji 👍🏽 and Latin: déjà vu."
+      },
+      "expected": [
+        {
+          "type": "text",
+          "text": "你好，世界：测试中文输入法。繁體中文：測試。日本語の入力をテストします。한국어 입력 테스트. Emoji 👍🏽 and Latin: déjà vu."
+        }
+      ],
+      "reason": "docs/parity.md's text check: every character comes through whole."
+    }
+  ]
+}
