@@ -178,6 +178,7 @@ fn controller(seconds: u64) -> ExitCode {
                     )
                 }
                 ControllerEvent::Disconnected { id } => println!("disconnected  {id}"),
+                ControllerEvent::Wired { device } => println!("wired         {device}"),
                 ControllerEvent::Battery {
                     device,
                     level,
