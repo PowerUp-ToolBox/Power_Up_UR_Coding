@@ -194,16 +194,13 @@ function renderStatus() {
   $('project-bar').hidden = Boolean(status?.projectDir);
   renderSend();
   // The editor and the Feedback drawer follow the status, not each event.
-  const pending = Boolean(state.permission);
-  if (status !== shownStatus || pending !== shownPending) {
+  if (status !== shownStatus) {
     shownStatus = status;
-    shownPending = pending;
-    showStatus(status, pending);
+    showStatus(status);
   }
 }
 
 let shownStatus;
-let shownPending;
 let drawnLine = null;
 
 function renderSend() {

@@ -87,7 +87,9 @@ button {
 }
 button:hover { background: var(--pu-accent-hover); }
 button.secondary { background: transparent; border-color: var(--pu-control-border); color: var(--pu-text); }
-button.secondary:hover { background: var(--pu-hover); }
+/* On the hover fill control-border is 2.93:1, so hover draws the border in
+   key-border (3.62:1, DESIGN v2.72 B). */
+button.secondary:hover { background: var(--pu-hover); border-color: var(--pu-key-border); }
 button.small { min-height: 32px; padding: 0 10px; font-size: 12px; }
 button.link {
   background: transparent;
@@ -100,6 +102,7 @@ button.link:hover { background: var(--pu-hover); color: var(--pu-text-strong); }
 button:disabled, button:disabled:hover, select:disabled, input:disabled { opacity: 0.45; cursor: default; }
 button:disabled:hover { background: var(--pu-accent); }
 button.secondary:disabled:hover, button.link:disabled:hover { background: transparent; }
+button.secondary:disabled:hover { border-color: var(--pu-control-border); }
 
 /* The focus ring: 2px accent-text with a 2px gap, so it never sits on an
    accent fill. */
@@ -229,7 +232,7 @@ input.switch:checked::after { transform: translateX(18px); }
   border: 1px solid var(--pu-control-border);
   color: var(--pu-text-muted);
 }
-.device-chip:hover { background: var(--pu-hover); color: var(--pu-text); }
+.device-chip:hover { background: var(--pu-hover); border-color: var(--pu-key-border); color: var(--pu-text); }
 .device-chip.selected, .device-chip.selected:hover { background: var(--pu-text); border-color: var(--pu-text); color: var(--pu-window); }
 .device-chip .battery-percent { color: var(--pu-text-2); font-weight: 400; }
 .device-chip.selected .battery-percent { color: var(--pu-text-on-light); }
@@ -306,9 +309,9 @@ input.switch:checked::after { transform: translateX(18px); }
 .chip[data-tint="tertiary"] { --tint: var(--pu-dot-idle); }
 .chip[data-tint="danger"] .chip-label { color: var(--pu-listening); }
 button.chip { min-height: 26px; padding: 0 10px; font-size: 12px; border-color: var(--pu-control-border); color: var(--pu-text); }
-button.chip:hover { background: var(--pu-hover); }
+button.chip:hover { background: var(--pu-hover); border-color: var(--pu-key-border); }
 button.chip-choose { background: var(--pu-warn-bg); border-color: var(--pu-warn-border); color: var(--pu-warn-text); }
-button.chip-choose:hover { background: var(--pu-warn-bg); color: var(--pu-text-strong); }
+button.chip-choose:hover { background: var(--pu-warn-bg); border-color: var(--pu-warn-border); color: var(--pu-text-strong); }
 
 /* MARK: Banners (DESIGN v2.72 A.3), in the warning style. */
 .banners { flex: none; padding: 0 24px; }
@@ -790,7 +793,8 @@ button.footer-entry[aria-current=page] { background: var(--pu-text); color: var(
   color: var(--pu-text-muted); font: 12px var(--pu-mono); user-select: text; }
 input.mono { font-family: var(--pu-mono); font-size: 12px; color: var(--pu-text-muted); }
 
-.light-now { flex-direction: row; align-items: center; gap: 12px; padding: 16px; border-radius: 12px; }
+/* Feedback → Light Bar Now: one row in its group's card. */
+.light-now { display: flex; flex-direction: row; align-items: center; gap: 12px; }
 .light-swatch { flex: none; width: 56px; height: 10px; border-radius: 5px; background: var(--pu-control-border); }
 .light-swatch[data-live=ready] { background: var(--pu-ready); }
 .light-swatch[data-live=listening] { background: var(--pu-listening); }
