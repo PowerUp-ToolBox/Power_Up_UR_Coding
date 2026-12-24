@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
@@ -249,6 +250,24 @@ struct HeldKeys {
 
 struct KeysRegistered(Mutex<HeldKeys>);
 
+/// One shell sync waits on the main thread at most (DESIGN v2.62 B): a
+/// queued one reads the newest state when it runs, so later asks fold
+/// into it.
+#[derive(Default)]
+struct ShellQueued(AtomicBool);
+
+impl ShellQueued {
+    /// Whether this ask must queue a sync: none is waiting.
+    fn ask(&self) -> bool {
+        !self.0.swap(true, Ordering::AcqRel)
+    }
+
+    /// The queued sync starts: an ask from now on queues another.
+    fn start(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 /// Linux on Wayland: the Global Shortcuts portal is listened to (once a
 /// run: the runtime ignores the keys while they are off).
 struct PortalKeys(Mutex<bool>);
@@ -274,10 +293,35 @@ fn emit(app: &AppHandle, events: Vec<UiEvent>) {
     }
 }
 
-/// The tray's labels and the global shortcuts follow the runtime. Read
-/// under the lock, applied after it: menu calls hop to the main thread,
-/// which may be waiting for the lock.
+/// The tray's labels and the global shortcuts follow the runtime, on the
+/// main thread (DESIGN v2.62 B). Menu calls and the global-shortcut
+/// plugin's register and unregister wait for the main thread, and on X11
+/// `global-hotkey`'s register also waits for its events thread, which runs
+/// the key handler. So the pump, the launch and the key handler only post
+/// the sync and never wait; on the main thread `run_on_main_thread` runs
+/// it at once.
 fn sync_shell(app: &AppHandle) {
+    let Some(queued) = app.try_state::<ShellQueued>() else {
+        return;
+    };
+    if !queued.ask() {
+        return;
+    }
+    let handle = app.clone();
+    let posted = app.run_on_main_thread(move || {
+        if let Some(queued) = handle.try_state::<ShellQueued>() {
+            queued.start();
+        }
+        sync_shell_now(&handle);
+    });
+    if posted.is_err() {
+        queued.start();
+    }
+}
+
+/// `sync_shell`'s work, on the main thread. Read under the lock, applied
+/// after it.
+fn sync_shell_now(app: &AppHandle) {
     let Ok((listening, speaking, keys, keys_path, wanted)) =
         app.state::<Shared>().lock().map(|runtime| {
             let (listening, speaking) = runtime.tray_state();
@@ -336,7 +380,9 @@ fn listen_portal_keys(app: &AppHandle) {
 /// is mapped). Only the difference from what is held is registered or
 /// let go, so one profile turning off leaves the other's keys alone. A key
 /// another app holds is skipped, said once, and reported to the runtime;
-/// it is tried again only when the wanted set changes.
+/// it is tried again only when the wanted set changes. Main thread only
+/// (`sync_shell`): `KeysRegistered` is held across the plugin's calls, so
+/// no other thread may wait on it.
 fn register_keys(app: &AppHandle, wanted: Vec<String>) {
     let Some(held) = app.try_state::<KeysRegistered>() else {
         return;
@@ -696,6 +742,7 @@ fn main() {
         )
         .manage(runtime)
         .manage(KeysRegistered(Mutex::new(HeldKeys::default())))
+        .manage(ShellQueued::default())
         .manage(PortalKeys(Mutex::new(false)))
         .invoke_handler(tauri::generate_handler![command, snapshot, settings])
         .on_window_event(|window, event| {
@@ -786,6 +833,21 @@ mod tests {
         };
         assert_eq!(ids(&KEYBOARD_KEYS), KEYBOARD_CONTROL_IDS);
         assert_eq!(ids(&MEDIA_KEYS), MEDIA_KEYS_CONTROL_IDS);
+    }
+
+    #[test]
+    fn asks_for_a_shell_sync_fold_into_the_queued_one() {
+        let queued = ShellQueued::default();
+        assert!(queued.ask(), "the first ask queues a sync");
+        assert!(
+            !queued.ask(),
+            "a sync is waiting: it reads the newest state"
+        );
+        queued.start();
+        assert!(
+            queued.ask(),
+            "the sync started: a later change queues again"
+        );
     }
 
     #[test]

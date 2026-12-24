@@ -195,6 +195,10 @@ Linux X11. Turn it on, and play music in any player.
       **Approve** and press it: it approves, and the music doesn't pause.
 - [ ] Volume Up, left at None, still changes the volume and records
       nothing in the Activity feed.
+- [ ] With Buttons → Media Keys → Test buttons on, Volume Up left at
+      None doesn't light (unlike on a Mac) and still changes the volume.
+- [ ] While you hold a mapped media key or an F13 pedal to talk, change
+      another media key's action in Buttons: PowerUp keeps answering.
 - [ ] On GNOME or KDE on X11, if the desktop keeps a key, Settings →
       Devices → Media Keys names it; on Xfce a mapped key fires. Write down
       the desktop.

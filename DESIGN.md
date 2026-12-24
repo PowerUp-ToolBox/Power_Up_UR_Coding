@@ -8576,7 +8576,8 @@ keys), v2.51 (Plugins), v2.55 (test mode) and v2.57 (activity). It amends
 v2.51 A: `profile:media-keys` is no longer always unavailable. It amends
 v2.57 C: Tauri still takes all of F13–F24 while they are on, so an
 unmapped F-key there records "has no job yet", but an unmapped media key
-is never taken and records nothing, as on macOS. The cross-module core
+is never taken and records no activity, as on macOS. Unlike macOS, it
+doesn't light in test mode either (B). The cross-module core
 APIs don't change; the Linux probe gains a field. **The change:** on
 Windows and on X11, a media key given an action in Buttons → Media Keys
 runs that action while Settings → Devices → Media Keys is on; every other
@@ -8620,7 +8621,14 @@ media key keeps playing music and changing the volume.
   plugin hears them (no Linux session, or X11; the portal path stays
   `listen_shortcuts`), then each mapped `media-keys/<id>` in profile order.
 - `sync_shell` reads it under the lock and `register_keys` applies it after
-  (the lock-then-apply rule). It registers and unregisters only the
+  (the lock-then-apply rule), both on the main thread. The plugin's
+  register and unregister wait for the main thread, and on X11
+  `global-hotkey`'s register also waits for its events thread, which runs
+  the key handler. So the pump, the launch and the key handler post the
+  sync with `run_on_main_thread` and never wait on it, and one queued sync
+  stands for any asked while it waits (it reads the newest state when it
+  runs). `register_keys` holds `KeysRegistered` across the plugin's calls,
+  so no other thread may take that lock. It registers and unregisters only the
   difference from what it holds now: `unregister_all` is gone, so turning
   one profile off leaves the other's keys alone. Every Settings change
   emits `SettingsChanged` (`SetAction`, `ResetMapping` and both toggles do),
@@ -8631,9 +8639,14 @@ media key keeps playing music and changing the volume.
   set changes, so a key that stays taken can't loop through `sync_shell`.
   A taken key is tried again only when the wanted set changes, so stderr
   says it once.
-- An unmapped media key keeps its normal job. It records no activity entry
-  and no test-mode press (v2.57 C on macOS). Test mode leaves the
-  registered set as it is (v2.55 E).
+- An unmapped media key keeps its normal job. It records no activity
+  entry, as on macOS (v2.57 C). **It differs from macOS in test mode, on
+  purpose:** the macOS media-key tap sees every media key, so an unmapped
+  one lights there and gets a test line; Windows and Linux can't hear a key
+  they don't register, and test mode leaves the registered set as it is
+  (v2.55 E), so an unmapped media key shows nothing there and keeps
+  changing the volume. Don't register every media key in test mode: that
+  would take them from other apps.
 - The macOS dev build of the Tauri app leaves the media keys alone
   (`main.rs` drops `media-keys/` ids there): `global-hotkey`'s macOS media
   tap needs Accessibility, and macOS has its own app (v2.23).
@@ -8688,7 +8701,9 @@ media key keeps playing music and changing the volume.
   it when a pad leaves, availability and Plugins by session (none, X11,
   Sway, GNOME with the portal, no display), `set_keys_taken` emitting once,
   and the Media Keys tab. `activity.rs`: a mapped key records one line and
-  an unmapped one none. `main.rs`: the code tables.
+  an unmapped one none. `main.rs`: the code tables, and that asks for a
+  shell sync fold into the queued one (`ShellQueued`). Which thread runs
+  the sync is a hand check (F).
 - Node `view.test.js`: `linuxMediaKeys`, `profileStatus` for media-keys,
   `takenKeysNote` and the Plugins reason.
 - Ledger: HK-440.
@@ -8706,3 +8721,6 @@ media key keeps playing music and changing the volume.
    mapped key fires.
 3. Wayland (Sway, GNOME): the unavailable state on both Settings screens
    and in Plugins.
+4. X11 and Windows: change a media key's action in Buttons while holding
+   an F13 pedal or a mapped Play/Pause, and while a reply plays; the
+   window and the tray keep answering.
