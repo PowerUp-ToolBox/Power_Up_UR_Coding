@@ -782,6 +782,50 @@ fn a_second_instance_gets_an_ordinal_and_registering_again_replaces_the_device()
 }
 
 #[test]
+fn an_away_pinned_device_has_one_name_in_the_picker_and_the_chip() {
+    let sandbox = Sandbox::new("away-name");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    connect_pad(&mut runtime);
+    let first = hello(&mut runtime, &sockets);
+    register(&mut runtime, &sockets, first);
+    let second = hello(&mut runtime, &sockets);
+    register(&mut runtime, &sockets, second);
+    let note = |runtime: &Test| {
+        serde_json::to_value(runtime.snapshot().status).unwrap_or_else(|e| panic!("{e}"))
+            ["controller"]["pinnedAwayNote"]
+            .clone()
+    };
+    let away = |name: &str| {
+        json!(format!(
+            "{name} isn't connected — choose Automatic in Settings → Devices to use another controller"
+        ))
+    };
+
+    pick(&mut runtime, Some(PEDAL));
+    let close = |runtime: &mut Test, client| {
+        sockets.push(SocketEvent::EndOfStream { connection: client });
+        sockets.push(SocketEvent::Closed { connection: client });
+        runtime.poll();
+    };
+    close(&mut runtime, first);
+    assert_eq!(
+        controller(&mut runtime, PEDAL).map(|c| c["name"].clone()),
+        Some(json!("Fake Pedal"))
+    );
+    assert_eq!(note(&runtime), away("Fake Pedal"), "not the profile id");
+
+    pick(&mut runtime, Some("Registered/fake-pedal#2"));
+    close(&mut runtime, second);
+    assert_eq!(
+        controller(&mut runtime, "Registered/fake-pedal#2").map(|c| c["name"].clone()),
+        Some(json!("Fake Pedal 2")),
+        "the ordinal stays"
+    );
+    assert_eq!(note(&runtime), away("Fake Pedal 2"));
+}
+
+#[test]
 fn an_untrusted_hold_is_refused_until_allowed() {
     let sandbox = Sandbox::new("trust");
     let sockets = SharedSockets::default();
