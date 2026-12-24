@@ -7,7 +7,7 @@
 // mode (v2.55) is drawn in place by markTestPresses, inside this root.
 import {
   ACTION_GROUPS, PROFILE_TABS, shownProfile, shownProfiles, mappingRows, actionFor, pairingHint,
-  linuxKeys, linuxMediaKeys, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
+  linuxKeys, linuxMediaKeys, pictureControls, pictureArt, pictureBody, pictureLabel, pictureFocus, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
   showsPairing, padProfileLine, padProfileRows, deviceChips, profileOff, actionHelp, pictureHint,
   headerChips, modeChip,
@@ -83,8 +83,10 @@ export function lightBarDot() {
   return LIVE_DOTS[status?.status] ?? null;
 }
 
-/** The body's stroke follows the light bar only while the DualSense in
- * the slot is the picture shown; CSS colours it, with no redraw. */
+/** The light bar's strips follow the light bar only while the DualSense
+ * in the slot is the picture shown (DESIGN v2.72 C.2, v2.73 C); CSS
+ * colours them, with no redraw, and draws them in the line colour
+ * otherwise. */
 function updateLive() {
   const col = $('picture-col');
   if (!col) return;
@@ -212,32 +214,27 @@ function notice(profile, settings) {
   return null;
 }
 
-/** One part or control of a picture: a circle as an ellipse, a rounded
- * rect or a capsule as a rect with rounded corners; `grow` widens it (the
- * focus ring, drawn with a gap around the control). */
-function pictureShape(part, className, grow = 0) {
-  const x = part.x - grow;
-  const y = part.y - grow;
-  const width = part.width + grow * 2;
-  const height = part.height + grow * 2;
-  if (part.shape === 'circle') {
-    return svg('ellipse', { cx: x + width / 2, cy: y + height / 2, rx: width / 2, ry: height / 2, class: className });
-  }
-  const radius = (part.shape === 'capsule' ? Math.min(width, height) / 2 : Math.min(8, Math.min(width, height) / 4)) + (part.shape === 'capsule' ? 0 : grow);
-  return svg('rect', { x, y, width, height, rx: radius, ry: radius, class: className });
+/** One piece of picture art as an SVG element (`pictureArt`). */
+function artNode(art, className = '') {
+  const { tag, attributes } = pictureArt(art, className);
+  return svg(tag, attributes);
 }
 
-/** The profile drawn as plain shapes (DESIGN v2.54): click, Enter or
- * Space on a control selects it. A control with no action has a dashed
- * border, so "has an action" isn't colour alone (v2.72 B). */
+/** The profile drawn as its illustration (DESIGN v2.73): the body art,
+ * then each control's focus ring, hit shape, details and label; click,
+ * Enter or Space on a control selects it. A control with no action has a
+ * dashed border, so "has an action" isn't colour alone (v2.72 B). */
 function picture(profile, rows, selected) {
   const { width, height } = profile.picture;
   const box = svg('svg', {
     viewBox: `${-4} ${-4} ${width + 8} ${height + 8}`, class: 'picture', role: 'group',
     'aria-label': `${PROFILE_TABS[profile.id] ?? profile.displayName} controls`,
   });
-  for (const part of profile.picture.body) box.append(pictureShape(part, 'picture-body'));
-  for (const shape of pictureControls(profile)) {
+  const shapes = pictureControls(profile);
+  const body = svg('g', { class: 'picture-body', 'aria-hidden': 'true' });
+  for (const art of pictureBody(profile.picture, shapes.map((shape) => shape.controlId))) body.append(artNode(art));
+  box.append(body);
+  for (const shape of shapes) {
     const control = rows.find((one) => one.id === shape.controlId);
     if (!control) continue;
     const classes = ['picture-control'];
@@ -250,13 +247,12 @@ function picture(profile, rows, selected) {
     });
     const tip = svg('title');
     tip.textContent = `${control.name} — ${actionName(control)}`;
-    const size = Math.min(14, shape.height * 0.6, shape.width / (Math.max(1, [...shape.label].length) * 0.62));
-    const label = svg('text', {
-      x: shape.x + shape.width / 2, y: shape.y + shape.height / 2, class: 'picture-label',
-      'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': size.toFixed(1),
-    });
+    const focus = pictureFocus(shape);
+    const label = svg('text', pictureLabel(shape));
     label.textContent = shape.label;
-    node.append(tip, pictureShape(shape, 'picture-focus', 3), pictureShape(shape, 'picture-shape'), label);
+    node.append(tip, svg(focus.tag, focus.attributes), artNode(shape.hit, 'picture-shape'));
+    for (const detail of shape.details) node.append(artNode(detail, 'picture-detail'));
+    node.append(label);
     const choose = () => { pickedControl = shape.controlId; root.redraw(); };
     node.addEventListener('click', choose);
     node.addEventListener('keydown', (event) => {

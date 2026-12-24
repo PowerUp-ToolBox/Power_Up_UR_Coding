@@ -594,8 +594,13 @@ fn each_buttons_profile_carries_a_picture_of_its_controls() {
     let json = serde_json::to_value(&profiles[0]).unwrap();
     assert_eq!(json["picture"]["profileId"], "dualsense");
     assert_eq!(json["picture"]["controls"][0]["controlId"], "cross");
-    assert_eq!(json["picture"]["controls"][0]["shape"], "circle");
-    assert_eq!(json["picture"]["width"], 400);
+    assert_eq!(
+        json["picture"]["controls"][0]["hit"]["geometry"]["kind"],
+        "circle"
+    );
+    assert_eq!(json["picture"]["controls"][0]["labelX"], 397.5);
+    assert_eq!(json["picture"]["width"], 520.0);
+    assert_eq!(json["picture"]["body"][0]["geometry"]["kind"], "path");
 }
 
 #[test]
