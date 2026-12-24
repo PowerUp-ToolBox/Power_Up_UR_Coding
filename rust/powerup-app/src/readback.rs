@@ -8,16 +8,20 @@
 //! core's policy (`protocol::listener::Listener`, DESIGN v2.15) over a
 //! socket host, polled from `Runtime::poll()` ([`ReadBack`]). Nothing here
 //! decides what a hook means: the session does (`SessionMachine::hook_event`).
+//! Protocol clients on the same port drive intents and register devices
+//! (#273, ADR 0017, DESIGN v2.63); the runtime decides what they do.
 
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
+use powerup_core::intent::{ControlPhase, Intent};
 use powerup_core::platform::drive::{carry_out_listener_effects, listener_step};
 use powerup_core::platform::SocketHost;
+use powerup_core::profile_file::ProfileFile;
 use powerup_core::protocol::listener::{
     ConnectionId, HookPost, Listener, ListenerEffect, ListenerStatus,
 };
-use powerup_core::protocol::message::ServerMessage;
+use powerup_core::protocol::message::{DeviceState, ServerMessage};
 use powerup_core::session::PlacedPath;
 use powerup_platform_windows::hook_relay;
 use powerup_platform_windows::hooks::strip_verbatim;
@@ -123,6 +127,25 @@ pub enum ReadBackEvent {
     /// A protocol client said hello with the token: the runtime answers
     /// with [`ReadBack::welcome`] and its snapshot.
     Welcome(ConnectionId),
+    /// An authenticated client's intent, of the current listener.
+    Intent(Intent),
+    /// An authenticated client registered a device (DESIGN v2.25), of the
+    /// current listener. A new one on the same connection replaces it.
+    Registration {
+        connection: ConnectionId,
+        profile: Box<ProfileFile>,
+    },
+    /// A control of the device the connection registered, of the current
+    /// listener (the core already refused one naming another profile).
+    Control {
+        connection: ConnectionId,
+        profile_id: String,
+        control_id: String,
+        phase: ControlPhase,
+    },
+    /// The device this connection registered is gone, whatever the
+    /// listener's generation, so a hold it owned always ends (v2.26 D).
+    DeviceGone(ConnectionId),
 }
 
 /// The listener (the core's policy over a socket host) and the hook
@@ -199,6 +222,26 @@ impl ReadBack {
         self.carry_out(effects);
     }
 
+    /// Sends every authenticated protocol client one message (HK-262);
+    /// nothing with none.
+    pub fn broadcast(&mut self, message: &ServerMessage) {
+        let effects = self.listener.broadcast(message);
+        self.carry_out(effects);
+    }
+
+    /// Sends a registered device its state (DESIGN v2.27).
+    pub fn device_state(&mut self, connection: ConnectionId, state: &DeviceState) {
+        let effects = self.listener.device_state(connection, state);
+        self.carry_out(effects);
+    }
+
+    /// Tells a registered device its hold was refused (`untrusted_device`,
+    /// DESIGN v2.26 C); its connection stays open.
+    pub fn untrusted_hold(&mut self, connection: ConnectionId) {
+        let effects = self.listener.untrusted_hold(connection);
+        self.carry_out(effects);
+    }
+
     /// What the sockets did since the last call, through the policy.
     pub fn poll(&mut self) -> Vec<ReadBackEvent> {
         for event in self.sockets.poll() {
@@ -209,9 +252,9 @@ impl ReadBack {
     }
 
     /// The socket effects run on the host; of the rest, a changed status,
-    /// the current listener's hooks and the welcomes are kept. Intents,
-    /// registrations, controls and devices gone are dropped: this app
-    /// doesn't act on protocol clients yet (ADR 0014 point 5).
+    /// the welcomes, the current listener's hooks, intents, registrations
+    /// and controls, and every device gone are kept (ADR 0017). The plugin
+    /// token is never set: this app launches no plugins.
     fn carry_out(&mut self, effects: Vec<ListenerEffect>) {
         let generation = self.listener.generation();
         for effect in carry_out_listener_effects(self.sockets.as_mut(), effects) {
@@ -228,6 +271,33 @@ impl ReadBack {
                 } if from == generation => self.pending.push(ReadBackEvent::Hook(hook)),
                 ListenerEffect::Welcome { connection } => {
                     self.pending.push(ReadBackEvent::Welcome(connection))
+                }
+                ListenerEffect::DeliverIntent {
+                    generation: from,
+                    intent,
+                } if from == generation => self.pending.push(ReadBackEvent::Intent(intent)),
+                ListenerEffect::DeliverRegistration {
+                    generation: from,
+                    connection,
+                    profile,
+                } if from == generation => self.pending.push(ReadBackEvent::Registration {
+                    connection,
+                    profile,
+                }),
+                ListenerEffect::DeliverControl {
+                    generation: from,
+                    connection,
+                    profile_id,
+                    control_id,
+                    phase,
+                } if from == generation => self.pending.push(ReadBackEvent::Control {
+                    connection,
+                    profile_id,
+                    control_id,
+                    phase,
+                }),
+                ListenerEffect::DeviceGone { connection } => {
+                    self.pending.push(ReadBackEvent::DeviceGone(connection))
                 }
                 _ => {}
             }
@@ -474,6 +544,67 @@ mod tests {
         assert_eq!(
             components(Path::new(r"C:\work\app")),
             [r"C:\", "work", "app"]
+        );
+    }
+
+    /// ADR 0017: a client's intents, registrations and controls are kept
+    /// only for the current listener, and a device gone always.
+    #[test]
+    fn carry_out_keeps_the_current_generation_and_every_device_gone() {
+        let root = std::env::temp_dir().join(format!("powerup-carry-{}", std::process::id()));
+        let hooks = WindowsHookHost {
+            settings: root.join(".claude").join("settings.json"),
+            relay_config: root.join("hook-relay.json"),
+            program: root.join("powerup"),
+            command_record: root.join("hook-command.txt"),
+        };
+        let sockets = powerup_core::platform::mock::MockSockets::default();
+        let mut read_back = ReadBack::new(hooks, Box::new(sockets));
+        read_back.sync(4242, "token");
+        read_back.poll();
+        let now = read_back.listener.generation();
+        let file = powerup_core::profile_file::parse_profile_file(
+            r#"{"formatVersion":1,"id":"pedal","displayName":"Pedal","controls":[{"id":"p","kind":"button","displayName":"P","symbolName":"circle"}]}"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let stale = now + 1;
+        let mut effects = Vec::new();
+        for generation in [stale, now] {
+            effects.push(ListenerEffect::DeliverIntent {
+                generation,
+                intent: Intent::Approve,
+            });
+            effects.push(ListenerEffect::DeliverRegistration {
+                generation,
+                connection: 7,
+                profile: Box::new(file.clone()),
+            });
+            effects.push(ListenerEffect::DeliverControl {
+                generation,
+                connection: 7,
+                profile_id: String::from("pedal"),
+                control_id: String::from("p"),
+                phase: ControlPhase::Began,
+            });
+        }
+        effects.push(ListenerEffect::DeviceGone { connection: 7 });
+        read_back.carry_out(effects);
+        assert_eq!(
+            read_back.poll(),
+            [
+                ReadBackEvent::Intent(Intent::Approve),
+                ReadBackEvent::Registration {
+                    connection: 7,
+                    profile: Box::new(file),
+                },
+                ReadBackEvent::Control {
+                    connection: 7,
+                    profile_id: String::from("pedal"),
+                    control_id: String::from("p"),
+                    phase: ControlPhase::Began,
+                },
+                ReadBackEvent::DeviceGone(7),
+            ]
         );
     }
 

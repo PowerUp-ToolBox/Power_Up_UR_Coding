@@ -2,7 +2,8 @@
 //! core's mocks: the listener's port and token, hook posts driving the
 //! status, the light, the spoken reply and the feed in remote mode,
 //! Install and Remove Hooks, the welcome a protocol client gets, and the
-//! app binary as the hook relay.
+//! app binary as the hook relay. Protocol clients' intents, devices and
+//! broadcasts are `tests/protocol.rs` (#273).
 //!
 //! Hermetic: every settings file, relay configuration and command record
 //! is under a fresh temporary folder and never the real
@@ -577,8 +578,10 @@ fn client_frame(text: &str) -> Vec<u8> {
     frame
 }
 
+/// Since #273 (ADR 0017) a protocol client's intents run; the rest of
+/// what clients can do is `tests/protocol.rs`.
 #[test]
-fn a_protocol_client_is_welcomed_and_its_intents_are_not_run() {
+fn a_protocol_client_is_welcomed_and_its_intents_run() {
     let sandbox = Sandbox::new("protocol");
     let sockets = SharedSockets::default();
     let mut runtime = make(&sandbox, &sockets, |_| {});
@@ -604,13 +607,18 @@ fn a_protocol_client_is_welcomed_and_its_intents_are_not_run() {
         bytes: client_frame(r#"{"type":"intent","intent":"approve"}"#),
     });
     let events = wire(&runtime.poll());
-    assert!(runtime.take_remote_jobs().is_empty(), "nothing typed");
-    assert!(activity_lines(&events).is_empty());
-    assert!(!runtime
-        .host
-        .calls
-        .iter()
-        .any(|call| matches!(call, Call::Write { .. })));
+    let jobs = runtime.take_remote_jobs();
+    assert!(
+        jobs.iter().any(|job| matches!(
+            job,
+            powerup_app::remote::RemoteJob::Key {
+                key: powerup_core::session::RemoteKey::Enter,
+                ..
+            }
+        )),
+        "approve presses Enter in the remote target: {jobs:?}"
+    );
+    assert!(activity_lines(&events).is_empty(), "no press, no feed line");
 }
 
 fn commands_for(host: &WindowsHookHost, event: &str) -> Vec<String> {
