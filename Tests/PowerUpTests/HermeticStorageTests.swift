@@ -38,12 +38,19 @@ final class HermeticStorageTests: XCTestCase {
             ("support directory", HookInstaller.supportDirectory),
             ("hook script", HookInstaller.hookScriptURL()),
             ("Claude settings file", HookInstaller.defaultSettingsURL),
+            // The folder guard (DESIGN v2.71 B): while the override is set,
+            // a Claude Code settings folder outside the temp dir is the override.
+            ("Claude settings file of an outside folder",
+             HookInstaller.settingsURL(folder: "/Library/PowerUp-not-a-sandbox")),
+            ("install record", HookInstaller.settingsRecordURL()),
         ]
         for (name, url) in resolved {
             XCTAssertTrue(Self.isInside(url, env.directory),
                           "\(name) resolves to \(url.path), outside the test sandbox \(env.directory.path)")
         }
         XCTAssertEqual(HookInstaller.defaultSettingsURL, env.settingsURL)
+        XCTAssertEqual(HookInstaller.settingsURL(folder: "/Library/PowerUp-not-a-sandbox"), env.settingsURL)
+        XCTAssertEqual(env.makeAppState().claudeSettingsURL, env.settingsURL)
     }
 
     func testAppStateUsesTheSandboxedConfigFile() {
@@ -184,6 +191,11 @@ final class HermeticStorageTests: XCTestCase {
         let settingsEntryPoints = ["HookInstaller.install(", "HookInstaller.uninstall(",
                                    "HookInstaller.isInstalled(", "HookInstaller.installState("]
 
+        // The Claude Code settings folder (DESIGN v2.71): a line that sets or
+        // resolves it must not name the real home folder.
+        let folderEntryPoints = ["claudeConfigDir", "HookInstaller.settingsURL(folder:", "setClaudeSettingsFolder("]
+        let realHome = ["NSHomeDirectory", "homeDirectoryForCurrentUser", "/.claude\"", "\"~", "\"/Users/"]
+
         var violations: [String] = []
         for file in sources {
             let text = try String(contentsOf: file, encoding: .utf8)
@@ -197,6 +209,10 @@ final class HermeticStorageTests: XCTestCase {
                 for entry in settingsEntryPoints
                 where Self.contains(code, standalone: entry) && !code.contains("settingsURL:") {
                     violations.append("\(location) calls \(entry)…) without settingsURL: — it would use the real settings file")
+                }
+                if folderEntryPoints.contains(where: { code.contains($0) }),
+                   let home = realHome.first(where: { code.contains($0) }) {
+                    violations.append("\(location) points the Claude Code settings folder at \(home) — use a temp folder")
                 }
             }
         }
