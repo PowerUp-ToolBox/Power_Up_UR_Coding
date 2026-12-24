@@ -175,11 +175,18 @@ function renderChips() {
   if (focused) byKey(box, focused)?.focus({ preventScroll: true });
 }
 
-/** "How to pair" steps for one kind of pad, folded away. */
-export function pairing(profileId, platform, open) {
+// View state only: whether each "How to pair" is unfolded, by where it is
+// shown and the profile id, so a redraw keeps what the user opened.
+const pairingOpen = new Map();
+
+/** "How to pair" steps for one kind of pad, folded away (`open`: unfolded
+ * until the user folds it). `place` tells the editor's from a drawer's. */
+export function pairing(profileId, platform, open, place = 'editor') {
   const hint = pairingHint(profileId, platform);
+  const key = `${place}:${profileId}`;
   const box = element('details', 'pairing');
-  box.open = Boolean(open);
+  box.open = pairingOpen.get(key) ?? Boolean(open);
+  box.addEventListener('toggle', () => pairingOpen.set(key, box.open));
   box.append(element('summary', '', hint.title));
   const steps = element('ol');
   for (const step of hint.steps) steps.append(element('li', '', step));
@@ -610,5 +617,7 @@ export function initEditor(api) {
   send = api.send;
   change = api.change;
   openSection = api.openSection;
-  root = renderRoot($('editor-root'), draw, $('main'));
+  // Only what draw() replaces blocks it: typing in the project path box,
+  // the reply card or the feed in the aside never holds the picture back.
+  root = renderRoot($('editor-root'), draw, $('main'), [$('picture-col'), $('editor-cards')]);
 }

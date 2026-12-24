@@ -132,6 +132,33 @@ export function byKey(root, key) {
   return null;
 }
 
+// PowerUp's own dialogs open now (a folder picker), and what runs when
+// the last one closes.
+let dialogsOpen = 0;
+let dialogClosed = () => {};
+
+/** Runs one of PowerUp's own dialogs: while it is open the window's blur
+ * doesn't end test mode (DESIGN v2.72 H.4), and the window is checked
+ * again once it closes. */
+export async function ownDialog(open) {
+  dialogsOpen += 1;
+  try {
+    return await open();
+  } finally {
+    dialogsOpen -= 1;
+    if (dialogsOpen === 0) dialogClosed();
+  }
+}
+
+export function ownDialogOpen() {
+  return dialogsOpen > 0;
+}
+
+/** What runs when PowerUp's last own dialog closes. */
+export function whenOwnDialogCloses(action) {
+  dialogClosed = action;
+}
+
 /** What a focused element blocks a redraw for (DESIGN v2.72 F.3): a text
  * or number box being typed in, a prompt box, or a select (a redraw would
  * close its popup), and a slider being dragged. */
@@ -144,29 +171,45 @@ const RELEASES_ON_CHANGE = 'select, input[type=range]';
 
 /**
  * A render root (DESIGN v2.72 F.3): `draw()` rebuilds what the root
- * shows. A redraw is skipped while a focused element inside the root is
- * one that blocks it (unless it is a select or slider whose change asked
- * for this redraw); the skipped redraw runs on the next `focusout` from
- * the root. Focus goes back to the element with the same `data-key`
- * inside this root only, and the root's scroll is kept.
+ * shows, the nodes in `drawn` (the root itself by default). A redraw is
+ * skipped while a focused element inside those nodes is one that blocks
+ * it (unless it is a select or slider whose change asked for this
+ * redraw), and while a pointer is down in the root (so the control a
+ * click lands on is never replaced between its mousedown and its
+ * click). The skipped redraw runs on the next `focusout` from the root,
+ * or just after the click when the pointer comes up. Focus goes back to
+ * the element with the same `data-key` inside this root only, and the
+ * root's scroll is kept.
+ *
+ * A changed select stays released across redraws until it is pressed
+ * or a key goes down on it (either may open its popup) or the focus
+ * moves on, so a reply that was already in flight when it changed can't
+ * use up its redraw and leave the newer data blocked.
  */
-export function renderRoot(root, draw, scroller = root) {
+export function renderRoot(root, draw, scroller = root, drawn = [root]) {
   let stale = false;
   let released = null;
+  let pointerDown = false;
+  const later = () => setTimeout(() => { if (stale) redraw(); }, 0);
   const redraw = () => {
     const active = document.activeElement;
     const focused = active && active !== document.body && root.contains(active) ? active : null;
-    if (focused?.matches(BLOCKS_REDRAW) && focused !== released) {
+    const editing = focused !== null && drawn.some((box) => box.contains(focused))
+      && focused.matches(BLOCKS_REDRAW) && focused !== released;
+    if (editing || pointerDown) {
       stale = true;
       return false;
     }
     stale = false;
-    released = null;
+    const carry = focused !== null && focused === released;
     const key = focused?.dataset?.key ?? null;
     const top = scroller.scrollTop;
     draw();
     scroller.scrollTop = top;
-    if (key) byKey(root, key)?.focus({ preventScroll: true });
+    const back = key ? byKey(root, key) : null;
+    // Set before the focus moves, so its focusin keeps it released.
+    released = carry ? back : null;
+    back?.focus({ preventScroll: true });
     return true;
   };
   root.addEventListener('change', (event) => {
@@ -175,10 +218,29 @@ export function renderRoot(root, draw, scroller = root) {
   root.addEventListener('focusin', (event) => {
     if (event.target !== released) released = null;
   });
-  root.addEventListener('focusout', () => {
-    if (!stale) return;
+  root.addEventListener('keydown', (event) => {
+    if (event.target === released) released = null;
+  });
+  root.addEventListener('pointerdown', (event) => {
+    if (event.target === released) released = null;
+    // A select's popup may swallow its pointerup, so a press on one
+    // never holds redraws (the focused select blocks them anyway).
+    if (event.target?.closest?.('select')) return;
+    pointerDown = true;
+  });
+  const lift = () => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    // After the click this pointerup ends has been handled.
+    if (stale) later();
+  };
+  for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, lift, true);
+  window.addEventListener('blur', lift);
+  root.addEventListener('focusout', (event) => {
+    if (event.target === released) released = null;
+    if (!stale || pointerDown) return;
     // After the focus has moved, so the new focus is known.
-    setTimeout(() => { if (stale) redraw(); }, 0);
+    later();
   });
   return { redraw, isStale: () => stale };
 }

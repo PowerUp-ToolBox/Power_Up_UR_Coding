@@ -125,3 +125,65 @@ test('the stylesheet colours come from the --pu- tokens, with a focus ring that 
     assert.match(css, new RegExp(`--pu-${token}: ${value};`), `--pu-${token} is ${value} (v2.72 B contrast)`);
   }
 });
+
+test('closing the drawer blurs the field being edited before its body is emptied', () => {
+  const source = scripts['drawer.js'];
+  const close = source.slice(source.indexOf('export function closeDrawer()'));
+  const blur = close.indexOf('active.blur()');
+  assert.ok(blur > 0, 'closeDrawer blurs the focused element');
+  assert.ok(blur < close.indexOf("$('drawer-body').replaceChildren()"), 'before the body is emptied');
+  assert.match(close, /\$\('drawer'\)\.contains\(active\)/, 'only an element inside the drawer');
+});
+
+test('a render root holds its redraw while a pointer is down, and a changed select stays released', () => {
+  const source = scripts['dom.js'];
+  const rootSource = source.slice(source.indexOf('export function renderRoot('));
+  assert.match(rootSource, /addEventListener\('pointerdown'/);
+  assert.match(rootSource, /'pointerup', 'pointercancel'/);
+  assert.match(rootSource, /editing \|\| pointerDown/, 'a press holds the redraw');
+  assert.match(rootSource, /released = carry \? back : null/, 'the redrawn select stays released');
+  assert.match(rootSource, /addEventListener\('keydown'/, 'a key on the select ends its release');
+  // The editor blocks only for what its draw() replaces.
+  assert.match(scripts['editor.js'], /renderRoot\(\$\('editor-root'\), draw, \$\('main'\), \[\$\('picture-col'\), \$\('editor-cards'\)\]\)/);
+  // The project path box keeps its focus across a redraw.
+  assert.match(scripts['settings.js'], /textBox\('project-path-box'/);
+});
+
+test('the session strip and the status line are rebuilt only when they change', () => {
+  const source = scripts['app.js'];
+  assert.match(source, /if \(key === drawnStrip\) return;/);
+  assert.match(source, /if \(lineKey !== drawnLine\)/);
+  assert.match(source, /dataset\.key = 'project-chip'/);
+});
+
+test('the prompt bar and the footer nav are one bottom group', () => {
+  const bottom = html.slice(html.indexOf('<div class="bottom">'));
+  assert.ok(bottom.indexOf('class="composer"') > 0);
+  assert.ok(bottom.indexOf('id="more-settings"') > bottom.indexOf('class="composer"'));
+  assert.match(css, /\.bottom \{ position: sticky; bottom: 0;/);
+});
+
+test('High Contrast keeps the hand-drawn states apart, and no colour needs color-mix', () => {
+  const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+  assert.ok(forced.length > 0 && css.includes('@media (forced-colors: active)'), 'a forced-colors block');
+  for (const rule of [
+    /input\.switch:checked \{ background: Highlight;/,
+    /input\.switch::after \{ background: ButtonText; \}/,
+    /\.device-chip\.selected, \.list-row\[aria-pressed=true\], button\.footer-entry\[aria-current=page\]/,
+    /\.dot, \.status-dot, \.chip-dot/,
+  ]) assert.match(forced, rule);
+  assert.ok(!css.includes('color-mix('), 'color-mix has no fallback on older WebKitGTK');
+  assert.match(css, /--pu-accent-hover: #2962CF;/, 'the primary hover keeps white text at 4.5:1 or more');
+  assert.doesNotMatch(css, /\.list-row\[aria-pressed=true\][^{]*\{[^}]*--pu-card-border/, 'the selected row is not a 1.4:1 fill');
+});
+
+test('PowerUp\'s own folder pickers don\'t end test mode, and the chords wait for the drawer', () => {
+  for (const name of ['app.js', 'settings.js']) {
+    for (const match of scripts[name].matchAll(/tauri\.dialog\?\.open\(/g)) {
+      const before = scripts[name].slice(Math.max(0, match.index - 20), match.index);
+      assert.match(before, /ownDialog\(\(\) => $/, `${name} opens its dialog through ownDialog`);
+    }
+  }
+  assert.match(scripts['app.js'], /if \(!ownDialogOpen\(\)\) recheck\(\);/);
+  assert.match(scripts['app.js'], /\(shortcut === 'newSession' \|\| shortcut === 'sendDraft'\) && settingsOpen\(\)/);
+});

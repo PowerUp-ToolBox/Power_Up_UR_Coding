@@ -70,25 +70,29 @@
       </div>
     </main>
 
-    <footer class="composer" aria-label="Prompt">
-      <div id="voice-banner" class="voice-banner" hidden role="status" aria-live="polite">
-        <span class="wave" aria-hidden="true">〰</span><span id="voice-banner-text"></span>
-      </div>
-      <div class="composer-row">
-        <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
-        <textarea id="prompt" rows="1" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
-                  aria-label="Prompt"></textarea>
-        <div class="composer-actions">
-          <button id="interrupt" type="button" class="secondary" title="Stop the reply">Interrupt</button>
-          <button id="new-session" type="button" class="secondary" title="Start a new session (Ctrl+N)">New Session</button>
-          <button id="send" type="button">Send</button>
+    <!-- The prompt bar and the footer nav, one group: in a short window it
+         stays at the bottom as the rest scrolls. -->
+    <div class="bottom">
+      <footer class="composer" aria-label="Prompt">
+        <div id="voice-banner" class="voice-banner" hidden role="status" aria-live="polite">
+          <span class="wave" aria-hidden="true">〰</span><span id="voice-banner-text"></span>
         </div>
-      </div>
-    </footer>
+        <div class="composer-row">
+          <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
+          <textarea id="prompt" rows="1" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
+                    aria-label="Prompt"></textarea>
+          <div class="composer-actions">
+            <button id="interrupt" type="button" class="secondary" title="Stop the reply">Interrupt</button>
+            <button id="new-session" type="button" class="secondary" title="Start a new session (Ctrl+N)">New Session</button>
+            <button id="send" type="button">Send</button>
+          </div>
+        </div>
+      </footer>
 
-    <nav id="more-settings" class="footer-nav" aria-label="Settings">
-      <span class="footer-label" aria-hidden="true">Settings</span>
-    </nav>
+      <nav id="more-settings" class="footer-nav" aria-label="Settings">
+        <span class="footer-label" aria-hidden="true">Settings</span>
+      </nav>
+    </div>
   </div>
 
   <!-- A brief notice, drawn as a toast (a cancelled recording). Outside

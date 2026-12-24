@@ -23,6 +23,10 @@
   --pu-accent: #2F6FEB;
   --pu-accent-text: #7FA6FF;
   --pu-accent-wash: #1E2A44;
+  /* The primary button's hover: darker, so white on it stays 5.6:1. */
+  --pu-accent-hover: #2962CF;
+  /* A held key in test mode: the accent at 45%. */
+  --pu-accent-held: rgba(47, 111, 235, 0.45);
   --pu-warn-bg: #2A2113;
   --pu-warn-border: #9A7428;
   --pu-warn-text: #F7C978;
@@ -81,7 +85,7 @@ button {
   cursor: pointer;
   white-space: nowrap;
 }
-button:hover { background: color-mix(in srgb, var(--pu-accent) 88%, white); }
+button:hover { background: var(--pu-accent-hover); }
 button.secondary { background: transparent; border-color: var(--pu-control-border); color: var(--pu-text); }
 button.secondary:hover { background: var(--pu-hover); }
 button.small { min-height: 32px; padding: 0 10px; font-size: 12px; }
@@ -427,7 +431,7 @@ button.chip-choose:hover { background: var(--pu-warn-bg); color: var(--pu-text-s
 .picture-control[aria-pressed=true] .picture-shape { fill: var(--pu-accent); stroke: var(--pu-accent-text); stroke-dasharray: none; }
 .picture-control[aria-pressed=true] .picture-label { fill: var(--pu-text-strong); }
 /* Test mode: a held control, and the one that owns the recording. */
-.picture-control.pressed .picture-shape { fill: color-mix(in srgb, var(--pu-accent) 45%, transparent); stroke: var(--pu-accent-text); stroke-width: 2.5; }
+.picture-control.pressed .picture-shape { fill: var(--pu-accent); fill-opacity: 0.45; stroke: var(--pu-accent-text); stroke-width: 2.5; }
 .picture-control.pressed .picture-label { fill: var(--pu-text-strong); }
 .picture-control.owner .picture-shape { stroke: var(--pu-working); stroke-width: 3; }
 /* The focus ring, drawn around the control with a gap. */
@@ -460,7 +464,11 @@ button.chip-choose:hover { background: var(--pu-warn-bg); color: var(--pu-text-s
   white-space: normal;
 }
 .list-row:hover { background: var(--pu-hover); }
-.list-row[aria-pressed=true], .list-row[aria-pressed=true]:hover { background: var(--pu-card-border); }
+/* Selected: the selected pill's wash and an accent-text ring (7.8:1). */
+.list-row[aria-pressed=true], .list-row[aria-pressed=true]:hover {
+  background: var(--pu-accent-wash);
+  box-shadow: inset 0 0 0 1px var(--pu-accent-text);
+}
 .glyph {
   flex: none;
   min-width: 40px;
@@ -478,7 +486,7 @@ button.chip-choose:hover { background: var(--pu-warn-bg); color: var(--pu-text-s
 .list-name { font-size: 13px; font-weight: 500; color: var(--pu-text); }
 .list-action { font-size: 12px; color: var(--pu-text-pill); overflow: hidden; text-overflow: ellipsis; }
 .list-row.unmapped .list-action { color: var(--pu-text-2); }
-.button-list li.pressed .list-row { background: color-mix(in srgb, var(--pu-accent) 45%, transparent); outline: 2px solid var(--pu-accent-text); }
+.button-list li.pressed .list-row { background: var(--pu-accent-held); outline: 2px solid var(--pu-accent-text); }
 .button-list li.owner .list-row { outline: 3px solid var(--pu-working); }
 
 .pad-profile { display: flex; flex-direction: column; gap: 6px; }
@@ -790,12 +798,49 @@ input.mono { font-family: var(--pu-mono); font-size: 12px; color: var(--pu-text-
 .light-swatch[data-live=speaking] { background: var(--pu-speaking); }
 .light-now-text { font-weight: 500; }
 
+/* The prompt bar and the footer nav, one group at the bottom. */
+.bottom { flex: none; display: flex; flex-direction: column; background: var(--pu-window); }
+
 /* A short window (down to 560×420, with a banner): the whole window
-   scrolls as one page, and the prompt bar stays at the bottom. */
+   scrolls as one page, and the prompt bar and the footer nav stay at the
+   bottom together, the nav compact, so Settings is always in reach. */
 @media (max-height: 600px) {
   .app { overflow-y: auto; }
   .main-pane { flex: none; overflow: visible; }
-  .composer { position: sticky; bottom: 0; z-index: 2; background: var(--pu-window); }
+  .bottom { position: sticky; bottom: 0; z-index: 2; }
+  .composer { padding-top: 8px; padding-bottom: 8px; }
+  .footer-nav { padding: 4px 16px; }
+  button.footer-entry { min-height: 28px; }
+}
+
+/* Windows High Contrast (forced colours, DESIGN v2.72 K): the hand-drawn
+   states use system colours, so on and off, selected and the dots never
+   look the same. */
+@media (forced-colors: active) {
+  input.switch { forced-color-adjust: none; border: 2px solid ButtonText; background: Canvas; }
+  input.switch:checked { background: Highlight; border-color: Highlight; }
+  input.switch::after { background: ButtonText; }
+  input.switch:checked::after { background: HighlightText; }
+  input.switch:disabled { border-color: GrayText; }
+  input.switch:disabled::after { background: GrayText; }
+  .device-chip.selected, .list-row[aria-pressed=true], button.footer-entry[aria-current=page] {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  .mode-card.selected { outline: 2px solid Highlight; }
+  .picture-control[aria-pressed=true] .picture-shape { stroke: Highlight; stroke-width: 3; }
+  .dot, .status-dot, .chip-dot, .light-swatch { forced-color-adjust: none; }
+  .status-dot[data-dot=pending] { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px CanvasText; }
+  select {
+    forced-color-adjust: none;
+    color: FieldText;
+    background-color: Field;
+    border-color: FieldText;
+    background-image: linear-gradient(45deg, transparent 50%, FieldText 50%),
+      linear-gradient(135deg, FieldText 50%, transparent 50%);
+  }
+  select option, select optgroup { background: Field; color: FieldText; }
+  select:disabled { color: GrayText; border-color: GrayText; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -17,7 +17,7 @@ import {
   harnessRows, ACP_HARNESS_NOTE, ACP_CUSTOM_PLACEHOLDER, CONTROL_MODE_CARDS, statusLabel,
 } from './view.js';
 import {
-  $, element, button, note, row, plainRow, group, switchBox, selectBox, textBox, inline, renderRoot,
+  $, element, button, note, row, plainRow, group, switchBox, selectBox, textBox, inline, renderRoot, ownDialog,
 } from './dom.js';
 import {
   initEditor, renderEditor, editorStatus, showTestMode as editorTestMode, stopTestMode, pairing, lightBarDot,
@@ -51,7 +51,7 @@ function text(key, value, placeholder) {
 }
 
 async function chooseFolder(title) {
-  const picked = await tauri.dialog?.open({ directory: true, multiple: false, title });
+  const picked = await ownDialog(() => tauri.dialog?.open({ directory: true, multiple: false, title }));
   return typeof picked === 'string' && picked ? picked : null;
 }
 
@@ -122,9 +122,9 @@ function devices(settings) {
       note(controllerNote(settings.controllers, values.controllerDeviceId)),
       settings.controllerProblem ? note(settings.controllerProblem, 'settings-problem') : null,
       ...pairNew(settings),
-      showsSteps ? pairing('dualsense', settings.platform, true) : null,
-      showsSteps ? pairing('xbox', settings.platform, false) : null,
-      showsSteps ? pairing('generic-gamepad', settings.platform, false) : null),
+      showsSteps ? pairing('dualsense', settings.platform, true, 'devices') : null,
+      showsSteps ? pairing('xbox', settings.platform, false, 'devices') : null,
+      showsSteps ? pairing('generic-gamepad', settings.platform, false, 'devices') : null),
     group('Microphone and Speaker',
       row('Input', select('audioInputUid', audioRows(settings.inputs, values.audioInputUid), values.audioInputUid ?? '', { label: 'Input' })),
       inputMeter(),
@@ -322,10 +322,13 @@ function hooksGroup(settings) {
   listener.append(more);
   const remove = button('Remove Hooks', () => send({ type: 'removeHooks' }));
   remove.disabled = !view.canRemove;
+  const hooksLine = plainRow(view.hooks, inline(button('Install Claude Code Hooks', () => send({ type: 'installHooks' }), ''), remove));
+  // Out of date, not installed or unknown: drawn as a problem.
+  if (view.hooksProblem) hooksLine.querySelector('.settings-label')?.classList.add('settings-problem');
   return group('Claude Code Hooks',
     listener,
     ...settingsFolderRows(view),
-    plainRow(view.hooks, inline(button('Install Claude Code Hooks', () => send({ type: 'installHooks' }), ''), remove)),
+    hooksLine,
     view.error ? note(view.error, 'settings-problem') : null,
     view.notice ? note(view.notice) : null,
     note(view.note),
@@ -337,7 +340,7 @@ function projectGroup(values) {
     const picked = await chooseFolder('Choose the project folder');
     if (picked) send({ type: 'adoptProject', path: picked });
   };
-  const pathBox = textBox(null, values.projectDir ?? '', "The folder's full path");
+  const pathBox = textBox('project-path-box', values.projectDir ?? '', "The folder's full path");
   const use = () => {
     const folder = pathBox.value.trim();
     if (folder) send({ type: 'adoptProject', path: folder });
@@ -539,6 +542,11 @@ export async function refreshSettings() {
       refreshSettings();
     }
   }
+}
+
+/** Whether a drawer is open (the window behind it is inert). */
+export function settingsOpen() {
+  return shownSection() !== null;
 }
 
 /** Opens a drawer (null: the last section used). */

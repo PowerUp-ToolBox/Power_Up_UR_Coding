@@ -11,9 +11,9 @@ import {
   mergeDictation, shortcutFor, inlineMarkdown, activityRows, lastReplyCard, replyCardInput, replyLink,
 } from './view.js';
 import {
-  initSettings, openSettings, refreshSettings, showDownload, showInputLevel, showTestMode, showStatus, stopTestMode,
+  initSettings, openSettings, settingsOpen, refreshSettings, showDownload, showInputLevel, showTestMode, showStatus, stopTestMode,
 } from './settings.js';
-import { $ } from './dom.js';
+import { $, ownDialog, ownDialogOpen, whenOwnDialogCloses } from './dom.js';
 
 const tauri = window.__TAURI__;
 let state = emptyState();
@@ -104,21 +104,30 @@ function renderReply() {
 }
 
 async function chooseProject() {
-  const picked = await tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the project folder' });
+  const picked = await ownDialog(() => tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the project folder' }));
   if (typeof picked === 'string' && picked) send({ type: 'adoptProject', path: picked });
 }
 
 /** The session strip (DESIGN v2.72 A.2): the header chips other than the
  * mode and the controller, in their pinned order and with their ids. The
  * project chip opens the folder picker in one click; with no project it
- * reads "Choose Project Folder…", amber. */
+ * reads "Choose Project Folder…", amber. Rebuilt only when what it shows
+ * changes, never for each streamed delta, so a press on the chip, its
+ * focus and its tooltip hold; a rebuild puts the focus back on it. */
+let drawnStrip = null;
+
 function renderStrip(lead, trail) {
   const strip = $('session-strip');
   if (!state.status) {
+    drawnStrip = null;
     strip.hidden = true;
     strip.replaceChildren();
     return;
   }
+  const shown = [...lead, ...trail].filter((one) => one.id !== 'mode' && one.id !== 'controller');
+  const key = JSON.stringify([shown.map((one) => [one.id, one.label, one.help, one.tint]), Boolean(state.status.projectDir)]);
+  if (key === drawnStrip) return;
+  drawnStrip = key;
   const chip = ({ id, label, help, tint }) => {
     const node = id === 'project' ? element('button', `chip chip-${id}`) : element('span', `chip chip-${id}`);
     node.dataset.tint = tint;
@@ -128,21 +137,25 @@ function renderStrip(lead, trail) {
     node.append(dot, element('span', 'chip-label', label));
     if (id === 'project') {
       node.type = 'button';
+      node.dataset.key = 'project-chip';
       node.title = `${help} — click to choose another folder`;
       node.addEventListener('click', chooseProject);
     }
     return node;
   };
-  const chips = [...lead, ...trail].filter((one) => one.id !== 'mode' && one.id !== 'controller').map(chip);
+  const chips = shown.map(chip);
   if (!state.status.projectDir) {
     const choose = element('button', 'chip chip-project chip-choose', 'Choose Project Folder…');
     choose.type = 'button';
+    choose.dataset.key = 'project-chip';
     choose.title = 'Choose the project folder Claude Code works in';
     choose.addEventListener('click', chooseProject);
     chips.unshift(choose);
   }
+  const hadFocus = strip.contains(document.activeElement) && document.activeElement?.dataset?.key === 'project-chip';
   strip.replaceChildren(...chips);
   strip.hidden = chips.length === 0;
+  if (hadFocus) chips.find((node) => node.dataset.key === 'project-chip')?.focus({ preventScroll: true });
 }
 
 /** The status header (DESIGN v2.72 A.1): the dot, the status word and
@@ -166,13 +179,17 @@ function renderStatus() {
   });
   $('status-dot').dataset.dot = view.dot;
   $('status-word').textContent = statusLabel(status);
-  const line = $('status-line');
-  const cut = Math.max(0, view.line.length - target.length);
-  const device = element('span', 'status-device', view.line.slice(0, cut));
-  device.title = view.help;
-  const where = element('span', 'status-target', view.line.slice(cut));
-  where.title = mode?.help ?? '';
-  line.replaceChildren(device, where);
+  // Redrawn only when it changes, so its tooltips don't flicker.
+  const lineKey = JSON.stringify([view.line, target, view.help, mode?.help ?? '']);
+  if (lineKey !== drawnLine) {
+    drawnLine = lineKey;
+    const cut = Math.max(0, view.line.length - target.length);
+    const device = element('span', 'status-device', view.line.slice(0, cut));
+    device.title = view.help;
+    const where = element('span', 'status-target', view.line.slice(cut));
+    where.title = mode?.help ?? '';
+    $('status-line').replaceChildren(device, where);
+  }
   renderStrip(lead, trail);
   $('project-bar').hidden = Boolean(status?.projectDir);
   renderSend();
@@ -187,6 +204,7 @@ function renderStatus() {
 
 let shownStatus;
 let shownPending;
+let drawnLine = null;
 
 function renderSend() {
   $('send').disabled = !canSend($('prompt').value, state.status);
@@ -284,6 +302,9 @@ function wire() {
     event.preventDefault();
     if (shortcut === 'dictateToggle') send({ type: 'toggleVoice', mode: 'draft' });
     else if (shortcut === 'talkToggle') send({ type: 'toggleVoice', mode: 'send' });
+    // The prompt bar is inert behind an open drawer: Ctrl+Enter and
+    // Ctrl+N wait for it to close.
+    else if ((shortcut === 'newSession' || shortcut === 'sendDraft') && settingsOpen()) return;
     else if (shortcut === 'newSession') intent('newSession');
     else if (shortcut === 'sendDraft') submitPrompt();
     else if (shortcut === 'openSettings') openSettings(null);
@@ -310,11 +331,16 @@ function wire() {
 
 /** Test mode ends when the window loses focus (DESIGN v2.72 H.4): on the
  * window's blur, checked again a moment later so a select's popup doesn't
- * end it. */
+ * end it. One of PowerUp's own folder pickers doesn't either: while it is
+ * open the blur is ignored, and the window is checked once it closes. */
 async function watchFocus() {
+  const recheck = () => setTimeout(() => {
+    if (!ownDialogOpen() && !document.hasFocus()) stopTestMode();
+  }, BLUR_RECHECK_MS);
+  whenOwnDialogCloses(recheck);
   try {
     await tauri.event.listen('tauri://blur', () => {
-      setTimeout(() => { if (!document.hasFocus()) stopTestMode(); }, BLUR_RECHECK_MS);
+      if (!ownDialogOpen()) recheck();
     });
   } catch (error) {
     console.error(error);

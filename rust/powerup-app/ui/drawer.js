@@ -93,9 +93,15 @@ export function openDrawer(id, from) {
 }
 
 /** Closes the drawer; focus goes back to the control that opened it, or
- * to the prompt box when that is gone (F.2). */
+ * to the prompt box when that is gone (F.2). The field being edited is
+ * saved first. */
 export function closeDrawer() {
   if (openId === null) return;
+  // A text or number box saves on `change`, which only its blur fires:
+  // blurred while it is still in the document, so Escape never drops an
+  // edit (removing a focused box fires neither).
+  const active = document.activeElement;
+  if (active && $('drawer').contains(active)) active.blur();
   openId = null;
   const drawer = $('drawer');
   drawer.hidden = true;
