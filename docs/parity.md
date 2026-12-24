@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.67) say how each piece is built.
+later Tauri addenda (through v2.68) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
