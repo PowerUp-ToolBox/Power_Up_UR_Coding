@@ -32,6 +32,10 @@ struct MainView: View {
                 PromptBoxBar()
                 FooterNav()
             }
+            // Under `.hiddenTitleBar` the content keeps a title-bar-high top
+            // inset: the header takes that row instead, its leading padding
+            // clearing the traffic lights (v2.72 A "Sizes").
+            .ignoresSafeArea(.container, edges: .top)
             .modifier(BehindDrawer())
 
             SettingsDrawerOverlay()
@@ -482,11 +486,20 @@ struct StatusHeader: View {
     @ObservedObject var editor: ButtonsEditorState
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            HeaderStatus()
-                .layoutPriority(1)
-            Spacer(minLength: 12)
-            DeviceChipsBar(editor: editor)
+        // One row while the status line and the chips fit; else the chips
+        // go under the status line and wrap (980pt with a registered device).
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                HeaderStatus()
+                    .layoutPriority(1)
+                Spacer(minLength: 12)
+                DeviceChipsBar(editor: editor)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HeaderStatus()
+                DeviceChipsBar(editor: editor, wraps: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, Theme.Space.trafficLights)
         .padding(.trailing, Theme.Space.headerHorizontal)

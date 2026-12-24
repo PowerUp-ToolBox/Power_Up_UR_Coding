@@ -47,6 +47,9 @@ struct SettingsDrawerPanel: View {
     let section: SettingsSection
     @EnvironmentObject private var appState: AppState
     @AccessibilityFocusState private var titleFocused: Bool
+    /// Keyboard focus follows VoiceOver's into the drawer (F.1): onto Done,
+    /// so a prompt field disabled under the scrim doesn't simply lose it.
+    @FocusState private var doneFocused: Bool
 
     private var text: ViewLogic.SettingsSectionText {
         ViewLogic.settingsSections.first { $0.id == section.rawValue }
@@ -72,6 +75,7 @@ struct SettingsDrawerPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Done") { appState.closeSettings() }
                         .buttonStyle(.powerUpSecondary)
+                        .focused($doneFocused)
                         .help("Close \(text.title) (Escape)")
                 }
                 // An approval request shows here while a drawer is open,
@@ -99,9 +103,15 @@ struct SettingsDrawerPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text.title)
         .accessibilityAddTraits(.isModal)
-        .onAppear { titleFocused = true }
-        .onChange(of: appState.drawerFocusRequest) { _, _ in titleFocused = true }
-        .onChange(of: section) { _, _ in titleFocused = true }
+        .onAppear { moveFocusIn() }
+        .onChange(of: appState.drawerFocusRequest) { _, _ in moveFocusIn() }
+        .onChange(of: section) { _, _ in moveFocusIn() }
+    }
+
+    private func moveFocusIn() {
+        titleFocused = true
+        // After this update: the panel's buttons are only now in the tree.
+        DispatchQueue.main.async { doneFocused = true }
     }
 
     @ViewBuilder private var sectionBody: some View {
@@ -137,6 +147,7 @@ struct BehindDrawer: ViewModifier {
 struct FooterNav: View {
     @EnvironmentObject private var appState: AppState
     @AccessibilityFocusState private var focused: SettingsSection?
+    @FocusState private var keyFocused: SettingsSection?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -152,6 +163,7 @@ struct FooterNav: View {
                     .buttonStyle(FooterEntryStyle(selected: selected))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityFocused($focused, equals: section)
+                    .focused($keyFocused, equals: section)
                     .help(selected ? "Open now" : "Open \(title(section)) settings")
             }
         }
@@ -165,7 +177,11 @@ struct FooterNav: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Settings")
         .onChange(of: appState.shownSection) { old, new in
-            if new == nil, let old { focused = old }
+            if new == nil, let old {
+                focused = old
+                // After this update, once the footer is enabled again.
+                DispatchQueue.main.async { keyFocused = old }
+            }
         }
     }
 
@@ -220,6 +236,7 @@ struct SettingsMenuItem: View {
 @MainActor
 struct MainWindowHooks: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack {
@@ -232,6 +249,12 @@ struct MainWindowHooks: View {
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
+        .onAppear {
+            // Kept for reopening the window once it is closed (F.6): a
+            // direct call, with the Settings… item only as a fallback.
+            let open = openWindow
+            appState.mainWindowOpener = { open(id: "main") }
+        }
     }
 }
 

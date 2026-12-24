@@ -219,10 +219,24 @@ final class AppState: ObservableObject {
     /// it closes (DESIGN v2.72 F.6). Nil in a test.
     private(set) weak var mainWindow: NSWindow?
     private var mainWindowObservers: [NSObjectProtocol] = []
-    /// Brings a closed main window back. The app performs the app menu's
-    /// "Settings…" item, found by its `,` key equivalent, whose view opens
-    /// the window; a test injects its own.
-    var reopenMainWindow: () -> Void = AppState.performSettingsMenuItem
+    /// The main window's `openWindow(id: "main")`, captured by its hooks
+    /// view. Called directly, it doesn't go through AppKit's menu routing
+    /// into a SwiftUI button (which traps on macOS 26, v2.6 C).
+    var mainWindowOpener: (() -> Void)?
+    /// Brings a closed main window back: the captured `openWindow` action,
+    /// or, before a window ever captured one, the app menu's "Settings…"
+    /// item, found by its `,` key equivalent, whose view opens the window.
+    /// A test injects its own.
+    lazy var reopenMainWindow: () -> Void = { [weak self] in self?.openMainWindowDirectly() }
+
+    /// `reopenMainWindow`'s default.
+    func openMainWindowDirectly() {
+        if let mainWindowOpener {
+            mainWindowOpener()
+        } else {
+            Self.performSettingsMenuItem()
+        }
+    }
     /// The registered devices' profile files, by protocol connection.
     @Published private(set) var registeredDevices: [UInt64: ProfileFile] = [:]
 
@@ -1245,6 +1259,10 @@ final class AppState: ObservableObject {
     /// follows the window's close and loss of key status.
     func registerMainWindow(_ window: NSWindow) {
         guard window !== mainWindow else { return }
+        // One main window: AppKit tabbing would open a second one drawing
+        // the same app-wide drawer, and only the newest is tracked.
+        NSWindow.allowsAutomaticWindowTabbing = false
+        window.tabbingMode = .disallowed
         for observer in mainWindowObservers {
             NotificationCenter.default.removeObserver(observer)
         }

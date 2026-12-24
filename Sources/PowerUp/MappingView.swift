@@ -301,11 +301,14 @@ struct DeviceChipsBar: View {
     @EnvironmentObject private var controller: ControllerService
     @EnvironmentObject private var configStore: ConfigStore
     @ObservedObject var editor: ButtonsEditorState
+    /// Laid out as a wrapping flow (the header's narrow form), not one row.
+    var wraps = false
 
     var body: some View {
         let chips = EditorProfiles(controller: controller, config: configStore.config,
                                    picked: editor.pickedProfileID).chips
-        HStack(spacing: 6) {
+        let layout = wraps ? AnyLayout(FlowLayout(spacing: 6, lineSpacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
             ForEach(chips, id: \.id) { chip in
                 Button { editor.pick(chip.id) } label: {
                     DeviceChipLabel(chip: chip)
@@ -426,6 +429,7 @@ struct PictureColumn: View {
                 AllButtonsGrid(controls: controls, profileID: profile.id, mapping: mapping,
                                selectedID: editorMode.selected,
                                isHeld: { isTestHeld(profile.id, $0) },
+                               ownsHold: { ownsTestHold(profile.id, $0) },
                                select: { editor.selectedControlID = $0 })
             }
 
@@ -508,7 +512,7 @@ private struct PictureNotice: View {
             }
             if profileID == DeviceProfile.keyboardID, config.keyboardKeysEnabled {
                 KeySourceStateRows(status: keySource.status, kind: .pedalKeys,
-                                   request: keySource.requestPermission, check: keySource.refreshPermission,
+                                   request: { keySource.requestPermission() }, check: { keySource.refreshPermission() },
                                    compact: true)
             } else if profileID == DeviceProfile.mediaKeysID, config.mediaKeysEnabled {
                 MediaKeyNotice(source: appState.mediaKeySource)
@@ -635,6 +639,9 @@ private struct AllButtonsGrid: View {
     let mapping: DeviceMapping
     let selectedID: String?
     let isHeld: (String) -> Bool
+    /// Whether this control owns the recording hold in test mode (v2.55):
+    /// drawn with the v2.72 B hold-owner border and a "Would record" label.
+    let ownsHold: (String) -> Bool
     let select: (String) -> Void
 
     var body: some View {
@@ -643,6 +650,8 @@ private struct AllButtonsGrid: View {
             ForEach(controls) { control in
                 let action = mapping[control.id] ?? .none
                 let selected = control.id == selectedID
+                let held = isHeld(control.id)
+                let owns = ownsHold(control.id)
                 Button { select(control.id) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: Theme.symbol(for: control, profileID: profileID))
@@ -663,17 +672,27 @@ private struct AllButtonsGrid: View {
                                 .truncationMode(.tail)
                         }
                         Spacer(minLength: 0)
+                        if owns {
+                            Text("Would record")
+                                .font(Theme.Fonts.caption)
+                                .foregroundStyle(Theme.statusWorking)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .frame(minHeight: 40)
                     .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                        .fill(isHeld(control.id) ? Theme.accent.opacity(0.3)
-                              : selected ? Theme.cardBorder : Color.clear))
+                        .fill(held ? Theme.accent.opacity(0.3)
+                              : selected ? Theme.accentWash : Color.clear))
                     .overlay {
-                        if isHeld(control.id) {
+                        // v2.72 B: hold owner 3pt statusWorking, held 2pt
+                        // accentText, selected 1pt accentText (3:1 or more).
+                        if owns || held || selected {
                             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                                .strokeBorder(Theme.accentText, lineWidth: 2)
+                                .strokeBorder(owns ? Theme.statusWorking : Theme.accentText,
+                                              lineWidth: owns ? 3 : held ? 2 : 1)
                         }
                     }
                     .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
@@ -681,7 +700,9 @@ private struct AllButtonsGrid: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(control.displayName)
-                .accessibilityValue(ActionKind.summary(of: action))
+                .accessibilityValue(owns ? "\(ActionKind.summary(of: action)), would record"
+                                    : held ? "\(ActionKind.summary(of: action)), held"
+                                    : ActionKind.summary(of: action))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -712,18 +733,19 @@ struct ButtonEditorCard: View {
         let fileDefault = appState.profileLibrary.profile(id: profile.id)?.file.defaultMapping
         VStack(alignment: .leading, spacing: Theme.Space.cardGap) {
             if let control = controls.first(where: { $0.id == selected }) {
+                // One identity per profile and control, so a prompt field
+                // being edited never writes its text into the next control.
                 SelectedControlEditor(control: control, profileID: profile.id, fallback: fileDefault)
+                    .id("\(profile.id)/\(control.id)")
             } else {
                 NoteText("Click a button on the picture, or pick one from the list.")
             }
             TestRow()
-            VStack(alignment: .leading, spacing: 2) {
-                Button("Reset to Defaults") { configStore.resetMapping(forProfile: profile.id) }
-                    .buttonStyle(.powerUp(.text, small: true))
-                    .padding(.leading, -10)
-                    .help("Puts every control of \(ViewLogic.profileTabTitle(id: profile.id, displayName: profile.displayName)) back to its default action.")
-                NoteText("Edits apply immediately and save automatically.")
-            }
+            // v2.72 C.6: the "Edits apply immediately" caption is Tauri only.
+            Button("Reset to Defaults") { configStore.resetMapping(forProfile: profile.id) }
+                .buttonStyle(.powerUp(.text, small: true))
+                .padding(.leading, -10)
+                .help("Puts every control of \(ViewLogic.profileTabTitle(id: profile.id, displayName: profile.displayName)) back to its default action.")
         }
         .deviceFirstCard()
     }

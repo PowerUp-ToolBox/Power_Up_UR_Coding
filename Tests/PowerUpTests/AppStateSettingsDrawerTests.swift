@@ -97,6 +97,55 @@ final class AppStateSettingsDrawerTests: XCTestCase {
         XCTAssertEqual(app.shownSection, .devices)
     }
 
+    /// The pad's Show Window with the main window closed reopens it once
+    /// and shows only the window, no drawer (v2.72 F.6).
+    func testShowWindowFromThePadReopensTheWindowWithNoDrawer() async {
+        let controller = ControllerService()
+        let app = env.makeAppState(controller: controller)
+        var reopened = 0
+        app.reopenMainWindow = { reopened += 1 }
+        app.configStore.config.mapping[.create] = .showWindow
+        controller.simulateConnect()
+        await settle(until: app.status == .idle)
+        XCTAssertNil(app.mainWindow)
+
+        controller.simulateButton(.create, pressed: true)
+        controller.simulateButton(.create, pressed: false)
+        await settle(until: reopened == 1)
+        XCTAssertEqual(reopened, 1)
+        XCTAssertNil(app.shownSection, "Show Window shows only the window")
+    }
+
+    /// The reopen path, when the menu's Settings… item (fired by the
+    /// default fallback) opened the drawer on the way: Show Window still
+    /// leaves no drawer.
+    func testShowWindowClosesADrawerTheReopenOpened() async {
+        let controller = ControllerService()
+        let app = env.makeAppState(controller: controller)
+        var reopened = 0
+        app.reopenMainWindow = { [weak app] in
+            reopened += 1
+            app?.openSettings(nil, reopeningWindow: false)
+        }
+        app.configStore.config.mapping[.create] = .showWindow
+        controller.simulateConnect()
+        await settle(until: app.status == .idle)
+
+        controller.simulateButton(.create, pressed: true)
+        controller.simulateButton(.create, pressed: false)
+        await settle(until: reopened == 1)
+        XCTAssertNil(app.shownSection)
+    }
+
+    func testTheDefaultReopenPrefersTheCapturedOpenWindowAction() {
+        let (app, reopened) = makeApp()
+        var opened = 0
+        app.mainWindowOpener = { opened += 1 }
+        app.openMainWindowDirectly()
+        XCTAssertEqual(reopened(), 0)
+        XCTAssertEqual(opened, 1, "a direct openWindow call, not the app menu")
+    }
+
     func testOpeningADrawerTurnsTestModeOff() {
         let (app, _) = makeApp()
         app.setButtonsTestMode(true)

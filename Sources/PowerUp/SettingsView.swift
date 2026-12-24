@@ -415,7 +415,7 @@ private struct PedalKeyRows: View {
             .toggleStyle(.powerUpSwitch)
             NoteText(Self.help)
             KeySourceStateRows(status: keySource.status, kind: .pedalKeys,
-                               request: keySource.requestPermission, check: keySource.refreshPermission)
+                               request: { keySource.requestPermission() }, check: { keySource.refreshPermission() })
         }
         .onAppear { keySource.refreshPermission() }
     }
@@ -442,7 +442,7 @@ private struct MediaKeyRows: View {
             .toggleStyle(.powerUpSwitch)
             NoteText(Self.help)
             KeySourceStateRows(status: source.status, kind: .mediaKeys,
-                               request: source.requestPermission, check: source.refreshPermission)
+                               request: { source.requestPermission() }, check: { source.refreshPermission() })
         }
         // The trust flow re-checks for a while after prompting; when it flips
         // AppState's sync picks it up, and opening the drawer checks too.
@@ -456,13 +456,14 @@ private struct MediaKeyRows: View {
 /// A key source's state: listening, the permission it still needs with
 /// its buttons, or macOS refusing. Shared by Devices and the picture's
 /// notice for the keys profiles (DESIGN v2.72 C.1).
+@MainActor
 struct KeySourceStateRows: View {
     enum Kind { case pedalKeys, mediaKeys }
 
     let status: KeySourceService.Status
     let kind: Kind
-    let request: () -> Void
-    let check: () -> Void
+    let request: @MainActor () -> Void
+    let check: @MainActor () -> Void
     /// The short form above the picture: the missing permission only.
     var compact = false
 
@@ -494,9 +495,9 @@ struct KeySourceStateRows: View {
         case .pedalKeys:
             WarnBox("To see these keys while another app is in front, macOS needs to allow PowerUp under Input Monitoring. PowerUp only reacts to F13–F20; it does not record or store anything you type.") {
                 VStack(alignment: .trailing, spacing: 6) {
-                    Button("Allow Input Monitoring…", action: request)
+                    Button("Allow Input Monitoring…") { request() }
                         .buttonStyle(.powerUp(.primary, small: true))
-                    Button("Check Again", action: check)
+                    Button("Check Again") { check() }
                         .buttonStyle(.powerUp(.secondary, small: true))
                 }
             }
@@ -505,7 +506,7 @@ struct KeySourceStateRows: View {
             }
         case .mediaKeys:
             WarnBox("Taking a key from other apps needs Accessibility access — the same access Remote Control uses to type into other apps.") {
-                Button("Grant Access", action: request)
+                Button("Grant Access") { request() }
                     .buttonStyle(.powerUp(.primary, small: true))
             }
             if !compact {
@@ -878,7 +879,8 @@ struct WhereInputGoesSection: View {
 
     @ViewBuilder private var cmuxRows: some View {
         SettingsRow(remote.cmuxAvailable ? "cmux is available" : "cmux can't be reached",
-                    detail: remote.cmuxAvailable ? nil : remote.cmuxStatusDetail) {
+                    detail: remote.cmuxAvailable ? nil : remote.cmuxStatusDetail,
+                    detailColor: Theme.statusListening) {
             HStack(spacing: 8) {
                 StatusMark(isGood: remote.cmuxAvailable)
                 Button("Test connection") { remote.refreshStatus() }
@@ -1014,7 +1016,7 @@ struct WhereInputGoesSection: View {
     private var hooksGroup: some View {
         SettingsGroup("Claude Code Hooks") {
             SettingsRow(listener.isRunning ? "Listener running" : "Listener stopped",
-                        detail: listener.lastError) {
+                        detail: listener.lastError, detailColor: Theme.statusListening) {
                 HStack(spacing: 8) {
                     StatusMark(isGood: listener.isRunning)
                     Button("Local Listener ›") { appState.openSettings(.plugins) }
@@ -1206,6 +1208,12 @@ struct WhereInputGoesSection: View {
                     .frame(maxWidth: 260)
                     .focused($modelCycleFocused)
                     .onSubmit { commitModelCycle() }
+                    // The drawer can close without a blur (see LocalListenerGroup).
+                    .onDisappear {
+                        if modelCycleText != configStore.config.modelCycle.joined(separator: ", ") {
+                            commitModelCycle()
+                        }
+                    }
             }
             RowDivider()
             SettingsBlock {
@@ -1517,7 +1525,7 @@ private struct PluginEntryRow: View {
             .toggleStyle(.powerUpSwitch)
             .disabled(ViewLogic.pluginProblem(entry) != nil)
             .help(ViewLogic.pluginIsOn(entry) ? "Shown in the pickers" : "Hidden from the pickers")
-            .accessibilityLabel("\(entry.displayName): On")
+            .accessibilityLabel(entry.displayName)
             if let problem = ViewLogic.pluginProblem(entry) {
                 NoteText(problem, color: Theme.statusListening)
                     .textSelection(.enabled)
@@ -1569,7 +1577,7 @@ private struct LocalListenerGroup: View {
     var body: some View {
         SettingsGroup("Local Listener") {
             SettingsRow(listener.isRunning ? "Listener running" : "Listener stopped",
-                        detail: listener.lastError) {
+                        detail: listener.lastError, detailColor: Theme.statusListening) {
                 StatusMark(isGood: listener.isRunning)
             }
             RowDivider()
@@ -1607,6 +1615,14 @@ private struct LocalListenerGroup: View {
         .onAppear { portText = String(configStore.config.listenerPort) }
         .onChange(of: portFocused) { _, focused in
             if !focused { commitPort() }
+        }
+        // Closing the drawer (Escape, Done, the scrim, another section)
+        // removes the field and its focus together, so the blur above may
+        // never run: keep a typed port then too.
+        .onDisappear {
+            if portText.trimmingCharacters(in: .whitespacesAndNewlines) != String(configStore.config.listenerPort) {
+                commitPort()
+            }
         }
     }
 }

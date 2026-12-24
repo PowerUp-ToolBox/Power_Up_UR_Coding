@@ -794,13 +794,17 @@ struct SettingsRow<Trailing: View>: View {
     let label: String?
     var detail: String?
     var labelColor: Color = Theme.text
+    /// A failure detail (a listener that can't bind, cmux out of reach)
+    /// is drawn in a status colour, not as a hint.
+    var detailColor: Color = Theme.textSecondary
     @ViewBuilder var trailing: Trailing
 
     init(_ label: String?, detail: String? = nil, labelColor: Color = Theme.text,
-         @ViewBuilder trailing: () -> Trailing) {
+         detailColor: Color = Theme.textSecondary, @ViewBuilder trailing: () -> Trailing) {
         self.label = label
         self.detail = detail
         self.labelColor = labelColor
+        self.detailColor = detailColor
         self.trailing = trailing()
     }
 
@@ -816,7 +820,7 @@ struct SettingsRow<Trailing: View>: View {
                     if let detail {
                         Text(detail)
                             .font(Theme.Fonts.caption)
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(detailColor)
                             .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
