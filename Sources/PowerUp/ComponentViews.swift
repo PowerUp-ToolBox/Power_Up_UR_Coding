@@ -3,53 +3,175 @@ import AppKit
 
 // MARK: - Theme
 //
-// One place for the whole "gamer-meets-developer" look: near-black blue
-// backdrop, a single electric-blue accent, hairline white borders.
+// The Device first palette (DESIGN v2.72 B, ADR 0019): one flat dark
+// surface family, one blue accent, system fonts only. Every text colour
+// is at least 4.5:1 on what it sits on and every border or indicator a
+// person must see at least 3:1 (the ratios are in v2.72 B). The old names
+// at the bottom are aliases of the new tokens, kept while the views move.
 
 enum Theme {
 
-    // Accent + surfaces
-    static let accent = Color(red: 0.231, green: 0.510, blue: 0.965)   // #3B82F6
-    static let accentBright = Color(red: 0.447, green: 0.639, blue: 1.0)
-    static let accentDeep = Color(red: 0.118, green: 0.318, blue: 0.769)
+    /// A colour from a 0xRRGGBB literal.
+    private static func hex(_ value: UInt32, opacity: Double = 1) -> Color {
+        Color(.sRGB,
+              red: Double((value >> 16) & 0xFF) / 255,
+              green: Double((value >> 8) & 0xFF) / 255,
+              blue: Double(value & 0xFF) / 255,
+              opacity: opacity)
+    }
 
-    static let bgTop = Color(red: 0.043, green: 0.055, blue: 0.094)
-    static let bgMid = Color(red: 0.027, green: 0.043, blue: 0.098)
-    static let bgBottom = Color(red: 0.012, green: 0.016, blue: 0.035)
+    // MARK: Surfaces
 
-    static let cardFill = Color.white.opacity(0.045)
-    static let cardFillRaised = Color.white.opacity(0.07)
-    static let cardStroke = Color.white.opacity(0.08)
-    static let hairline = Color.white.opacity(0.06)
+    /// The window, the header, the footer, the prompt bar and inputs.
+    static let window = hex(0x111316)
+    /// The settings drawer's panel.
+    static let drawer = hex(0x16181D)
+    /// Cards, rows and wells.
+    static let card = hex(0x1B1E23)
+    /// The header and footer rules (decorative).
+    static let divider = hex(0x23262C)
+    /// The picture's body.
+    static let deviceBody = hex(0x23272E)
+    /// Hover, and a key with no action.
+    static let hover = hex(0x262A31)
+    /// Card borders and separators (decorative), the meter's track.
+    static let cardBorder = hex(0x2C3037)
+    /// A key with an action; the glyph chip.
+    static let keyMapped = hex(0x2E333B)
 
-    // Text
-    static let textPrimary = Color.white.opacity(0.93)
-    static let textSecondary = Color.white.opacity(0.58)
-    static let textTertiary = Color.white.opacity(0.34)
+    // MARK: Borders and indicators (3:1 or more)
 
-    // Semantic
-    static let danger = Color(red: 1.0, green: 0.29, blue: 0.32)
-    static let success = Color(red: 0.20, green: 0.85, blue: 0.52)
-    static let amber = Color(red: 1.0, green: 0.62, blue: 0.15)
-    static let violet = Color(red: 0.65, green: 0.35, blue: 1.0)
+    /// Inputs, selects, secondary buttons, the toggle's off track, the
+    /// picture's outline, the off dot.
+    static let controlBorder = hex(0x6B717A)
+    /// A key's border, the battery outline, a radio ring.
+    static let keyBorder = hex(0x7A808A)
+    /// An idle dot, the no-controller dot.
+    static let dotIdle = hex(0x80868B)
+
+    // MARK: Text
+
+    static let text = hex(0xF2F2F2)
+    /// Text on the accent; the toggle's knob.
+    static let textStrong = hex(0xFFFFFF)
+    /// Starter pills and the list's action text.
+    static let textPill = hex(0xE6E8EB)
+    /// The footer nav, an idle chip's text, monospaced text.
+    static let textMuted = hex(0xC4C8CE)
+    /// Hints, labels and captions.
+    static let textSecondary = hex(0xA3A8B0)
+
+    // MARK: Accent
+
+    /// Primary buttons, a toggle that is on, a selected or held key, radios.
+    static let accent = hex(0x2F6FEB)
+    /// Links, Reset, a lit key's border, the focus ring.
+    static let accentText = hex(0x7FA6FF)
+    /// A selected pill, chip or card.
+    static let accentWash = hex(0x1E2A44)
+
+    // MARK: States
+
+    static let warnBackground = hex(0x2A2113)
+    static let warnBorder = hex(0x9A7428)
+    static let warnText = hex(0xF7C978)
+    /// In use, Allowed, Reachable.
+    static let positiveText = hex(0x7FE0A8)
+    /// Ready; a battery at 25% or more; the meter.
+    static let statusReady = hex(0x34C778)
+    /// Listening; a low battery; a destructive request.
+    static let statusListening = hex(0xF06A6A)
+    /// Working; an approval waiting; test mode's hold owner.
+    static let statusWorking = hex(0xF0A35E)
+    static let statusSpeaking = hex(0x9B83F0)
+    /// The drawer's scrim.
+    static let scrim = Color.black.opacity(0.55)
+
+    // MARK: Radii, spacing and type
+
+    enum Radius {
+        static let chip: CGFloat = 18
+        static let pill: CGFloat = 16
+        static let starter: CGFloat = 15
+        static let card: CGFloat = 14
+        static let toggle: CGFloat = 13
+        static let group: CGFloat = 12
+        static let banner: CGFloat = 10
+        static let control: CGFloat = 8
+        static let glyph: CGFloat = 6
+        static let gauge: CGFloat = 3
+    }
+
+    enum Space {
+        /// The header's padding: 14 top and bottom, 24 at the sides.
+        static let headerVertical: CGFloat = 14
+        static let headerHorizontal: CGFloat = 24
+        /// The traffic lights' room at the header's left (hidden title bar).
+        static let trafficLights: CGFloat = 78
+        static let main: CGFloat = 24
+        static let columns: CGFloat = 28
+        static let aside: CGFloat = 14
+        static let cardPadding: CGFloat = 18
+        static let cardGap: CGFloat = 12
+        static let rowVertical: CGFloat = 12
+        static let rowHorizontal: CGFloat = 16
+        static let drawerPadding: CGFloat = 24
+        static let groupGap: CGFloat = 20
+        /// A button's height, a small button's, and the action menu's.
+        static let control: CGFloat = 36
+        static let smallControl: CGFloat = 32
+        static let actionMenu: CGFloat = 42
+    }
+
+    /// The type scale (system font only, DESIGN v2.42 C, v2.72 B).
+    enum Fonts {
+        static let drawerTitle = Font.system(size: 22, weight: .semibold)
+        static let controlName = Font.system(size: 20, weight: .semibold)
+        static let body = Font.system(size: 14)
+        static let control = Font.system(size: 13)
+        static let controlMedium = Font.system(size: 13, weight: .medium)
+        static let caption = Font.system(size: 12)
+        static let groupTitle = Font.system(size: 12, weight: .semibold)
+        static let glyph = Font.system(size: 11, weight: .semibold)
+        static let mono = Font.system(size: 12, design: .monospaced)
+    }
+
+    /// Disabled controls draw at this opacity.
+    static let disabledOpacity = 0.45
+
+    // MARK: Old names (aliases of the tokens above)
+
+    static let accentBright = accentText
+    static let accentDeep = accent
+    static let bgTop = window
+    static let bgMid = window
+    static let bgBottom = window
+    static let cardFill = card
+    static let cardFillRaised = hover
+    static let cardStroke = cardBorder
+    static let hairline = divider
+    static let textPrimary = text
+    static let textTertiary = textSecondary
+    static let danger = statusListening
+    static let success = statusReady
+    static let amber = statusWorking
+    static let violet = statusSpeaking
 
     // Type
-    static let mono = Font.system(size: 11.5, weight: .regular, design: .monospaced)
-    static let monoSmall = Font.system(size: 10.5, weight: .medium, design: .monospaced)
+    static let mono = Font.system(size: 12, weight: .regular, design: .monospaced)
+    static let monoSmall = Font.system(size: 11, weight: .medium, design: .monospaced)
     static let badge = Font.system(size: 9.5, weight: .bold, design: .rounded)
 
-    static let accentGradient = LinearGradient(
-        colors: [accentBright, accent, accentDeep],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    /// Flat now: the accent with no gradient.
+    static let accentGradient = LinearGradient(colors: [accent, accent], startPoint: .top, endPoint: .bottom)
 
     // MARK: Status
 
-    /// Mirrors the DualSense light-bar colour for each app status.
+    /// The status's colour: the header dot's, and the light bar's hue on a
+    /// DualSense (the core's table, DESIGN v2.30, in the palette's tones).
     static func color(for status: AppStatus) -> Color {
         switch status {
-        case .noController: return Color.white.opacity(0.35)
+        case .noController: return dotIdle
         case .idle: return success
         case .listening: return danger
         case .thinking: return amber
@@ -178,29 +300,10 @@ enum Theme {
 
 // MARK: - Background
 
-/// Near-black blue gradient with two very soft coloured glows.
+/// The window's flat background (DESIGN v2.72 B).
 struct AppBackground: View {
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Theme.bgTop, Theme.bgMid, Theme.bgBottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [Theme.accent.opacity(0.16), .clear],
-                center: .init(x: 0.08, y: 0.0),
-                startRadius: 0,
-                endRadius: 520
-            )
-            RadialGradient(
-                colors: [Theme.violet.opacity(0.12), .clear],
-                center: .init(x: 1.0, y: 1.0),
-                startRadius: 0,
-                endRadius: 620
-            )
-        }
-        .ignoresSafeArea()
+        Theme.window.ignoresSafeArea()
     }
 }
 

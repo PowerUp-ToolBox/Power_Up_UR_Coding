@@ -7,16 +7,14 @@ import Speech
 // MARK: - Shared palette (used by SettingsView + MappingView)
 
 enum SettingsPalette {
-    static let background = Color(red: 0.035, green: 0.045, blue: 0.085)
-    static let backgroundGradient = LinearGradient(
-        colors: [Color(red: 0.05, green: 0.06, blue: 0.11), Color(red: 0.02, green: 0.025, blue: 0.05)],
-        startPoint: .top,
-        endPoint: .bottom
-    )
-    static let card = Color.white.opacity(0.05)
-    static let border = Color.white.opacity(0.08)
-    static let accent = Color(red: 0.231, green: 0.510, blue: 0.965) // #3B82F6
-    static let danger = Color(red: 0.94, green: 0.27, blue: 0.27)
+    // Forwards to the Device first tokens (DESIGN v2.72 B).
+    static let background = Theme.drawer
+    static let backgroundGradient = LinearGradient(colors: [Theme.drawer, Theme.drawer],
+                                                   startPoint: .top, endPoint: .bottom)
+    static let card = Theme.card
+    static let border = Theme.cardBorder
+    static let accent = Theme.accent
+    static let danger = Theme.statusListening
 }
 
 // MARK: - SettingsView
