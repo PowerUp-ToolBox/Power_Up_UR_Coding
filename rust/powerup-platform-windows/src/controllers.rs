@@ -4,7 +4,8 @@
 //!   thread per pad blocks on `ReadFile`; light and rumble go out as output
 //!   reports on a second handle (a synchronous handle serializes its I/O,
 //!   so a pending read would hold up every write).
-//! - Xbox pads through XInput, polled.
+//! - Xbox pads through XInput, polled; their battery is asked for once a
+//!   second, as a band or "wired" (DESIGN v2.70 B).
 //! - Other HID gamepads are listed by `powerup-dev devices` but not driven
 //!   yet: the generic profile waits for spike S4's stack.
 //!
@@ -51,8 +52,8 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use powerup_core::platform::gamepad::{
-        dualsense_output_report, dualsense_pressed, is_dualsense, xinput_pressed, BatteryTracker,
-        ControlTracker, Transport, DUALSENSE_CALIBRATION_FEATURE,
+        dualsense_output_report, dualsense_pressed, is_dualsense, xinput_battery, xinput_pressed,
+        BatteryTracker, ControlTracker, PowerTracker, Transport, DUALSENSE_CALIBRATION_FEATURE,
     };
     use powerup_core::platform::{ConnectedDevice, ControllerEvent, ControllerHost};
     use powerup_core::profile::{DUALSENSE_PROFILE_ID, XBOX_PROFILE_ID};
@@ -69,7 +70,8 @@ mod imp {
         CreateFileW, ReadFile, WriteFile, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     use windows_sys::Win32::UI::Input::XboxController::{
-        XInputGetState, XInputSetState, XINPUT_STATE, XINPUT_VIBRATION,
+        XInputGetBatteryInformation, XInputGetState, XInputSetState, BATTERY_DEVTYPE_GAMEPAD,
+        XINPUT_BATTERY_INFORMATION, XINPUT_STATE, XINPUT_VIBRATION,
     };
 
     use crate::devices::game_controllers;
@@ -153,9 +155,10 @@ mod imp {
         device: ConnectedDevice,
         link: Link,
         tracker: ControlTracker,
-        /// A DualSense's battery as last reported (HID only; XInput
-        /// reports none yet).
+        /// A DualSense's battery as last reported (HID only).
         battery: BatteryTracker,
+        /// An XInput pad's power as last asked for (DESIGN v2.70 B).
+        power: PowerTracker,
         light: [f64; 3],
         rumble: f64,
         rumble_until: Option<Instant>,
@@ -262,6 +265,7 @@ mod imp {
                     link,
                     tracker: ControlTracker::default(),
                     battery: BatteryTracker::default(),
+                    power: PowerTracker::default(),
                     light: [0.0; 3],
                     rumble: 0.0,
                     rumble_until: None,
@@ -393,6 +397,22 @@ mod imp {
                         pressed,
                     });
                 }
+                // The battery once a second (DESIGN v2.70 B). A pad is only
+                // added on a rescan, so its first answer follows its
+                // Connected in the same poll.
+                if rescan {
+                    let mut info = XINPUT_BATTERY_INFORMATION::default();
+                    // SAFETY: a plain out-struct for an XInput slot.
+                    let asked = unsafe {
+                        XInputGetBatteryInformation(slot, BATTERY_DEVTYPE_GAMEPAD, &mut info)
+                    } == SUCCESS;
+                    let now = asked
+                        .then(|| xinput_battery(info.BatteryType, info.BatteryLevel))
+                        .flatten();
+                    if let Some(power) = pad.power.update(now) {
+                        events.push(power.event(&pad.device.id));
+                    }
+                }
             }
         }
 
@@ -519,4 +539,20 @@ mod imp {
 
     // Size checks the compiler can't do for us.
     const _: () = assert!(size_of::<XINPUT_VIBRATION>() == 4);
+    const _: () = assert!(size_of::<XINPUT_BATTERY_INFORMATION>() == 2);
+
+    // The core's XInput battery values are windows-sys's (DESIGN v2.70 B).
+    const _: () = {
+        use powerup_core::platform::gamepad as core;
+        use windows_sys::Win32::UI::Input::XboxController as xinput;
+        assert!(core::XINPUT_BATTERY_TYPE_DISCONNECTED == xinput::BATTERY_TYPE_DISCONNECTED);
+        assert!(core::XINPUT_BATTERY_TYPE_WIRED == xinput::BATTERY_TYPE_WIRED);
+        assert!(core::XINPUT_BATTERY_TYPE_ALKALINE == xinput::BATTERY_TYPE_ALKALINE);
+        assert!(core::XINPUT_BATTERY_TYPE_NIMH == xinput::BATTERY_TYPE_NIMH);
+        assert!(core::XINPUT_BATTERY_TYPE_UNKNOWN == xinput::BATTERY_TYPE_UNKNOWN);
+        assert!(core::XINPUT_BATTERY_LEVEL_EMPTY == xinput::BATTERY_LEVEL_EMPTY);
+        assert!(core::XINPUT_BATTERY_LEVEL_LOW == xinput::BATTERY_LEVEL_LOW);
+        assert!(core::XINPUT_BATTERY_LEVEL_MEDIUM == xinput::BATTERY_LEVEL_MEDIUM);
+        assert!(core::XINPUT_BATTERY_LEVEL_FULL == xinput::BATTERY_LEVEL_FULL);
+    };
 }

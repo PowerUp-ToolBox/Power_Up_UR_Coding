@@ -245,9 +245,20 @@ export function controllerChip({ controllerName, isConnected, isDualSense, pinne
  * percent, and the tint follows that percent, so 35% is never amber: green
  * while charging, red under 15%, amber under 35%. With no reading it shows
  * "--%" in the dimmest text. The percent rounds where the low-battery
- * warning truncates (HK-359): 0.1996 reads 20% here. */
-export function batteryGauge({ level, charging }) {
+ * warning truncates (HK-359): 0.1996 reads 20% here. A pad on a cable with
+ * no reading of its own (an XInput pad, DESIGN v2.70 D) shows "Wired"; a
+ * reading always wins over it. */
+export function batteryGauge({ level, charging, wired = false }) {
   const known = typeof level === 'number' && Number.isFinite(level);
+  if (wired && !known) {
+    return {
+      percent: 'Wired',
+      fraction: null,
+      tint: 'tertiary',
+      help: 'Controller is plugged in by cable',
+      charging: false,
+    };
+  }
   const fraction = known ? Math.min(Math.max(level, 0), 1) : null;
   const percent = known ? Math.round(fraction * 100) : null;
   let tint = 'tertiary';
@@ -300,7 +311,7 @@ export function headerChips(status) {
     help: controller.help,
     tint: pad.connected ? 'success' : 'tertiary',
     // Only while connected, as macOS ControllerInfoChip draws it.
-    battery: pad.connected ? batteryGauge({ level: pad.battery ?? null, charging: Boolean(pad.charging) }) : null,
+    battery: pad.connected ? batteryGauge({ level: pad.battery ?? null, charging: Boolean(pad.charging), wired: Boolean(pad.wired) }) : null,
   });
   const model = status.model || 'default';
   const trail = [

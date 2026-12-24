@@ -1,6 +1,7 @@
 //! Controller wire formats for the platform adapters that talk to the pads
 //! themselves (DESIGN v2.31): the DualSense's HID input and output reports
-//! and XInput's button word, turned into the built-in profiles' control ids.
+//! and XInput's button word, turned into the built-in profiles' control ids,
+//! and the battery each reports (DESIGN v2.64 B, v2.70).
 //! Pure bytes in, ids out, so every rule here is tested without a pad; the
 //! Windows adapter (and later Linux's) only does the reading and writing.
 //!
@@ -9,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::platform::ControllerEvent;
 use crate::profile::{DUALSENSE_CONTROL_IDS, XBOX_CONTROL_IDS};
 
 /// Sony's USB vendor id.
@@ -186,6 +188,97 @@ impl BatteryTracker {
         }
         self.last = Some(now);
         Some(now)
+    }
+}
+
+/// What a pad says about its power (DESIGN v2.70): a battery reading, or
+/// that it is on a cable with no battery of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PadPower {
+    Battery { level: f64, charging: bool },
+    Wired,
+}
+
+impl PadPower {
+    /// The controller event that reports it for `device`.
+    pub fn event(self, device: &str) -> ControllerEvent {
+        match self {
+            PadPower::Battery { level, charging } => ControllerEvent::Battery {
+                device: device.to_owned(),
+                level,
+                charging,
+            },
+            PadPower::Wired => ControllerEvent::Wired {
+                device: device.to_owned(),
+            },
+        }
+    }
+}
+
+/// The power reported last for one pad, so only a change is passed on
+/// (DESIGN v2.70 A): the adapters ask once a second and each event redraws
+/// the status. No reading keeps the last one, as [`BatteryTracker`] does.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PowerTracker {
+    last: Option<PadPower>,
+}
+
+impl PowerTracker {
+    /// `now`, only when it is a reading that differs from the last one.
+    pub fn update(&mut self, now: Option<PadPower>) -> Option<PadPower> {
+        let now = now?;
+        if self.last == Some(now) {
+            return None;
+        }
+        self.last = Some(now);
+        Some(now)
+    }
+}
+
+/// XInput's `BATTERY_TYPE_*` values (`XINPUT_BATTERY_INFORMATION`), kept
+/// here so the rule is tested on every OS; the Windows adapter checks them
+/// against `windows-sys`'s.
+pub const XINPUT_BATTERY_TYPE_DISCONNECTED: u8 = 0;
+pub const XINPUT_BATTERY_TYPE_WIRED: u8 = 1;
+pub const XINPUT_BATTERY_TYPE_ALKALINE: u8 = 2;
+pub const XINPUT_BATTERY_TYPE_NIMH: u8 = 3;
+pub const XINPUT_BATTERY_TYPE_UNKNOWN: u8 = 0xFF;
+/// XInput's `BATTERY_LEVEL_*` values.
+pub const XINPUT_BATTERY_LEVEL_EMPTY: u8 = 0;
+pub const XINPUT_BATTERY_LEVEL_LOW: u8 = 1;
+pub const XINPUT_BATTERY_LEVEL_MEDIUM: u8 = 2;
+pub const XINPUT_BATTERY_LEVEL_FULL: u8 = 3;
+
+/// The level each XInput band shows (DESIGN v2.70 B and F): a choice, not
+/// a measurement, since XInput reports four levels. Each lands in a
+/// different gauge tint (red under 15%, amber under 35%, green).
+pub const XINPUT_BAND_EMPTY: f64 = 0.10;
+pub const XINPUT_BAND_LOW: f64 = 0.30;
+pub const XINPUT_BAND_MEDIUM: f64 = 0.65;
+pub const XINPUT_BAND_FULL: f64 = 1.00;
+
+/// An XInput pad's power from `XInputGetBatteryInformation` (DESIGN v2.70
+/// B): wired is [`PadPower::Wired`] whatever the level; an alkaline or NiMH
+/// battery is its band, never charging (XInput has no such flag); a
+/// disconnected or unknown battery, another type or a level past full is
+/// no reading.
+pub fn xinput_battery(battery_type: u8, battery_level: u8) -> Option<PadPower> {
+    match battery_type {
+        XINPUT_BATTERY_TYPE_WIRED => Some(PadPower::Wired),
+        XINPUT_BATTERY_TYPE_ALKALINE | XINPUT_BATTERY_TYPE_NIMH => {
+            let level = match battery_level {
+                XINPUT_BATTERY_LEVEL_EMPTY => XINPUT_BAND_EMPTY,
+                XINPUT_BATTERY_LEVEL_LOW => XINPUT_BAND_LOW,
+                XINPUT_BATTERY_LEVEL_MEDIUM => XINPUT_BAND_MEDIUM,
+                XINPUT_BATTERY_LEVEL_FULL => XINPUT_BAND_FULL,
+                _ => return None,
+            };
+            Some(PadPower::Battery {
+                level,
+                charging: false,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -569,5 +662,102 @@ mod tests {
         );
         assert_eq!(tracker.update(&usb_status(0x15)), Some((0.55, true)));
         assert_eq!(tracker.update(&usb_status(0x04)), Some((0.45, false)));
+    }
+
+    #[test]
+    fn xinput_battery_maps_every_type_and_level() {
+        let bands = [
+            XINPUT_BAND_EMPTY,
+            XINPUT_BAND_LOW,
+            XINPUT_BAND_MEDIUM,
+            XINPUT_BAND_FULL,
+        ];
+        for level in 0..=u8::MAX {
+            assert_eq!(
+                xinput_battery(XINPUT_BATTERY_TYPE_WIRED, level),
+                Some(PadPower::Wired),
+                "wired at level {level}"
+            );
+            for battery in [XINPUT_BATTERY_TYPE_ALKALINE, XINPUT_BATTERY_TYPE_NIMH] {
+                let expected = bands.get(usize::from(level)).map(|band| PadPower::Battery {
+                    level: *band,
+                    charging: false,
+                });
+                assert_eq!(
+                    xinput_battery(battery, level),
+                    expected,
+                    "type {battery} level {level}"
+                );
+            }
+            for no_reading in [
+                XINPUT_BATTERY_TYPE_DISCONNECTED,
+                XINPUT_BATTERY_TYPE_UNKNOWN,
+                4,
+                0x80,
+            ] {
+                assert_eq!(
+                    xinput_battery(no_reading, level),
+                    None,
+                    "type {no_reading:#x} level {level}"
+                );
+            }
+        }
+        assert_eq!(
+            xinput_battery(XINPUT_BATTERY_TYPE_NIMH, XINPUT_BATTERY_LEVEL_MEDIUM),
+            Some(PadPower::Battery {
+                level: 0.65,
+                charging: false
+            })
+        );
+    }
+
+    #[test]
+    fn the_xinput_bands_land_in_three_tints() {
+        // The gauge's thresholds (DESIGN v2.64 A): red under 15%, amber
+        // under 35%, green otherwise; judged on the whole percent shown.
+        let percent = |band: f64| (band * 100.0).round();
+        assert!(percent(XINPUT_BAND_EMPTY) < 15.0);
+        assert!((15.0..35.0).contains(&percent(XINPUT_BAND_LOW)));
+        assert!(percent(XINPUT_BAND_MEDIUM) >= 35.0);
+        assert!(percent(XINPUT_BAND_MEDIUM) < percent(XINPUT_BAND_FULL));
+        assert_eq!(percent(XINPUT_BAND_FULL), 100.0);
+    }
+
+    #[test]
+    fn the_power_tracker_passes_on_changes_only() {
+        let mut tracker = PowerTracker::default();
+        let low = PadPower::Battery {
+            level: 0.30,
+            charging: false,
+        };
+        assert_eq!(tracker.update(None), None, "nothing known yet");
+        assert_eq!(tracker.update(Some(PadPower::Wired)), Some(PadPower::Wired));
+        assert_eq!(tracker.update(Some(PadPower::Wired)), None, "a repeat");
+        assert_eq!(tracker.update(Some(low)), Some(low), "unplugged");
+        assert_eq!(tracker.update(None), None, "no reading keeps the last");
+        assert_eq!(tracker.update(Some(low)), None);
+        assert_eq!(tracker.update(Some(PadPower::Wired)), Some(PadPower::Wired));
+    }
+
+    #[test]
+    fn pad_power_becomes_its_event() {
+        assert_eq!(
+            PadPower::Wired.event("Xbox"),
+            ControllerEvent::Wired {
+                device: String::from("Xbox")
+            }
+        );
+        assert_eq!(
+            PadPower::Battery {
+                level: 0.5,
+                charging: true
+            }
+            .event("Xbox"),
+            ControllerEvent::Battery {
+                device: String::from("Xbox"),
+                level: 0.5,
+                charging: true
+            }
+        );
     }
 }
