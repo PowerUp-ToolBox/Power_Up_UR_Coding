@@ -455,11 +455,13 @@ mod tests {
     fn opencode_is_found_in_its_own_folder_first_then_on_the_path() {
         let home = Path::new("/home/me");
         let found = |name: &str| (name == "opencode").then(|| PathBuf::from("/usr/bin/opencode"));
-        let own = |path: &Path| path == Path::new("/home/me/.opencode/bin/opencode");
+        // Joined as the code joins it, so the separator is this OS's own.
+        let installed = home.join(".opencode").join("bin").join("opencode");
+        let own = |path: &Path| path == installed;
         assert_eq!(
             agent_command(&launch("opencode", ""), &found, &own, Some(home), false),
             Some(vec![
-                String::from("/home/me/.opencode/bin/opencode"),
+                installed.to_string_lossy().into_owned(),
                 String::from("acp")
             ])
         );
