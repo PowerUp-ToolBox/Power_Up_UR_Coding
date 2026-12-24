@@ -5140,7 +5140,10 @@ look, in order; the host takes the first runnable one.
 
 - Each pipe has its own reader thread. An exit is reported once both pipes
   have drained, so the last lines always come first, or after 2 s if a
-  grandchild holds them open.
+  grandchild holds them open. *(Amended by v2.69, #287: on Windows each
+  child runs in its own Job Object, so terminate and drop end its whole
+  tree and the pipes close at once; the 2 s grace is left for a child
+  that exits on its own, and for a child with no job.)*
 - Batch files go through `std`'s own `cmd.exe` handling, with its
   argument escaping for batch files; nothing is quoted by hand.
 - Windows children get `CREATE_NO_WINDOW`.
@@ -9157,7 +9160,9 @@ thread, never under the runtime's lock.
   One limit: when `claude` is npm's `claude.cmd`, killing it ends
   `cmd.exe`, and `node` may run on until it finishes. The grace keeps the
   worker from waiting for it. A Job Object would end it too, but it needs
-  more `windows-sys` features, so it is left out.
+  more `windows-sys` features, so it is left out. *(Superseded by v2.69
+  C, #287: the summary child now runs in a Job Object, so the deadline
+  and the cancel end `cmd.exe` and the `node` under it.)*
 
 **C. The answer.** The worker hands back `Runtime::summarized(generation,
 answer: Option<String>) -> Vec<UiEvent>`. The runtime:
@@ -9742,7 +9747,9 @@ agent with the app's lookup and environment: each line is a prompt,
 5. Stop and New Session leave no agent or node process running (Task
    Manager, `ps`). npx on Windows runs node as a grandchild through
    `cmd.exe`, and the grace kill ends only the direct child; the bridges
-   exit when stdin closes. Note any orphan.
+   exit when stdin closes. Note any orphan. *(Amended by v2.69, #287: the
+   grace kill now ends the whole tree through the child's Job Object, so
+   no orphan is expected.)*
 6. With opencode renamed out of the way, the friendly not-found line
    appears.
 7. Settings → Plugins shows the four ACP rows with their switches enabled.
@@ -9875,3 +9882,157 @@ listen` get it with no change of their own.
    within the retry window.
 3. With a port inside an excluded range (`netsh interface ipv4 show
    excludedportrange protocol=tcp`), Settings says "already in use".
+
+# v2.69 addendum — A child's whole process tree ends with it on Windows (#287)
+
+Issue #287; no spec step. It builds on v2.34 C (`StdProcesses`), v2.35
+(the whisper and curl helpers), v2.65 B (the summary process) and v2.67
+(ACP agents). It closes the gap left in v2.65 B ("A Job Object would end
+it too … so it is left out") and in v2.67 J.5 ("the grace kill ends only
+the direct child"), and **amends v2.34 C**: on Windows the 2 s pipe grace
+now applies only to a child that exits on its own, or to one with no job.
+No ADR, as in v2.64 and v2.68: there is no new crate, module or protocol
+change. The only addition is the `Win32_System_JobObjects` feature of
+`windows-sys` 0.61.2, which `powerup-platform-windows` already depends on
+(`JOBOBJECT_EXTENDED_LIMIT_INFORMATION` sits behind the
+`Win32_System_Threading` feature, which is already on). Cargo.lock doesn't
+record features and `scripts/third-party-licenses.py` lists crates, so
+neither `Cargo.lock` nor `rust/THIRD-PARTY-LICENSES.md` changes.
+`ProcessHost`, `ProcessSpec`, the Claude and ACP drivers, IPC, config and
+the wire don't change; the macOS app has its own Swift process code.
+**The change:** on Windows, Stop, New Session, Harness → Claude Code, a
+cancelled or timed-out summary, a whisper timeout and quitting end
+`cmd.exe` together with the `node` (or `python`) it started.
+
+**A. `ProcessTree`** (`powerup-platform-windows` `processes.rs`,
+re-exported from `lib.rs` beside `StdProcesses`).
+
+- `pub struct ProcessTree`. On Windows it holds `Option<OwnedHandle>`, the
+  job. Elsewhere it is empty and does what a `Child` alone does, so its
+  callers need no `cfg`.
+- `ProcessTree::contain(child: &Child) -> ProcessTree`, called right after
+  `spawn`. It makes the job with `CreateJobObjectW(null, null)`: unnamed,
+  with no security attributes, so the handle can't be inherited and no
+  child holds the job open. `SetInformationJobObject` with
+  `JobObjectExtendedLimitInformation` sets `LimitFlags =
+  JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK`.
+  Then `AssignProcessToJobObject(job, child)`. What the child starts after
+  that is in the job too. `BREAKAWAY_OK` only lets a program that asks for
+  `CREATE_BREAKAWAY_FROM_JOB` leave; nothing else changes.
+- `kill(&self, child: &mut Child)` calls `TerminateJobObject(job, 1)`.
+  With no job, or when the call fails, it calls `child.kill()`. Exit code
+  1 is the code std's `Child::kill` gives (`TerminateProcess` with 1), so
+  the drivers see the same `Exited { code }` as before.
+- Dropping the tree closes the handle, and `KILL_ON_JOB_CLOSE` ends what
+  is left in it. The OS closes the handle the same way when PowerUp quits,
+  crashes or is killed.
+- `is_grouped(&self) -> bool` says whether a job holds the tree (always
+  false off Windows). The Windows tests use it to tell "no job on this
+  machine" apart from "the tree survived".
+- **It never fails a launch.** If any of the three calls fails (for
+  example, PowerUp runs inside a job that refuses another one), the tree
+  is empty and the child runs as before. A process-wide `AtomicBool`
+  makes it log once: "PowerUp couldn't group a helper's processes
+  ({error}). Stopping it may leave its own helpers running." The private
+  seam `contain_with(child, make_job, warned)` takes the job maker and
+  the flag, so its unit test doesn't share the process-wide flag.
+- **The race, stated.** The job is assigned after `CreateProcessW`
+  returns, not with `CREATE_SUSPENDED`. A child that starts its own child
+  within those microseconds would escape. `cmd.exe`, `node` and `python`
+  take milliseconds to start, so npm shims and npx are covered. The
+  airtight way is `CREATE_SUSPENDED`, assign, then resume the main thread
+  found through Toolhelp32. It isn't taken: a failed resume would leave a
+  hung child, which breaks "never fails a launch".
+
+**B. `StdProcesses`.** `Entry` gains `tree: ProcessTree`, made in `spawn`.
+
+- `terminate` is `entry.tree.kill(&mut entry.child)`, and `Drop for
+  StdProcesses` does the same for each entry, so the Claude and ACP
+  drivers' grace kills (`kill_at` → `host.terminate`) and the quit path
+  (v2.67 F) end the whole tree. Neither driver changes.
+- With a job, the pipes close as soon as the tree is gone, so `Exited`
+  comes at once after a terminate, not after `PIPE_GRACE`.
+- When `poll` removes an exited Entry, its tree is dropped. **So a direct
+  child that exits on its own takes what it left running with it.** A
+  grandchild that still holds a pipe keeps its 2 s grace first, as in
+  v2.34 C, and its output in that time still arrives.
+- **The hazard, named.** Anything `claude`'s Bash tool, or an ACP agent,
+  starts fresh is in the job: a dev server, `code .`, a browser opened
+  with `start URL` when none was running. On Windows it ends on Stop, New
+  Session, a harness switch, quit, and when `claude` exits on its own. On
+  macOS these keep running. A program already running (a browser that
+  only gets a new tab) isn't PowerUp's child and isn't touched. A program
+  that asks to break away (`CREATE_BREAKAWAY_FROM_JOB`) is let go.
+
+**C. The one-shot helpers**, decided one by one:
+
+- powerup-app `summary.rs` `run_binary`: contained after spawn; the
+  deadline, the cancel and the `try_wait` error call `tree.kill`. A
+  summary has nothing to leave running, so the tree is also dropped after
+  a normal exit. This supersedes the v2.65 B sentence "One limit: … so it
+  is left out".
+- `speech.rs` `run` (whisper): contained; the timeout calls `tree.kill`.
+  whisper starts no helper, so this only makes the timeout certain.
+- `models.rs` `download` (curl): contained, with no kill path. The tree
+  lives until `download` returns, by which time curl has exited, so the
+  gain is only at quit: when PowerUp quits mid-download, the OS closes the
+  job handle and curl ends instead of writing on into the `.part` file.
+- powerup-app `remote.rs` `StdCommandRunner`: **left out.**
+  `cmux_binary` refuses a batch file, so the runner always starts a real
+  program and the `cmd.exe` → `node` gap doesn't arise. Containing it
+  would end, after a normal exit, anything the CLI means to leave running
+  (a server it starts on demand).
+- `tts.rs`: left out. PowerShell starts no helper, and `stop` already
+  ends the utterance.
+
+**D. Linux and macOS.** No change. `ProcessTree` does nothing there; a
+Unix process-group kill for the shared host is a separate ticket.
+
+**E. Tests.**
+
+- Windows crate `tests/process_tree.rs`, its own test binary with a
+  `#[cfg(windows)]` body, Python and a sandbox folder whose name holds a
+  space. `tests/support/fake_tree.py` runs through a `tree.cmd` shim, as
+  `claude.cmd` does in `claude_session.rs`, resolved and started by
+  `StdProcesses`. It starts a grandchild python (the great-grandchild of
+  the test), writes its own PID and the grandchild's, and sleeps. The test
+  opens a `SYNCHRONIZE` handle to each PID as soon as it reads them, so a
+  reused PID can't fool it, and waits on those handles for up to 5 s.
+  Each test first checks that `ProcessTree::contain` groups a plain child
+  (`is_grouped` and `IsProcessInJob`), and fails with a clear "no Job
+  Object on this runner" message if not. Three cases:
+  - `terminate_ends_the_whole_tree_of_a_cmd_shim`: `host.terminate`, then
+    `Exited` within 5 s, and both PIDs are gone;
+  - `dropping_the_host_ends_every_tree`: two shims, the host dropped, all
+    four PIDs gone;
+  - `a_child_that_exits_takes_its_leftover_helpers_with_it`: the python
+    starts its grandchild with DEVNULL for its output, then exits; once
+    `Exited` is reported, the grandchild is gone.
+- In-file, `#[cfg(all(test, windows))]`:
+  `a_failed_job_never_fails_the_launch_and_warns_once`. A `make_job` that
+  fails gives an empty tree with one warning, a second failure gives no
+  warning, the child still runs, and `kill` ends it through `Child::kill`.
+  A real job groups a child, and `kill` gives exit code 1.
+- App `tests/summary.rs`: `alive(pid)` gets a Windows body (`tasklist /FI
+  "PID eq N" /NH /FO CSV`, polled for up to 5 s, because the job's kill is
+  asynchronous). The `#[cfg(unix)]` comes off "the child is gone" in
+  `a_slow_summary_is_killed_at_the_deadline` and
+  `a_cancelled_summary_is_killed`. On Windows `pid.txt` holds the python
+  under `claude.cmd`, which before this step survived.
+- Unchanged and green on every OS: `tests/claude_session.rs`,
+  `tests/acp_session.rs`, `tests/process_environment.rs`,
+  `tests/speech.rs`, and the app's `tests/acp.rs` and `tests/summary.rs`.
+- Ledger: HK-447, and Windows notes on HK-281, HK-283 and HK-445.
+
+**F. Left for the maintainer**, on Windows 11:
+
+1. With the Claude bridge through npx, and with an npm `claude.cmd` as the
+   built-in harness, press Stop, New Session and Harness → Claude Code,
+   cancel a summary by speaking again, and quit. Each time Task Manager
+   shows no `node.exe` or `cmd.exe` of PowerUp's.
+2. Start PowerUp from a terminal that runs inside a job (Windows Terminal,
+   VS Code). Claude still starts; if PowerUp's error output shows
+   "couldn't group a helper's processes", the fallback ran.
+3. Ask Claude to start a dev server in the background, then press Stop:
+   the server ends (the hazard in B, on purpose). A browser that was
+   already open keeps running.
