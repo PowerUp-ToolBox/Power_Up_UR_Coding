@@ -1059,6 +1059,87 @@ export function pictureControls(profile) {
   return profile.picture.controls.filter((control) => shown.has(control.controlId));
 }
 
+/** A role's CSS name: `shellLight` → `shell-light`. */
+function roleClass(role) {
+  return role.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+}
+
+/** How the picture draws one piece of art (DESIGN v2.73 C): the SVG tag,
+ * its geometry and paint as presentation attributes, and its colour roles
+ * as classes (`pic-fill-<role>`, `pic-stroke-<role>`), so CSS gives each
+ * role its colour, the key states replace them and a forced-colors theme
+ * can too. Light-bar art also gets `pic-lightbar`, which CSS draws in the
+ * line colour or the light bar's own (v2.72 C.2). Pure. */
+export function pictureArt(art, className = '') {
+  const geometry = art.geometry;
+  const attributes = {};
+  let tag = geometry.kind;
+  if (geometry.kind === 'path') {
+    attributes.d = geometry.d;
+  } else if (geometry.kind === 'circle') {
+    Object.assign(attributes, { cx: geometry.cx, cy: geometry.cy, r: geometry.r });
+  } else if (geometry.kind === 'ellipse') {
+    Object.assign(attributes, { cx: geometry.cx, cy: geometry.cy, rx: geometry.rx, ry: geometry.ry });
+  } else {
+    tag = 'rect';
+    Object.assign(attributes, {
+      x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height, rx: geometry.rx, ry: geometry.rx,
+    });
+  }
+  const classes = className ? [className] : [];
+  if (art.fill) classes.push(`pic-fill-${roleClass(art.fill)}`);
+  else attributes.fill = 'none';
+  if (art.stroke) {
+    classes.push(`pic-stroke-${roleClass(art.stroke)}`);
+    attributes['stroke-width'] = art.strokeWidth;
+  }
+  if (art.opacity !== 1) attributes.opacity = art.opacity;
+  if (art.fillOpacity !== 1) attributes['fill-opacity'] = art.fillOpacity;
+  if (art.strokeOpacity !== 1) attributes['stroke-opacity'] = art.strokeOpacity;
+  if (art.dash?.length) attributes['stroke-dasharray'] = art.dash.join(' ');
+  if (art.roundCaps) attributes['stroke-linecap'] = 'round';
+  if (art.roundJoins) attributes['stroke-linejoin'] = 'round';
+  if (art.tag === 'lightbar') classes.push('pic-lightbar');
+  attributes.class = classes.join(' ');
+  return { tag, attributes };
+}
+
+/** The body art drawn with these controls: all of it but a keycap whose
+ * control isn't drawn (DESIGN v2.73 A). */
+export function pictureBody(picture, drawnIds) {
+  if (!picture) return [];
+  const drawn = new Set(drawnIds);
+  return picture.body.filter((art) => !art.controlId || drawn.has(art.controlId));
+}
+
+/** A control's label as an SVG text: centred on its point at its size. */
+export function pictureLabel(control) {
+  const attributes = {
+    x: control.labelX, y: control.labelY, class: 'picture-label',
+    'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': control.labelSize,
+  };
+  if (control.labelOpacity !== 1) attributes.opacity = control.labelOpacity;
+  return attributes;
+}
+
+/** The focus ring around a control, with a 3-unit gap (v2.72 B): a
+ * circle around a round control, else a rounded rect around its bounds. */
+export function pictureFocus(control) {
+  const gap = 3;
+  const geometry = control.hit.geometry;
+  if (geometry.kind === 'circle') {
+    return { tag: 'circle', attributes: { cx: geometry.cx, cy: geometry.cy, r: geometry.r + gap, class: 'picture-focus' } };
+  }
+  const { x, y, width, height } = control.bounds;
+  return {
+    tag: 'rect',
+    attributes: {
+      x: x - gap, y: y - gap, width: width + gap * 2, height: height + gap * 2,
+      rx: Math.min(8, Math.min(width, height) / 2 + gap), class: 'picture-focus',
+    },
+  };
+}
+
 /** The Buttons editor's mode and selected control (macOS
  * `ViewLogic.mappingEditor`, pinned by view/mapping-editor.json): the
  * picture when Show as list is off, a picture exists and it draws every

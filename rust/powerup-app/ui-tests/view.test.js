@@ -9,7 +9,7 @@ import {
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, pluginGroups, pluginProblem, shownProfiles,
   profilesFolderView, showsPairing, padProfileLine, padProfileRows,
   meterFraction, pairingLine, METER_CAPTION,
-  PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
+  PROFILE_TABS, pictureControls, pictureArt, pictureBody, pictureLabel, pictureFocus, mappingEditor, promptEditor, PROMPT_STARTERS,
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
   remoteTargetRows, remoteWorkspaceRows, workspaceName,
   activityRows, ACTIVITY_EMPTY,
@@ -433,8 +433,8 @@ test('the pairing line and the meter caption say what they do', () => {
   assert.match(METER_CAPTION, /nothing is recorded or kept/);
 });
 
-test('the button editor’s picture shows only the profile’s own controls (DESIGN v2.54)', () => {
-  const shape = (controlId) => ({ controlId, shape: 'circle', x: 0, y: 0, width: 10, height: 10, label: controlId });
+test('the button editor’s picture shows only the profile’s own controls (DESIGN v2.54, v2.73)', () => {
+  const shape = (controlId) => ({ controlId, hit: { geometry: { kind: 'circle', cx: 5, cy: 5, r: 5 } }, label: controlId });
   const profile = {
     id: 'keyboard',
     controls: [{ id: 'f13' }, { id: 'f14' }],
@@ -450,6 +450,53 @@ test('the button editor’s picture shows only the profile’s own controls (DES
   assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });
 
+
+test('picture art is drawn in its roles as classes (DESIGN v2.73 C)', () => {
+  const base = {
+    fill: null, stroke: null, strokeWidth: 0, opacity: 1, fillOpacity: 1, strokeOpacity: 1, dash: [],
+    roundCaps: false, roundJoins: false, tag: null, controlId: null,
+  };
+  const path = pictureArt({
+    ...base, geometry: { kind: 'path', d: 'M 0 0 L 1 1 Z' }, fill: 'shellLight', stroke: 'line', strokeWidth: 1.2,
+    strokeOpacity: 0.55, dash: [4, 3], roundCaps: true,
+  });
+  assert.equal(path.tag, 'path');
+  assert.deepEqual(path.attributes, {
+    d: 'M 0 0 L 1 1 Z', 'stroke-width': 1.2, 'stroke-opacity': 0.55, 'stroke-dasharray': '4 3',
+    'stroke-linecap': 'round', class: 'pic-fill-shell-light pic-stroke-line',
+  });
+  const ring = pictureArt({ ...base, geometry: { kind: 'circle', cx: 1, cy: 2, r: 3 }, stroke: 'keyStroke', strokeWidth: 1, opacity: 0.6 }, 'picture-shape');
+  assert.deepEqual(ring, {
+    tag: 'circle',
+    attributes: { cx: 1, cy: 2, r: 3, fill: 'none', 'stroke-width': 1, opacity: 0.6, class: 'picture-shape pic-stroke-key-stroke' },
+  }, 'no fill is fill="none", never SVG’s black; the opacity only when it isn’t 1');
+  const plate = pictureArt({ ...base, geometry: { kind: 'rect', x: 1, y: 2, width: 3, height: 4, rx: 2 }, fill: 'well', tag: 'deck' });
+  assert.equal(plate.tag, 'rect');
+  assert.equal(plate.attributes.ry, 2, 'round corners both ways');
+  const light = pictureArt({ ...base, geometry: { kind: 'ellipse', cx: 0, cy: 0, rx: 2, ry: 1 }, fill: 'accent', tag: 'lightbar' });
+  assert.equal(light.tag, 'ellipse');
+  assert.equal(light.attributes.class, 'pic-fill-accent pic-lightbar', 'CSS recolours the light bar');
+});
+
+test('a keycap is drawn only with its key, and labels and rings sit on the control', () => {
+  const picture = { body: [{ controlId: null }, { controlId: 'f13' }, { controlId: 'f21' }] };
+  assert.deepEqual(pictureBody(picture, ['f13']), [{ controlId: null }, { controlId: 'f13' }]);
+  assert.deepEqual(pictureBody(null, []), []);
+  const control = {
+    labelX: 10, labelY: 20, labelSize: 8.5, labelOpacity: 1,
+    hit: { geometry: { kind: 'path', d: 'M 0 0 Z' } }, bounds: { x: 4, y: 5, width: 20, height: 10 },
+  };
+  assert.deepEqual(pictureLabel(control), {
+    x: 10, y: 20, class: 'picture-label', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 8.5,
+  });
+  assert.equal(pictureLabel({ ...control, labelOpacity: 0.75 }).opacity, 0.75);
+  assert.deepEqual(pictureFocus(control), {
+    tag: 'rect', attributes: { x: 1, y: 2, width: 26, height: 16, rx: 8, class: 'picture-focus' },
+  });
+  assert.deepEqual(pictureFocus({ ...control, hit: { geometry: { kind: 'circle', cx: 3, cy: 4, r: 5 } } }), {
+    tag: 'circle', attributes: { cx: 3, cy: 4, r: 8, class: 'picture-focus' },
+  }, 'a 3-unit gap around a round control');
+});
 test('test mode lights a key on its own profile and a pad only on the slot’s (DESIGN v2.55)', () => {
   const down = ['keyboard/f13', 'r2'];
   assert.equal(isTestHeld('keyboard', 'f13', 'dualsense', down), true, 'a key matches its hold id');

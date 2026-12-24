@@ -127,17 +127,32 @@ fn profile_picture_cases() {
         let picture = built_in_picture(id);
         let actual = picture.as_ref().map_or(Value::Null, |picture| {
             let json = serde_json::to_value(picture).unwrap();
-            let ids: Vec<Value> = json["controls"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|control| control["controlId"].clone())
-                .collect();
+            let column = |key: &str| -> Vec<Value> {
+                json["controls"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|control| control[key].clone())
+                    .collect()
+            };
+            let tagged = |tag: &str| {
+                json["body"].as_array().map_or(0, |body| {
+                    body.iter().filter(|art| art["tag"] == tag).count()
+                })
+            };
+            // The canvases are whole numbers; the table writes them so.
+            let whole = |value: f32| {
+                assert_eq!(value.fract(), 0.0, "{file} case {:?}", case.name);
+                value as i64
+            };
             serde_json::json!({
-                "width": json["width"],
-                "height": json["height"],
-                "bodyParts": json["body"].as_array().map_or(0, Vec::len),
-                "controlIds": ids,
+                "width": whole(picture.width),
+                "height": whole(picture.height),
+                "bodyArt": json["body"].as_array().map_or(0, Vec::len),
+                "lightBarArt": tagged("lightbar"),
+                "deckArt": tagged("deck"),
+                "controlIds": column("controlId"),
+                "labels": column("label"),
             })
         });
         assert_eq!(

@@ -311,9 +311,9 @@ final class ViewLogicTests: XCTestCase {
         XCTAssertTrue(ViewLogic.inputMeterCaption.contains("nothing is recorded or kept"))
     }
 
-    // MARK: - The button editor's picture (DESIGN v2.54)
+    // MARK: - The button editor's picture (DESIGN v2.54, v2.73)
 
-    func testTheMacKeysPictureLeavesOutF21ToF24AndCropsTheEmptyRow() throws {
+    func testTheMacKeysPictureLeavesOutF21ToF24AndShortensTheDeck() throws {
         let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: DeviceProfile.keyboardID))
         let shown = DeviceProfile.keyboard.controls.filter(\.isReachableOnMac).map(\.id)
         XCTAssertEqual(shown.count, 8, "macOS hears F13–F20 only")
@@ -322,17 +322,67 @@ final class ViewLogicTests: XCTestCase {
                                              controlIDs: shown, picked: nil, listChosen: false)
         XCTAssertEqual(editor.mode, .picture, "keys the picture draws but macOS hides don't stop it")
         XCTAssertEqual(editor.selected, "f13")
-        let height = ViewLogic.pictureHeight(picture, drawn: shown)
-        XCTAssertLessThan(height, picture.height, "the F21–F24 row is cropped")
-        let lastDrawn = picture.controls.filter { shown.contains($0.controlID) }.map { $0.y + $0.height }.max() ?? 0
-        XCTAssertGreaterThan(height, lastDrawn, "the bottom margin stays")
-        XCTAssertEqual(ViewLogic.pictureHeight(picture, drawn: picture.controls.map(\.controlID)), picture.height)
+
+        let cropped = ViewLogic.croppedPicture(picture, drawn: shown)
+        XCTAssertEqual(cropped.controls.map(\.controlID), shown)
+        XCTAssertFalse(cropped.body.contains { ["f21", "f22", "f23", "f24"].contains($0.controlID ?? "") },
+                       "the last row's keycaps go with their keys")
+        XCTAssertEqual(cropped.body.filter { $0.controlID != nil }.count, 8 * 5, "five pieces per keycap")
+        // The crop is one row: from the bottom of F21's keycap to F17's.
+        func keycapBottom(_ id: String) -> CGFloat {
+            picture.body.filter { $0.controlID == id }.map(\.bounds.maxY).max() ?? 0
+        }
+        let crop = keycapBottom("f21") - keycapBottom("f17")
+        XCTAssertGreaterThan(crop, 40)
+        XCTAssertEqual(cropped.height, picture.height - crop, accuracy: 0.01)
+        // Every deck plate is that much shorter, so it keeps its margin
+        // under F17–F20 as it had under F21–F24.
+        let decks = zip(picture.body.filter { $0.tag == .deck }, cropped.body.filter { $0.tag == .deck })
+        XCTAssertEqual(Array(decks).count, 5)
+        for (whole, shorter) in decks {
+            guard case .rect(let before, _) = whole.geometry, case .rect(let after, _) = shorter.geometry else {
+                return XCTFail("a deck plate is a rect")
+            }
+            XCTAssertEqual(after.minY, before.minY)
+            XCTAssertEqual(after.height, before.height - crop, accuracy: 0.01)
+            XCTAssertEqual(shorter.bounds.maxY, whole.bounds.maxY - crop, accuracy: 0.01)
+        }
+        let innerDeck = try XCTUnwrap(cropped.body.filter { $0.tag == .deck }.last)
+        XCTAssertGreaterThan(innerDeck.bounds.maxY, keycapBottom("f17"), "the deck still holds the keys")
+        XCTAssertLessThanOrEqual(cropped.body.map(\.bounds.maxY).max() ?? 0, cropped.height,
+                                 "nothing hangs below the cropped canvas")
+        XCTAssertEqual(ViewLogic.croppedPicture(picture, drawn: picture.controls.map(\.controlID)), picture,
+                       "every key drawn: nothing cropped")
     }
 
     func testAGamepadPictureKeepsItsWholeCanvas() throws {
+        for id in [DeviceProfile.dualSenseID, DeviceProfile.xboxID, DeviceProfile.genericGamepadID] {
+            let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: id))
+            let all = picture.controls.map(\.controlID)
+            XCTAssertEqual(ViewLogic.croppedPicture(picture, drawn: all), picture,
+                           "\(id): the grips reach below the controls and are never cropped")
+        }
+    }
+
+    func testTheDualSensePictureHasTwoLightBarStripsAndCentredLabels() throws {
         let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: DeviceProfile.dualSenseID))
-        XCTAssertEqual(ViewLogic.pictureHeight(picture, drawn: DeviceProfile.dualSense.controls.map(\.id)),
-                       picture.height, "the grips reach below the controls and are never cropped")
+        XCTAssertEqual(picture.body.filter { $0.tag == .lightbar }.count, 2)
+        XCTAssertEqual(picture.width, 520)
+        for control in picture.controls {
+            XCTAssertGreaterThan(control.labelSize, 0, control.controlID)
+            XCTAssertEqual(control.hit.fill, .keyFill, control.controlID)
+            XCTAssertEqual(control.hit.stroke, .keyStroke, control.controlID)
+            XCTAssertEqual(control.bounds, control.hit.bounds)
+            if case .path(let segments) = control.hit.geometry {
+                XCTAssertFalse(segments.isEmpty, "\(control.controlID)'s path crossed the bridge")
+            }
+        }
+        // Create and Options are labelled beside their slanted pills, so
+        // the words never run over the pill's edge (#299).
+        for id in ["create", "options"] {
+            let control = try XCTUnwrap(picture.controls.first { $0.controlID == id })
+            XCTAssertFalse(control.bounds.insetBy(dx: -2, dy: 0).contains(control.labelCenter), id)
+        }
     }
 
     func testARegisteredDeviceHasNoPictureSoItsEditorIsTheList() {
