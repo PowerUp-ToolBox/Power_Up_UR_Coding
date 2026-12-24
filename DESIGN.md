@@ -7766,7 +7766,8 @@ code, used on Linux too, as `StdProcesses` already is.
   - `Welcome { connection }` becomes `Welcome`, which the runtime answers
     at once, in the same poll, with `ReadBack::welcome(connection, &snapshot)`;
   - `DeliverIntent`, `DeliverRegistration`, `DeliverControl` and
-    `DeviceGone` are dropped (ADR 0014 point 5);
+    `DeviceGone` are dropped (ADR 0014 point 5); **superseded by v2.63 A**:
+    they are kept, the first three for the current generation only;
   - the plugin token is never set.
   Events from `sync`, `restart` and `stop` wait in `pending` for the next
   `poll`.
@@ -7774,7 +7775,8 @@ code, used on Linux too, as `StdProcesses` already is.
   `[ServerMessage::Status(app_status), ServerMessage::Session(..)]`, with
   `tokens: 0` and the config's control mode. **Differs from macOS:**
   nothing is broadcast after the welcome (no status, session or
-  transcript messages), and intents aren't acted on.
+  transcript messages), and intents aren't acted on. **Superseded by
+  v2.63 B and C.**
 - `pub fn placed_path(path: &str) -> Option<PlacedPath>` (macOS
   `PlacedPath.place`, HK-398):
   - `None` for a blank path;
@@ -7882,7 +7884,8 @@ code, used on Linux too, as `StdProcesses` already is.
   - Everything is drawn with textContent, and no `ui/*.js` file holds a
     URL (`no_socket.rs` forbids `http://`, `https://` and `innerHTML`), so
     there is no curl example. The token isn't shown (macOS shows it with
-    Copy and Copy curl Test).
+    Copy and Copy curl Test). **Superseded by v2.63 E**: the token is shown
+    read-only, with Copy.
 - `view.js`: pure `readBackRows(settings)`, `hookStatusLabel(hooks)` and
   `focusChip(status)`. `headerChips` puts the focus chip after the mode
   chip, as macOS's `TopInfoBar` does, so `app.js` draws it with the other
@@ -8131,7 +8134,8 @@ broadcasts `.transcript(entry)`; Tauri's `append` still saves to the
 store and sends `UiEvent::Entry`. `restorePersistedTranscript` and the
 Tauri `show_project` restore still run. Restored history is not broadcast
 on macOS (it never was), and the Tauri app sends protocol clients nothing
-after the welcome (ADR 0014). Remote unfocused replies still go to the
+after the welcome (ADR 0014; **superseded by v2.63 C**: it broadcasts the
+status, the session and each new entry, as macOS does). Remote unfocused replies still go to the
 transcript.
 
 **F. Error notes in the feed (core addition).**
@@ -8724,3 +8728,173 @@ media key keeps playing music and changing the volume.
 4. X11 and Windows: change a media key's action in Buttons while holding
    an F13 pedal or a mapped Play/Pause, and while a reply plays; the
    window and the tray keep answering.
+
+# v2.63 addendum — Protocol clients drive the Windows and Linux app (#273)
+
+Issue #273, ADR 0017. It builds on v2.15 (the listener), v2.25 to v2.27
+(registered devices, trust, `deviceState`), v2.58 (read-back) and v2.60
+D (the stored-else-file-default rule). It supersedes ADR 0014 point 5,
+v2.58 C's "dropped" bullet, v2.58 E's "The token isn't shown" and v2.59 E's
+"sends protocol clients nothing after the welcome". Nothing changes in the
+core, the FFI, Swift or the wire protocol, and there is no new dependency.
+**The change:** on Windows and Linux a protocol client's intents run, it
+hears the status, the session and the transcript, and a device it
+registers is a Controller candidate, as on macOS.
+
+**A. `readback.rs`.** `ReadBack` stays the one listener owner.
+
+- `ReadBackEvent` gains `Intent(Intent)`, `Registration { connection,
+  profile: Box<ProfileFile> }`, `Control { connection, profile_id,
+  control_id, phase }` and `DeviceGone(ConnectionId)`.
+- `carry_out` keeps `DeliverIntent`, `DeliverRegistration` and
+  `DeliverControl` only when their generation is the listener's, the rule
+  `DeliverHook` has. It keeps `DeviceGone` whatever the generation (v2.26 D).
+- New: `broadcast(&ServerMessage)`, `device_state(connection,
+  &DeviceState)` and `untrusted_hold(connection)`, each carrying out the
+  listener's effects at once.
+- The plugin token stays empty: this app launches no plugins. Scripts say
+  hello with the listener token.
+
+**B. Intents.** `drain_read_back` hands `Intent(i)` to `protocol_intent`
+(macOS `handleProtocolIntent`).
+
+- `BeginVoiceCapture` and `EndVoiceCapture` are dropped, a second gate
+  after `intent_for_protocol_name`, which never yields them.
+- Every other intent goes through `deliver`, then `carry_out`, as a pad's
+  press does. No press is open, so it makes no activity line (v2.57).
+  Error notes outside a press still make their feed line (v2.59 F).
+- `sendDraft` still reaches the web view as `UiEvent::SendDraft`.
+- `showWindow` does nothing, from a client as from a pad: the runtime has
+  no window event for it.
+
+**C. Broadcasts** (macOS `updateStatus`, `broadcastSessionIfChanged`,
+`appendEntry`).
+
+- `update_status` broadcasts `ServerMessage::Status(app_status())` when it
+  differs from `broadcast_status`, the last one sent.
+- `finish` calls `broadcast_session_if_changed`: the `SessionMessage` the
+  snapshot builds (`session_message()`, `tokens: 0`, the config's control
+  mode), sent when it differs from `broadcast_session`.
+- `append_note` broadcasts `ServerMessage::Transcript(entry)` for every new
+  entry. Restored history is not broadcast.
+- The welcome snapshot is `[Status(broadcast_status), Session(broadcast_session)]`
+  (each the live value until the first send): what clients last heard. So
+  the next change reaches every client once, the new one included.
+- With no authenticated client `Listener::broadcast` sends nothing.
+
+**D. Registered devices** (macOS `ControllerService.addRegisteredDevice`,
+`registeredControl`, `selectActive`; `AppState.sendDeviceStates`).
+
+- **The table.** `registered: BTreeMap<ConnectionId, ScriptDevice { id,
+  display_name, file, order, down }>`, and `registered_profiles`, every
+  profile file a registration brought this run, by id, in memory only.
+- **Registration.** Registering again on the same connection replaces the
+  device. The id is `slots::connection_identity("Registered", profile id,
+  taken)`: `Registered/<id>`, or `#N` for a second instance, whose name
+  gets " N" (macOS keeps the plain name). Then the slot is synced, the
+  status updated (which sends `deviceState`) and Settings told.
+- **The slot.** `sync_slot` adds a registered device to the candidates
+  only while `controllerDeviceId` is its id. Automatic never picks one, so
+  a slot with only a script connected stays empty (`noController`).
+  `connected_devices()` (the pads, then the registered devices, newest
+  first) feeds the Controller picker, the chip and the pinned-away note.
+  A pinned registered device that is away is named by the profile it
+  brought.
+- **Controls.** A `Control` is ignored unless its connection's device is in
+  the slot and the control is one of its profile's. Repeats are dropped
+  through `down`, which every slot change clears. The action is
+  `effective_mapping_with(config, profile, Some(registration's
+  defaultMapping))[control]`, else `none`: the stored mapping as a whole,
+  else the registration's layout as a whole (v2.60 D). **Differs from
+  macOS**, whose v2.26 B falls back per control. The two differ only when a
+  stored mapping lacks a control the layout has, and Buttons' first edit
+  stores the whole layout.
+- **`slot_press`**, shared with a pad's `ControllerEvent::Control`: test
+  mode reports the press first (v2.55). Then, for a registered device, a
+  began hold action (`Action::is_hold`) whose profile isn't in
+  `trustedDeviceProfiles` calls `untrusted_hold(connection)` and records
+  the press as `ActivityStep::Refused { UNTRUSTED_HOLD }`, "may not start
+  the microphone — allow it in Settings → Devices". No hold starts. Then
+  the hold rule and `dispatch_press`, as before.
+- **Gone.** `DeviceGone` removes the device, syncs the slot (a hold it
+  owned ends with what was said, story 8; a key's hold stays), updates the
+  status and tells Settings. Install Hooks' restart stops the listener, so
+  every device leaves, as on macOS `restartListener`.
+- **`deviceState`.** `send_device_states(haptic)` runs from
+  `update_status`, and from `haptic()` while a registered device holds the
+  slot and `hapticsEnabled` is on (nothing rumbles on the host then). It is
+  memoized on `(slot connection, status, light_color(status,
+  lightEnabled), connections)`; a cue always sends. The device in the slot
+  gets the light and the cue; any other gets `[0,0,0]` and none.
+- **Profiles and names.** `own_profile(id)`: a connected registration's
+  file (the newest), else a profiles-folder file's, else
+  `registered_profiles`. It gives `control_name` ("Pedal" in the feed), the
+  `SetAction` seed and a pad's file fallback. `profiles()` lists the
+  built-ins, then the files, then each connected registration's profile
+  (`source: "registered"`, `inUse` when slotted, no picture), and a file
+  whose id a connected registration holds gives up its tab. Built-in ids
+  can't be registered (the core's `registerDevice` rule).
+- `plugins()` fills `InventoryInput.registered`, so Plugins lists each
+  device as "Registered by a connected script · connection N".
+
+**E. IPC and the window.**
+
+- `UiCommand::SetDeviceTrust { profile, trusted }` runs
+  `inventory::set_device_trusted`, saves and tells Settings.
+- `UiSettings.registered_devices: Vec<UiRegisteredDevice { profile_id,
+  name, connected, trusted }>`: connected devices by profile id, newest
+  first, then trusted ones that aren't connected (macOS
+  `RegisteredDevicesSection.rows`).
+- `UiControllerChoice.registered`. "Pair a Controller" shows while no
+  connected choice is a paired one (`view.js` `showsPairController`).
+- `UiReadBack.token`: the listener token, null when empty. Read-back shows
+  it in a read-only field with Copy (`navigator.clipboard`; where that is
+  refused, the field is selected for copying by hand) and a line that it
+  lets a local program send prompts and approve permissions. textContent
+  and `value` only, no URL, so `no_socket.rs` still passes.
+- `settings.js` Devices: Devices, **Registered Devices**, Pedals and Macro
+  Keys, Media Keys, as on macOS. Registered Devices has macOS's explainer,
+  "No device is registered right now." when empty, and per row the name,
+  the profile id (with " — not connected" when it isn't) and a "May start
+  the microphone" switch. A trusted row that isn't connected also has
+  **Remove**, which sends `setDeviceTrust` false. Removing a live
+  connection isn't offered: the core's `Listener` has no public disconnect
+  (ADR 0017).
+- `view.js`: pure `registeredDeviceRows(settings)`, `showsPairController`
+  and `readBackRows`' `token` and `tokenNote`.
+
+**F. Tests.** Hermetic: sandboxed hooks hosts, mock sockets, or the
+loopback host on `free_port()` (never 48738); no real claude, cmux or
+PowerUp.
+
+- `rust/powerup-app/tests/protocol.rs`: intents (toggleTTS, approve with a
+  pending permission, remote sendPrompt and approve, beginVoiceCapture
+  refused), status and session broadcasts once each, the transcript
+  broadcast, a registered device inert until picked, the ordinal and
+  re-registration, the trust gate and `untrusted_device`, de-dup, a stored
+  mapping over the layout, foreign and unknown controls, device gone
+  mid-hold (a key's hold survives), `deviceState` (dark, memoized, the cue,
+  light and haptics off), the rows and the saved `trustedDeviceProfiles`,
+  Plugins, Install Hooks dropping devices, the token, a real WebSocket
+  client on the loopback host, and `docs/examples/fake-pedal.py` driving
+  the app (skipped without Python, except on CI; the CI app job now sets
+  Python up).
+- `readback.rs`: `carry_out` drops stale `Deliver*` and keeps every
+  `DeviceGone`. `tests/readback.rs`: a welcomed client's intent runs.
+- `ipc.rs`: `setDeviceTrust`, `UiRegisteredDevice`,
+  `UiControllerChoice.registered`, `UiReadBack.token`.
+- Node `view.test.js`: `registeredDeviceRows`, `showsPairController`, the
+  token row.
+- Ledger: HK-441.
+
+**G. Left for the maintainer.** Run `fake-pedal.py` against the real app
+on Windows 11 and Ubuntu (deb and AppImage), `docs/community-testing.md`
+"Registered device checks":
+
+1. Pick Fake Pedal in the Controller menu.
+2. A press is refused, with the feed line and an `untrusted_device`
+   printed, until it is allowed.
+3. Once allowed, a held press records; Ctrl-C mid-hold ends the capture.
+4. A `sendPrompt` intent client sends a prompt.
+5. Copy in Read-back on WebKitGTK: the token reaches the clipboard, or the
+   field is selected.
