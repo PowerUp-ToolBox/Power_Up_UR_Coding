@@ -94,12 +94,18 @@ the presses and releases of its controls.
 python3 docs/examples/fake-pedal.py <listener token> [port]
 ```
 
-The token is in **Settings → Remote → Read-back**.
+The token is in **Settings → Remote → Read-back**, with a Copy button. The
+script works the same on macOS, Windows and Linux.
 
 - **You stay in charge.** The device joins the Controller menu, but PowerUp
   uses it only once you pick it there. It can't start the microphone until you
-  turn on **May start the microphone** for it (Settings → Devices or
-  Settings → Plugins).
+  turn on **May start the microphone** for it in **Settings → Devices →
+  Registered Devices** (on a Mac also in Settings → Plugins). Its other
+  buttons work without that, since they do no more than their actions.
+- **Registered Devices lists it.** The section shows each connected device,
+  then each one you allowed that isn't connected now. **Remove** on one that
+  isn't connected takes its permission back, so the row goes away. To stop a
+  connected one, quit its script or pick another controller.
 - **It hears the status back.** The device is sent a `deviceState` with the
   status, the light a pad would show and each haptic cue, so a pedal with an
   LED can mirror PowerUp.

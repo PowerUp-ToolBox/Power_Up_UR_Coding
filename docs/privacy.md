@@ -66,6 +66,13 @@ Here is exactly where your data goes:
   POST to it; nothing remote can reach it. This is the same on the Mac,
   Windows and Linux. On Windows and Linux the token comes from the
   system's secure random source the first time PowerUp starts.
+- The same listener serves the [PowerUp protocol](protocol.md). A program on
+  your computer that holds the token can send prompts, approve permissions
+  and change settings, and register a device, on the Mac, Windows and Linux
+  alike. A registered device does nothing until you pick it, and can't start
+  the microphone until you allow it. The token is shown in Settings →
+  Remote → Read-back so you can give it to a script you trust; keep it as
+  private as a password.
 - Claude Code's settings file (`~/.claude/settings.json`, on Windows
   `%USERPROFILE%\.claude\settings.json`) changes only when you click
   **Install Claude Code Hooks** or **Remove Hooks**. Each time PowerUp

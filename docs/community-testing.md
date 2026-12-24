@@ -374,3 +374,31 @@ don't mind changing, set as PowerUp's project folder.
       Install again: it says "Hooks installed", and the old path is gone
       from `settings.json`.
 - [ ] **Remove Hooks**: only PowerUp's entries leave `settings.json`.
+
+### Registered device checks
+
+A script can present itself as a controller (DESIGN v2.63). Run the fake
+pedal on Windows 11 and on Ubuntu (deb and AppImage), with PowerUp
+running: `python3 docs/examples/fake-pedal.py <token> [port]`. Copy the
+token from Settings → Remote → Read-back.
+
+- [ ] The script prints a `welcome`, a `status`, a `session` and a
+      `deviceState` with `"light":"#000000"`. Settings → Devices →
+      Registered Devices lists Fake Pedal, and the Controller menu has it.
+      The status pill doesn't change: Automatic never picks it.
+- [ ] Pick **Fake Pedal** in the Controller menu. The script prints a
+      `deviceState` with the idle light (`#00ff33`).
+- [ ] Press Enter in the script (the pedal goes down), then Enter again.
+      The script prints an `untrusted_device` error, nothing records, and
+      the Activity feed says "Pedal · … may not start the microphone —
+      allow it in Settings → Devices".
+- [ ] Turn on **May start the microphone** for it. Hold the pedal (Enter),
+      speak, release (Enter): it records and sends, and the script prints
+      `listening`, then the other states.
+- [ ] Hold the pedal and press Ctrl-C in the script: the recording ends
+      and what you said is sent. Fake Pedal leaves the Controller menu
+      (it stays listed as "not connected" while it is picked), and its row
+      shows "— not connected" with **Remove**. Remove takes the row away.
+- [ ] Run `websocat ws://127.0.0.1:48738/ws`, say hello with the token, then
+      `{"type":"intent","intent":"sendPrompt","text":"say hi"}`: the prompt
+      is sent, and the client hears `status` and `transcript` messages.

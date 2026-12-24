@@ -260,6 +260,9 @@ never waits for it. If PowerUp isn't running, the hook does nothing and
 says nothing. That is on purpose: a hook must never get in Claude's way.
 The relay reads its port and token from `hook-relay.json`, in
 `%LOCALAPPDATA%\PowerUp` on Windows and `~/.local/share/PowerUp` on Linux.
+Settings → Remote → Read-back shows the token with a Copy button, for
+scripts that use the [PowerUp protocol](protocol.md); there is no Copy curl
+Test there.
 
 Things to know:
 
