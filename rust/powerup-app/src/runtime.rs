@@ -55,7 +55,10 @@ use powerup_core::speech::{spoken_reply, summary_prompt, usable_summary, wants_s
 use powerup_core::status::{derived_is_working, derived_status, model_chip_label, AppStatus};
 use powerup_core::transcript::TranscriptEntry;
 
-use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
+use crate::devices::{
+    pinned_away_note, speaker_back_note, Availability, AvailabilityTracker, NoControllers,
+    NoSpeech, SPEAKER_GONE_NOTE,
+};
 
 use crate::ipc::{
     intent_from_command, Setting, Snapshot, UiAction, UiActivity, UiAudioChoice, UiCommand,
@@ -250,6 +253,11 @@ pub const TEST_SPEAKER_PHRASE: &str = "This is how PowerUp sounds on this speake
 /// running: the web view renews it every second while Settings → Devices
 /// is on screen, so a view that goes away stops the meter on its own.
 pub const METER_LEASE: Duration = Duration::from_secs(3);
+
+/// How long the Output speakers as last listed are trusted (DESIGN v2.66
+/// D): a reply or the test sound after that asks for a new listing, and
+/// so does Settings → Devices while it is on screen.
+pub const OUTPUT_LIST_TTL: Duration = Duration::from_secs(30);
 
 /// The meter's level is read and sent at most this often.
 pub const METER_INTERVAL: Duration = Duration::from_millis(80);
@@ -484,6 +492,16 @@ pub struct Runtime<
     bluetooth_problem: Option<String>,
     /// Why Play Test Sound last failed; cleared when it works.
     speaker_problem: Option<String>,
+    /// The Output slot's speakers (DESIGN v2.66 D) as the app last listed
+    /// them off the lock, and whether a listing has worked yet; when the
+    /// last listing answered; one asked for, and one running.
+    outputs: Vec<AudioDevice>,
+    outputs_known: bool,
+    outputs_listed_at: Option<Instant>,
+    output_listing_due: bool,
+    output_listing_in_flight: bool,
+    /// The chosen speaker's came-and-went notes (HK-046).
+    output_availability: AvailabilityTracker,
     /// The profiles folder as last read (DESIGN v2.60): the kept files and
     /// every problem, the unopenable ones merged in, in name order.
     profile_load: ProfileLoad,
@@ -654,6 +672,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             bluetooth_due: false,
             bluetooth_problem: None,
             speaker_problem: None,
+            outputs: Vec::new(),
+            outputs_known: false,
+            outputs_listed_at: None,
+            output_listing_due: false,
+            output_listing_in_flight: false,
+            output_availability: AvailabilityTracker::default(),
             profile_load: ProfileLoad::default(),
             applied: BTreeMap::new(),
             profiles_folder_available: false,
@@ -874,6 +898,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let effects = self.session.start_session_if_needed(&self.context());
         self.carry_out(effects, &mut out);
         self.sync_listener(&mut out);
+        // The Output speakers are listed at once (DESIGN v2.66 D).
+        self.ask_for_outputs();
         // Remote mode looks for cmux at once, as macOS does at launch.
         if self.is_remote() {
             self.queue_remote_refresh();
@@ -923,9 +949,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             UiCommand::MeterInput { on } => {
                 let now = self.meter_now();
                 if on {
-                    // A new lease (not a renewal) tries a failed device again.
+                    // A new lease (not a renewal) tries a failed device
+                    // again and lists the speakers again (DESIGN v2.66 D).
                     if !self.meter_until.is_some_and(|until| now < until) {
                         self.meter_failed = None;
+                        self.ask_for_outputs();
                     }
                     self.meter_until = Some(now + METER_LEASE);
                 } else {
@@ -1273,6 +1301,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.feed(events, &mut out);
         self.finish(&mut out);
         self.read_meter(&mut out);
+        // Settings → Devices on screen keeps the speakers fresh.
+        if self.meter_until.is_some() {
+            self.want_fresh_outputs();
+        }
         out
     }
 
@@ -1450,9 +1482,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         Instant::now() + self.meter_clock
     }
 
-    /// Moves the meter's clock (its lease and its reads) forward by `by`:
-    /// a test seam, so a test of the lease neither sleeps nor races a busy
-    /// machine.
+    /// Moves the meter's clock (its lease and its reads, and the Output
+    /// list's age, DESIGN v2.66 D) forward by `by`: a test seam, so a test
+    /// of the lease neither sleeps nor races a busy machine.
     pub fn advance_meter_clock(&mut self, by: Duration) {
         self.meter_clock += by;
     }
@@ -1559,6 +1591,99 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     pub fn bluetooth_failed(&mut self, error: String) -> Vec<UiEvent> {
         self.bluetooth_problem = Some(format!("Couldn't open Bluetooth settings: {error}"));
         vec![UiEvent::SettingsChanged]
+    }
+
+    /// A listing of the Output speakers is wanted, for the app to run off
+    /// the lock (it can take a second); taken once, and not while one runs
+    /// (DESIGN v2.66 D).
+    pub fn take_output_listing(&mut self) -> bool {
+        if !std::mem::take(&mut self.output_listing_due) || self.output_listing_in_flight {
+            return false;
+        }
+        self.output_listing_in_flight = true;
+        true
+    }
+
+    /// The app's listing of the Output speakers answered. A failed one
+    /// keeps the list as it was and announces nothing; one that worked
+    /// replaces it, and the chosen speaker's unplug or return is a System
+    /// note in macOS's words (HK-046).
+    pub fn outputs_listed(&mut self, result: PlatformResult<Vec<AudioDevice>>) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        self.output_listing_in_flight = false;
+        self.outputs_listed_at = Some(self.meter_now());
+        let Ok(outputs) = result else {
+            return out;
+        };
+        let changed = !self.outputs_known || outputs != self.outputs;
+        self.outputs = outputs;
+        self.outputs_known = true;
+        self.sync_output();
+        let chosen = self.config.audio_output_uid.clone();
+        let name = chosen.as_deref().and_then(|uid| {
+            self.outputs
+                .iter()
+                .find(|device| device.uid == uid)
+                .map(|device| device.name.clone())
+        });
+        match self
+            .output_availability
+            .check(chosen.as_deref(), name.is_some())
+        {
+            Some(Availability::BecameUnavailable) => {
+                self.append(TranscriptKind::System, SPEAKER_GONE_NOTE, &mut out)
+            }
+            Some(Availability::BecameAvailable) => {
+                let note = speaker_back_note(name.as_deref());
+                self.append(TranscriptKind::System, &note, &mut out);
+            }
+            None => {}
+        }
+        if changed {
+            out.push(UiEvent::SettingsChanged);
+        }
+        out
+    }
+
+    /// Asks for a listing of the speakers, unless one is running: its
+    /// answer is fresh, and is checked against the pick as it is then.
+    fn ask_for_outputs(&mut self) {
+        if !self.output_listing_in_flight {
+            self.output_listing_due = true;
+        }
+    }
+
+    /// Asks for a listing when the speakers as last listed are older than
+    /// [`OUTPUT_LIST_TTL`], or were never listed.
+    fn want_fresh_outputs(&mut self) {
+        let stale = self
+            .outputs_listed_at
+            .is_none_or(|listed| self.meter_now() >= listed + OUTPUT_LIST_TTL);
+        if stale {
+            self.ask_for_outputs();
+        }
+    }
+
+    /// Points the synthesizer at the Output pick before it speaks (HK-045,
+    /// macOS `preferredOutputDeviceID`). A stale list asks for a new one;
+    /// this utterance doesn't wait for it.
+    fn route_output(&mut self) {
+        self.want_fresh_outputs();
+        self.sync_output();
+    }
+
+    /// Points the synthesizer at the chosen speaker when it was last
+    /// listed, else the system default. Also run when the list or the
+    /// pick changes, so an adapter that must prepare a route (Linux's
+    /// private speech-dispatcher, DESIGN v2.66 C) has it ready before the
+    /// next reply.
+    fn sync_output(&mut self) {
+        let uid = self
+            .config
+            .audio_output_uid
+            .as_deref()
+            .filter(|uid| self.outputs.iter().any(|device| device.uid == *uid));
+        self.speech.set_output(uid);
     }
 
     /// Reads the profiles folder again (DESIGN v2.60 B): at start-up and on
@@ -1750,9 +1875,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// Play Test Sound: a fixed phrase through the reply route (the
-    /// synthesizer's speaker), even with spoken replies off. Unlike a
-    /// reply, which says a synthesizer failure once a run, it always says
-    /// why it failed, in Settings → Devices.
+    /// Output pick, DESIGN v2.66 D), even with spoken replies off. Unlike
+    /// a reply, which says a synthesizer failure once a run, it always
+    /// says why it failed, in Settings → Devices.
     fn test_speaker(&mut self, out: &mut Vec<UiEvent>) {
         let voices = self.voices().to_vec();
         let voice = pick_voice(
@@ -1762,6 +1887,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             self.config.tts_voice_id.as_deref(),
         );
         let rate = f64::from(self.config.tts_rate);
+        self.route_output();
         let problem = self
             .speech
             .speak(TEST_SPEAKER_PHRASE, voice.as_deref(), rate)
@@ -2604,12 +2730,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// Speaks `text` in the chosen voice when it fits the language, else
-    /// one that does (the core's `pick_voice`). A synthesizer that fails
-    /// says so once a run, not at every reply.
+    /// one that does (the core's `pick_voice`), on the Output pick. A
+    /// synthesizer that fails says so once a run, not at every reply.
     fn say(&mut self, text: &str, language: Option<&str>, out: &mut Vec<UiEvent>) {
         let voices = self.voices().to_vec();
         let voice = pick_voice(&voices, text, language, self.config.tts_voice_id.as_deref());
         let rate = f64::from(self.config.tts_rate);
+        self.route_output();
         if let Err(error) = self.speech.speak(text, voice.as_deref(), rate) {
             if !std::mem::replace(&mut self.speech_error_shown, true) {
                 let message = format!("Couldn't speak the reply: {error}");
@@ -2636,8 +2763,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         out: &mut Vec<UiEvent>,
     ) -> Vec<SessionEffect> {
         let port = self.config.listener_port;
+        let output = self.config.audio_output_uid.clone();
         for change in changes {
             apply_setting(&mut self.config, change);
+        }
+        // A new Output pick is checked against a fresh list (DESIGN v2.66 D).
+        if self.config.audio_output_uid != output {
+            self.ask_for_outputs();
+            self.sync_output();
         }
         if !self.config.tts_enabled {
             self.cancel_pending_summary();
@@ -2746,7 +2879,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             linux: self.linux_view(),
             plugins: self.plugins(),
             inputs,
-            outputs: Vec::new(),
+            outputs: self
+                .outputs
+                .iter()
+                .map(|device| UiAudioChoice {
+                    uid: device.uid.clone(),
+                    name: device.name.clone(),
+                    is_default: device.is_default,
+                })
+                .collect(),
             voices,
             models: models
                 .into_iter()

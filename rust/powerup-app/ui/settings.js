@@ -4,7 +4,7 @@
 // `updateSettings` command; the rules (which rows, which notes) are
 // view.js's. Text is only ever set as textContent.
 import {
-  controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
+  controllerRows, controllerNote, audioRows, outputNote, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
   linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, profileStatus, pluginGroups, pluginProblem, shownProfiles,
@@ -226,6 +226,7 @@ function devices(settings) {
       row('Input', select('audioInputUid', audioRows(settings.inputs, values.audioInputUid), values.audioInputUid ?? '')),
       inputMeter(),
       row('Output', output),
+      outputNote(settings.outputs, values.audioOutputUid) ? note(outputNote(settings.outputs, values.audioOutputUid), 'settings-problem') : null,
       settings.speakerProblem ? note(settings.speakerProblem, 'settings-problem') : null,
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
