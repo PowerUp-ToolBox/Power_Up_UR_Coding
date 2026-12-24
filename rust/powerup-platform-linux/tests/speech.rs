@@ -1,7 +1,9 @@
 //! The Linux speech adapters' processes for real (#181): a scripted
 //! recorder and a scripted `spd-say`, so the Linux CI runner covers the
-//! software paths with no sound card (TTS to a null output). Unix only:
-//! the scripts are `sh`.
+//! software paths with no sound card (TTS to a null output). The Output
+//! slot's speaker (#276) runs against a scripted `pactl` and a scripted
+//! `speech-dispatcher`, its files in a temp folder: never the real runtime
+//! dir, never the person's own daemon. Unix only: the scripts are `sh`.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -183,4 +185,187 @@ fn speaking_runs_spd_say_until_it_is_said_and_stop_cancels_the_queue() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(!voice.is_speaking(), "blank text says nothing");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The speakers come from pactl; a pick starts one private daemon on that
+/// sink, and `spd-say` (its speech and its `-C` cancel) goes to it.
+#[test]
+fn a_picked_speaker_gets_its_own_speech_dispatcher() {
+    let _turn = turn();
+    let dir = folder("speaker");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+    let said = dir.join("said");
+    let started = dir.join("started");
+    let pids = dir.join("pids");
+    let run_dir = dir.join("run");
+    let pactl = script(
+        &dir,
+        "pactl",
+        "case \"$1\" in\n  get-default-sink) echo bluez_output.AA ;;\n  list) printf 'Sink #1\\n\\tName: alsa_output.pci\\n\\tDescription: Built-in Audio\\nSink #2\\n\\tName: bluez_output.AA\\n\\tDescription: Headphones\\n' ;;\n  *) exit 1 ;;\nesac",
+    );
+    // Records its arguments and speaker, then makes its socket a moment
+    // later (as a starting daemon does) and runs until it is stopped.
+    let daemon = script(
+        &dir,
+        "speech-dispatcher",
+        &format!(
+            "echo \"$* PULSE_SINK=$PULSE_SINK\" >> '{started}'\necho $$ >> '{pids}'\nsock=''\nwhile [ $# -gt 0 ]; do [ \"$1\" = -S ] && sock=\"$2\"; shift; done\nsleep 0.3\ntouch \"$sock\"\nexec sleep 30",
+            started = started.display(),
+            pids = pids.display()
+        ),
+    );
+    let spd = script(
+        &dir,
+        "spd-say",
+        &format!(
+            "echo \"$* SPEECHD_ADDRESS=${{SPEECHD_ADDRESS:-none}}\" >> '{said}'\ncase \"$1\" in\n  -C) ;;\n  *) exec sleep 30 ;;\nesac",
+            said = said.display()
+        ),
+    );
+    let socket = run_dir.join(format!("speechd-{}.sock", std::process::id()));
+    let routed = format!("SPEECHD_ADDRESS=unix_socket:{}", socket.display());
+    let mut voice =
+        SpeechDispatcher::with_programs(spd.clone(), Some(daemon), Some(pactl), run_dir.clone());
+
+    let outputs = voice.outputs().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        outputs
+            .iter()
+            .map(|d| (d.uid.as_str(), d.name.as_str(), d.is_default))
+            .collect::<Vec<_>>(),
+        [
+            ("alsa_output.pci", "Built-in Audio", false),
+            ("bluez_output.AA", "Headphones", true)
+        ]
+    );
+
+    // Nothing picked: the person's own daemon, as before.
+    voice
+        .speak("one", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    voice.set_output(None);
+    wait_until("the first utterance", || lines(&said).len() == 1);
+    assert_eq!(lines(&said)[0], "-w -r 0 -- one SPEECHD_ADDRESS=none");
+    assert!(!started.exists(), "no daemon of its own");
+
+    // A pick starts one daemon on that sink. Until its socket is there,
+    // a reply goes to the default speaker rather than waiting.
+    voice.set_output(Some("bluez_output.AA"));
+    voice
+        .speak("early", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the early utterance", || {
+        lines(&said).iter().any(|line| line.contains(" early "))
+    });
+    assert!(
+        lines(&said).contains(&String::from("-w -r 0 -- early SPEECHD_ADDRESS=none")),
+        "{:?}",
+        lines(&said)
+    );
+    voice.stop();
+    wait_until("the daemon's socket", || socket.exists());
+    assert_eq!(
+        lines(&started),
+        [format!(
+            "-s -c unix_socket -S {} -P {} -t 300 PULSE_SINK=bluez_output.AA",
+            socket.display(),
+            run_dir
+                .join(format!("speechd-{}.pid", std::process::id()))
+                .display()
+        )]
+    );
+    let before = lines(&said).len();
+    voice
+        .speak("two", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the routed utterance", || lines(&said).len() == before + 1);
+    voice.stop();
+    let said_now = lines(&said);
+    assert_eq!(said_now[before], format!("-w -r 0 -- two {routed}"));
+    assert_eq!(
+        said_now.last().map(String::as_str),
+        Some(format!("-C {routed}").as_str()),
+        "the cancel goes to the same daemon"
+    );
+
+    // The same pick again keeps it; another one restarts it.
+    voice.set_output(Some("bluez_output.AA"));
+    assert_eq!(lines(&started).len(), 1);
+    voice.set_output(Some("alsa_output.pci"));
+    wait_until("the second daemon", || lines(&started).len() == 2);
+    assert!(lines(&started)[1].ends_with("PULSE_SINK=alsa_output.pci"));
+    let first_pid = lines(&pids).first().cloned().unwrap_or_default();
+    assert!(!alive(&first_pid), "the first daemon was stopped");
+
+    // System Default stops it.
+    wait_until("the second socket", || socket.exists());
+    voice.set_output(None);
+    assert!(!socket.exists(), "its socket is cleaned up");
+    let second_pid = lines(&pids).get(1).cloned().unwrap_or_default();
+    assert!(!alive(&second_pid));
+    let before = lines(&said).len();
+    voice
+        .speak("three", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the third utterance", || lines(&said).len() == before + 1);
+    assert_eq!(
+        lines(&said)[before],
+        "-w -r 0 -- three SPEECHD_ADDRESS=none"
+    );
+
+    // Dropping the voice stops its daemon.
+    voice.set_output(Some("bluez_output.AA"));
+    wait_until("the third daemon", || lines(&pids).len() == 3);
+    let third_pid = lines(&pids).get(2).cloned().unwrap_or_default();
+    assert!(alive(&third_pid));
+    drop(voice);
+    assert!(!alive(&third_pid), "drop stops the daemon");
+    assert!(!socket.exists());
+
+    // No speech-dispatcher to start: a pick still speaks, on the default.
+    let mut fallback = SpeechDispatcher::with_programs(
+        spd,
+        Some(dir.join("no-such-speech-dispatcher")),
+        None,
+        run_dir,
+    );
+    assert_eq!(fallback.outputs(), Ok(Vec::new()), "no pactl: no list");
+    fallback.set_output(Some("bluez_output.AA"));
+    let before = lines(&said).len();
+    fallback
+        .speak("four", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the fallback utterance", || {
+        lines(&said).len() == before + 1
+    });
+    assert_eq!(lines(&said)[before], "-w -r 0 -- four SPEECHD_ADDRESS=none");
+    fallback.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whether the process with this pid is still running.
+fn alive(pid: &str) -> bool {
+    !pid.is_empty()
+        && std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
 }
