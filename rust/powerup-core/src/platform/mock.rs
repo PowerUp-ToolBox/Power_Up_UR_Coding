@@ -117,18 +117,23 @@ impl ControllerHost for MockControllers {
     }
 }
 
-/// A microphone that hands back `samples` when stopped.
+/// A microphone that hands back `samples` when stopped. `fail_devices`
+/// makes every listing fail with that text.
 #[derive(Debug, Default)]
 pub struct MockAudioInput {
     pub devices: Vec<AudioDevice>,
     pub samples: Vec<f32>,
     pub fail_start: Option<String>,
+    pub fail_devices: Option<String>,
     pub calls: Vec<Call>,
 }
 
 impl AudioInput for MockAudioInput {
     fn devices(&self) -> PlatformResult<Vec<AudioDevice>> {
-        Ok(self.devices.clone())
+        match &self.fail_devices {
+            Some(detail) => Err(PlatformError::Failed(detail.clone())),
+            None => Ok(self.devices.clone()),
+        }
     }
     fn start(&mut self, device_uid: Option<&str>, sample_rate: u32) -> PlatformResult<()> {
         self.calls.push(Call::CaptureStart {

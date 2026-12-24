@@ -2729,12 +2729,86 @@ fn the_microphones_are_listed_once_and_again_on_a_new_meter_lease() {
 /// can show one that is connected but not in the slot (DESIGN v2.72 A).
 #[test]
 fn each_controller_choice_names_its_profile() {
+    const XBOX: &str = "xbox/Xbox Wireless Controller";
     let mut runtime = runtime("choice-profile", |_| {});
-    connect(&mut runtime, "gamepad/DualSense Wireless Controller");
+    connect(&mut runtime, FIRST);
+    connect_device(
+        &mut runtime,
+        ConnectedDevice {
+            id: XBOX.to_owned(),
+            profile_id: String::from("xbox"),
+            display_name: String::from("Xbox Wireless Controller"),
+            ..Default::default()
+        },
+    );
     let rows = runtime.settings(Vec::new()).controllers;
-    let pad = rows
-        .iter()
-        .find(|row| row.id == "gamepad/DualSense Wireless Controller")
-        .unwrap_or_else(|| panic!("the pad is listed: {rows:?}"));
-    assert_eq!(pad.profile.as_deref(), Some("dualsense"));
+    let row = |id: &str| {
+        rows.iter()
+            .find(|row| row.id == id)
+            .unwrap_or_else(|| panic!("{id} is listed: {rows:?}"))
+    };
+    let (slot, other) = if row(FIRST).active {
+        (row(FIRST), row(XBOX))
+    } else {
+        (row(XBOX), row(FIRST))
+    };
+    assert!(
+        slot.active && !other.active,
+        "one pad is in the slot: {rows:?}"
+    );
+    assert!(other.connected, "the other is connected: {rows:?}");
+    assert_eq!(row(FIRST).profile.as_deref(), Some("dualsense"));
+    assert_eq!(
+        row(XBOX).profile.as_deref(),
+        Some("xbox"),
+        "the pad that may be out of the slot names its own profile"
+    );
+}
+
+/// A first listing that fails serves no microphones; it isn't tried again
+/// per build, and the next meter lease that lists them tells the window
+/// (DESIGN v2.72 H.3).
+#[test]
+fn a_failed_first_microphone_listing_is_retried_by_a_new_meter_lease() {
+    let mut runtime = runtime("inputs-first-fails", |_| {});
+    runtime.audio.fail_devices = Some(String::from("pactl is not running"));
+    runtime.audio.devices = vec![mic("a")];
+    let uids = |runtime: &mut Test| -> Vec<String> {
+        runtime
+            .settings(Vec::new())
+            .inputs
+            .into_iter()
+            .map(|input| input.uid)
+            .collect()
+    };
+    assert!(
+        uids(&mut runtime).is_empty(),
+        "a failed listing serves none"
+    );
+
+    runtime.audio.fail_devices = None;
+    assert!(
+        uids(&mut runtime).is_empty(),
+        "a later build doesn't list them again"
+    );
+
+    let opened = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(
+        opened
+            .iter()
+            .any(|event| event["type"] == "settingsChanged"),
+        "the lease's listing differs from the empty list served: {opened:?}"
+    );
+    assert_eq!(uids(&mut runtime), ["a"]);
+
+    command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    runtime.audio.fail_devices = Some(String::from("pactl went away"));
+    let failed = command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(
+        failed
+            .iter()
+            .all(|event| event["type"] != "settingsChanged"),
+        "a failed listing keeps the list: {failed:?}"
+    );
+    assert_eq!(uids(&mut runtime), ["a"]);
 }

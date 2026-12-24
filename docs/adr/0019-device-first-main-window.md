@@ -109,8 +109,9 @@ Six things have to be decided:
 - The macOS sidebar (the pairing steps, the six-row Controls summary, the
   keyboard hints card) and toolbar go. The pairing steps move into
   Settings → Devices and the picture's notice; the summary is replaced by
-  the key styling and the list mode. ⇧⌘D and ⌘N are then findable only in
-  the menus and the prompt box's help.
+  the key styling and the list mode. ⇧⌘D is then in the mic's help and
+  the Voice menu, ⌘↩ in the prompt field's placeholder, and ⌘N only in
+  the File menu (the New Session button could carry it in its help).
 - On Windows and Linux the window reads Settings whenever it changes, not
   only while the overlay is open. The runtime keeps the microphone list
   instead of listing it for every read (DESIGN v2.72 H).

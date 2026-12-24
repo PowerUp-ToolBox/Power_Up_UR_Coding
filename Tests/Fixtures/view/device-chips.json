@@ -1,7 +1,7 @@
 {
   "description": "The header's device chips (DESIGN v2.72 A): one per shown profile, in the editor's order, labelled as the profile tabs were; which one is selected (the pick, else the profile the slot's controller uses, else the DualSense, else the first); the dot (live, idle or off) and its state in words; the battery, the whole battery gauge, on the in-use controller's chip only; and the accessible name, which says the state so the dot is not colour alone. The keys profiles work beside the slot, so they are live while on, off while their switch is off, and off with \"Unavailable here\" on a desktop that cannot deliver them. A chip only picks the picture; it never changes the Controller slot.",
   "function": "ViewLogic.deviceChips(_:picked:battery:) (Tauri: deviceChips) — input {profiles: [{id, displayName, inUse, connected, off, unavailable}], picked, battery: {level, charging, wired} or null}; expected [{id, label, selected, dot, status, battery, name}], battery the battery gauge's {percent, fraction, tint, help, charging} or null",
-  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testDeviceChipsTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
   "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
   "cases": [
     {

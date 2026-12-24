@@ -553,8 +553,12 @@ pub struct Runtime<
     /// the first Settings build and at each new meter lease (the Devices
     /// drawer opening), never per build, since the window now reads
     /// Settings on every change and Linux lists them with two `pactl` runs.
-    /// `None` until a listing worked.
-    inputs: Option<Vec<AudioDevice>>,
+    /// Empty until a listing worked; it is what every build serves.
+    inputs: Vec<AudioDevice>,
+    /// Whether a listing was tried, worked or not: a build lists only
+    /// when none was, so a listing that keeps failing isn't retried per
+    /// build; only a new meter lease tries again.
+    inputs_tried: bool,
     /// The chosen speaker's came-and-went notes (HK-046).
     output_availability: AvailabilityTracker,
     /// The profiles folder as last read (DESIGN v2.60): the kept files and
@@ -749,7 +753,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             outputs_listed_at: None,
             output_listing_due: false,
             output_listing_in_flight: false,
-            inputs: None,
+            inputs: Vec::new(),
+            inputs_tried: false,
             output_availability: AvailabilityTracker::default(),
             profile_load: ProfileLoad::default(),
             applied: BTreeMap::new(),
@@ -1865,17 +1870,18 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// Lists the microphones again (DESIGN v2.72 H). A failed listing keeps
-    /// the list as it was; a changed one tells the window to read Settings.
+    /// the list as it was; one that differs from what the builds serve
+    /// (empty before any listing worked) tells the window to read
+    /// Settings. A build's own listing drops that event: the build serves
+    /// the new list itself.
     fn list_inputs(&mut self, out: &mut Vec<UiEvent>) {
+        self.inputs_tried = true;
         let Ok(inputs) = self.audio.devices() else {
             return;
         };
-        if self.inputs.as_ref() != Some(&inputs) {
-            let known = self.inputs.is_some();
-            self.inputs = Some(inputs);
-            if known {
-                out.push(UiEvent::SettingsChanged);
-            }
+        if self.inputs != inputs {
+            self.inputs = inputs;
+            out.push(UiEvent::SettingsChanged);
         }
     }
 
@@ -3204,13 +3210,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 });
             }
         }
-        if self.inputs.is_none() {
+        if !self.inputs_tried {
             self.list_inputs(&mut Vec::new());
         }
         let inputs = self
             .inputs
             .clone()
-            .unwrap_or_default()
             .into_iter()
             .map(|device| UiAudioChoice {
                 uid: device.uid,

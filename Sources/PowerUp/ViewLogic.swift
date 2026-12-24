@@ -831,12 +831,12 @@ enum ViewLogic {
     }
 
     private static let builtInActionHelp: [String: String] = [
-        "pushToTalk": "Hold to record, let go to send it to Claude. Pressing the other voice button while holding cancels both.",
+        "pushToTalk": "Hold to record, let go to send it to the session. Pressing the other voice button while holding cancels both.",
         "pushToTalkDraft": "Hold to dictate into the prompt box. Nothing is sent.",
         "sendDraft": "Sends what is in the prompt box.",
-        "approve": "Answers Yes when Claude asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.",
-        "reject": "Answers No when Claude asks for approval. With nothing waiting, it sends “No”.",
-        "interrupt": "Stops Claude’s current turn. A request waiting for approval goes with it.",
+        "approve": "Answers Yes when the harness asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.",
+        "reject": "Answers No when the harness asks for approval. With nothing waiting, it sends “No”.",
+        "interrupt": "Stops the current turn. A request waiting for approval goes with it.",
         "stopSpeaking": "Stops reading the reply aloud.",
         "replayLastReply": "Reads the last reply aloud again.",
         "toggleTTS": "Turns spoken replies on or off.",
@@ -852,9 +852,9 @@ enum ViewLogic {
     ]
 
     private static let remoteActionHelp: [String: String] = builtInActionHelp.merging([
-        "pushToTalk": "Hold to record, let go to send it to your terminal. Pressing the other voice button while holding cancels both.",
+        "pushToTalk": "Hold to record, let go to type it into your terminal, with Enter when “Press Enter after sending text” is on. Pressing the other voice button while holding cancels both.",
         "pushToTalkDraft": "Hold to dictate. The words are typed into your terminal and not sent.",
-        "sendDraft": "Sends what is in the prompt box to your terminal.",
+        "sendDraft": "Sends what is in the prompt box to your terminal, with Enter when “Press Enter after sending text” is on. With the box empty, it presses Enter there, sending what you dictated.",
         "approve": "Presses Enter in your terminal, which accepts what Claude Code is asking.",
         "reject": "Presses Escape in your terminal, which declines or stops the current turn.",
         "interrupt": "Presses Escape in your terminal, which stops Claude Code’s current turn.",
@@ -862,6 +862,7 @@ enum ViewLogic {
         "cycleModel": "Types /model with the next model in the Model Cycle list into your terminal.",
         "cycleEffort": "Types /effort with the next effort level into your terminal.",
         "cyclePermissionMode": "Presses Shift+Tab in your terminal, which steps Claude Code’s permission mode.",
+        "cycleProject": "Switches PowerUp to the next recent project; only that folder’s Claude Code sessions are heard.",
         "cycleFocus": "Steps through the Claude Code sessions PowerUp has heard. Only the focused one is read aloud.",
     ]) { _, remote in remote }
 

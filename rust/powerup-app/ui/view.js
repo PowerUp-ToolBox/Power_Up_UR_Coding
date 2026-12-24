@@ -1225,9 +1225,10 @@ export const METER_CAPTION = 'Speak to check the Input microphone. PowerUp only 
 
 // MARK: Linux sessions (#180)
 
-/** Settings → Remote's Linux block: the probe's message, the one-click
- * switch to cmux where typing is unsupported (or cmux is installed), and
- * the uinput consent where it may be offered. `null` off Linux. */
+/** Settings → Where Input Goes' Linux block: the probe's message, the
+ * one-click switch to cmux where typing is unsupported (or cmux is
+ * installed), and the uinput consent where it may be offered. `null` off
+ * Linux. */
 export function linuxRemote(linux, remoteTargetKind) {
   if (!linux) return null;
   const unsupported = linux.typing === 'unsupported';
@@ -1241,7 +1242,7 @@ export function linuxRemote(linux, remoteTargetKind) {
   };
 }
 
-// MARK: Settings → Remote (#257, DESIGN v2.56)
+// MARK: Settings → Where Input Goes, Remote mode (#257, DESIGN v2.56)
 
 const REMOTE_KIND_LABELS = {
   cmux: 'cmux workspace',
@@ -1291,7 +1292,8 @@ export function remoteWorkspaceRows(settings) {
   return rows;
 }
 
-// MARK: Settings → Remote → Read-back (#266, DESIGN v2.58)
+// MARK: Hook read-back, in Where Input Goes → Claude Code Hooks and
+// Plugins → Local Listener (#266, DESIGN v2.58)
 
 const HOOK_STATES = {
   notInstalled: { text: 'Hooks not installed', problem: true },
@@ -1307,8 +1309,8 @@ export function hookStatusLabel(hooks) {
 
 export const READ_BACK_UNSUPPORTED = 'Read-back runs on Windows and Linux.';
 
-/** Settings → Remote → Read-back's rows (the runtime's `remote.readBack`):
- * the listener line with its dot, the port, the hooks' line, whether
+/** The hook read-back rows (the runtime's `remote.readBack`): the
+ * listener line with its dot, the port, the hooks' line, whether
  * Remove is offered, the error and notice, and the path note. Only ever
  * text: the window draws it with textContent. */
 export function readBackRows(settings) {
@@ -1431,7 +1433,7 @@ export function takenKeysNote(ids, profiles, profileId) {
   return `Your desktop or another app keeps ${list}, so PowerUp can’t take ${names.length === 1 ? 'it' : 'them'}. Free ${names.length === 1 ? 'it' : 'them'} in your desktop’s keyboard shortcut settings, then turn this off and on.`;
 }
 
-/** The Buttons tab's word beside the profile tabs: in use, off, or (the
+/** The button editor's word beside the device chips: in use, off, or (the
  * keyboard profile on a desktop that can't deliver the keys, #191; the
  * media keys on Wayland, DESIGN v2.62 C) unavailable, with the reason. */
 export function profileStatus(profile, linux) {
@@ -1479,14 +1481,14 @@ export function profilesFolderView(settings) {
 /** The gamepad built-ins, the only profiles with pairing steps. */
 export const GAMEPAD_PROFILE_IDS = ['dualsense', 'xbox', 'generic-gamepad'];
 
-/** Whether Settings → Buttons shows how to pair this profile's pad: only
+/** Whether the button editor shows how to pair this profile's pad: only
  * for the gamepad built-ins, never for the keys profiles or a profiles-
  * folder file (DESIGN v2.60 D). */
 export function showsPairing(profileId) {
   return GAMEPAD_PROFILE_IDS.includes(profileId);
 }
 
-/** The Buttons tab's line about the gamepad in the slot (DESIGN v2.61 F):
+/** The button editor's line about the gamepad in the slot (DESIGN v2.61 F):
  * "Uses: <profile> — <why>", or '' when no gamepad is in the slot. The
  * runtime sets `reason` only on the profile a gamepad uses. A built-in
  * goes by its tab name, as in the menu and on macOS. */
@@ -1508,8 +1510,8 @@ export function padProfileRows(padProfile) {
   return withCurrent(rows, padProfile.picked ?? null, (id) => `${id} — not available, so Automatic`);
 }
 
-/** The Buttons tabs: a profile that is off is hidden, except the one in
- * use or picked (DESIGN v2.28 D). */
+/** The button editor's profiles (the device chips): a profile that is off
+ * is hidden, except the one in use or picked (DESIGN v2.28 D). */
 export function shownProfiles(profiles, plugins, pickedId) {
   const off = new Set((plugins ?? [])
     .filter((plugin) => plugin.kind === 'profile' && plugin.state === 'off')
@@ -1637,12 +1639,12 @@ export function profileOff({ profileId, off, unavailable }) {
 }
 
 const BUILT_IN_HELP = {
-  pushToTalk: 'Hold to record, let go to send it to Claude. Pressing the other voice button while holding cancels both.',
+  pushToTalk: 'Hold to record, let go to send it to the session. Pressing the other voice button while holding cancels both.',
   pushToTalkDraft: 'Hold to dictate into the prompt box. Nothing is sent.',
   sendDraft: 'Sends what is in the prompt box.',
-  approve: 'Answers Yes when Claude asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.',
-  reject: 'Answers No when Claude asks for approval. With nothing waiting, it sends “No”.',
-  interrupt: 'Stops Claude’s current turn. A request waiting for approval goes with it.',
+  approve: 'Answers Yes when the harness asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.',
+  reject: 'Answers No when the harness asks for approval. With nothing waiting, it sends “No”.',
+  interrupt: 'Stops the current turn. A request waiting for approval goes with it.',
   stopSpeaking: 'Stops reading the reply aloud.',
   replayLastReply: 'Reads the last reply aloud again.',
   toggleTTS: 'Turns spoken replies on or off.',
@@ -1659,9 +1661,9 @@ const BUILT_IN_HELP = {
 
 const REMOTE_HELP = {
   ...BUILT_IN_HELP,
-  pushToTalk: 'Hold to record, let go to send it to your terminal. Pressing the other voice button while holding cancels both.',
+  pushToTalk: 'Hold to record, let go to type it into your terminal, with Enter when “Press Enter after sending text” is on. Pressing the other voice button while holding cancels both.',
   pushToTalkDraft: 'Hold to dictate. The words are typed into your terminal and not sent.',
-  sendDraft: 'Sends what is in the prompt box to your terminal.',
+  sendDraft: 'Sends what is in the prompt box to your terminal, with Enter when “Press Enter after sending text” is on. With the box empty, it presses Enter there, sending what you dictated.',
   approve: 'Presses Enter in your terminal, which accepts what Claude Code is asking.',
   reject: 'Presses Escape in your terminal, which declines or stops the current turn.',
   interrupt: 'Presses Escape in your terminal, which stops Claude Code’s current turn.',
@@ -1669,6 +1671,7 @@ const REMOTE_HELP = {
   cycleModel: 'Types /model with the next model in the Model Cycle list into your terminal.',
   cycleEffort: 'Types /effort with the next effort level into your terminal.',
   cyclePermissionMode: 'Presses Shift+Tab in your terminal, which steps Claude Code’s permission mode.',
+  cycleProject: 'Switches PowerUp to the next recent project; only that folder’s Claude Code sessions are heard.',
   cycleFocus: 'Steps through the Claude Code sessions PowerUp has heard. Only the focused one is read aloud.',
 };
 

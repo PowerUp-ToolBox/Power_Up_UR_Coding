@@ -1,7 +1,7 @@
 {
   "description": "The notice above the picture when the shown keys profile cannot work (DESIGN v2.72 C): a desktop that cannot deliver the keys says so with no button; keys that are off say so with Turn On, which sets the named setting to true. Null for any other profile and for keys that are on.",
   "function": "ViewLogic.profileOff(profileID:off:unavailable:) (Tauri: profileOff) — input {profileId, off, unavailable}; expected {text, setting, button} or null",
-  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testProfileOffTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
   "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
   "cases": [
     {

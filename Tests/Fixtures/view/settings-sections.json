@@ -1,7 +1,7 @@
 {
   "description": "The settings drawers (DESIGN v2.72 F and G): their ids, titles and intros, in the footer's order, and the two Where Input Goes mode cards, whose titles are the glossary's Built-in and Remote with the canvas's words under them. There is no Buttons drawer (the main window is the button editor) and no General drawer.",
   "function": "ViewLogic.settingsSections (Tauri: settingsSections) — input {}; expected {sections: [{id, title, intro}], modes: [{value, title, subtitle}]}",
-  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testSettingsSectionsTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
   "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
   "cases": [
     {

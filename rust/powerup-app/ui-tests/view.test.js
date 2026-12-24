@@ -342,7 +342,7 @@ test('Linux: unsupported typing offers cmux once, and uinput behind its switch',
   assert.deepEqual(linuxKeys(null), { disabled: false, note: '' });
 });
 
-test('the Buttons tab says why the keys are unavailable on Wayland without the portal', () => {
+test('the button editor says why the keys are unavailable on Wayland without the portal', () => {
   const keys = { id: 'keyboard', inUse: false, off: true };
   const sway = { keys: 'unavailable' };
   assert.match(profileStatus(keys, sway), /^Unavailable — /);
@@ -386,7 +386,7 @@ test('the taken-keys note names the keys the desktop keeps, for one profile', ()
   assert.match(takenKeysNote(['media-keys/next-track'], [], 'media-keys'), /keeps next-track/, 'an unknown control shows its id');
 });
 
-test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () => {
+test('Plugins: groups, problems, and off profiles leaving the button editor', () => {
   const plugins = [
     { kind: 'profile', id: 'dualsense', state: 'on' },
     { kind: 'profile', id: 'xbox', state: 'off' },
@@ -424,7 +424,7 @@ test('pairing steps only for the gamepad built-ins (DESIGN v2.60)', () => {
   for (const id of ['keyboard', 'media-keys', 'pedal']) assert.equal(showsPairing(id), false, id);
 });
 
-test('an off file profile leaves the Buttons tabs unless it is picked (DESIGN v2.60)', () => {
+test('an off file profile leaves the button editor unless it is picked (DESIGN v2.60)', () => {
   const plugins = [
     { kind: 'profile', id: 'dualsense', state: 'on' },
     { kind: 'profile', id: 'pedal', state: 'off' },
@@ -451,7 +451,7 @@ test('the pairing line and the meter caption say what they do', () => {
   assert.match(METER_CAPTION, /nothing is recorded or kept/);
 });
 
-test('the Buttons picture shows only the profile’s own controls (DESIGN v2.54)', () => {
+test('the button editor’s picture shows only the profile’s own controls (DESIGN v2.54)', () => {
   const shape = (controlId) => ({ controlId, shape: 'circle', x: 0, y: 0, width: 10, height: 10, label: controlId });
   const profile = {
     id: 'keyboard',
@@ -671,7 +671,7 @@ test('the Claude Code settings folder rows (DESIGN v2.71)', () => {
   assert.equal(settingValue('claudeConfigDir', '/home/me/.claude-work'), '/home/me/.claude-work');
 });
 
-test('the Buttons tab says which profile the gamepad uses and why (DESIGN v2.61)', () => {
+test('the button editor says which profile the gamepad uses and why (DESIGN v2.61)', () => {
   const profiles = [
     { id: 'generic-gamepad', displayName: 'Gamepad', inUse: false, reason: null },
     { id: 'acme-pad', displayName: 'Acme Pad', inUse: true, reason: 'Matched acme.json by name "8BitDo*"' },
@@ -729,7 +729,7 @@ test('Settings → Devices → Registered Devices (DESIGN v2.63 E)', () => {
   assert.deepEqual(controllerRows([pedal]).map((row) => row.label), ['Automatic', 'Fake Pedal']);
 });
 
-test('General → Harness: the kinds and agents that are on, the chosen ones always (v2.67 G)', () => {
+test('Where Input Goes → Harness: the kinds and agents that are on, the chosen ones always (v2.67 G)', () => {
   const on = (id) => ({ kind: 'harness', id, state: 'on' });
   const off = (id) => ({ kind: 'harness', id, state: 'off' });
   const all = [on('claude'), on('acp:opencode'), on('acp:claudeBridge'), on('acp:codexBridge'), on('acp:custom')];

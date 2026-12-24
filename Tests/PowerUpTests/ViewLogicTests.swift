@@ -311,7 +311,7 @@ final class ViewLogicTests: XCTestCase {
         XCTAssertTrue(ViewLogic.inputMeterCaption.contains("nothing is recorded or kept"))
     }
 
-    // MARK: - Settings → Buttons picture (DESIGN v2.54)
+    // MARK: - The button editor's picture (DESIGN v2.54)
 
     func testTheMacKeysPictureLeavesOutF21ToF24AndCropsTheEmptyRow() throws {
         let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: DeviceProfile.keyboardID))

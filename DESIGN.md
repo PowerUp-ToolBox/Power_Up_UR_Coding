@@ -673,6 +673,10 @@ L2 = dictate to prompt box, L1 = send prompt box, R2 = talk straight to Claude.
 
 ## B. Main-window layout restructure (MainView.swift + ComponentViews.swift)
 
+(**Superseded by v2.72 A** where it places things: the main window is the
+Device first window (status header, session strip, two columns, prompt
+bar, footer nav); v1.3 C's stale-chip rule is kept.)
+
 *(Amended by v2.59, ADR 0015: "the transcript" below is now the main pane —
 the Last reply card, the activity feed and the prompt box.)*
 
@@ -2081,6 +2085,9 @@ before any logic migrates into the Rust core.
   source; nothing else is renamed in this addendum.
 
 ## B. Device slots (AppConfig, ControllerService, AudioDeviceStore)
+
+(**Placement superseded by v2.72 G**: in Settings these rows are groups of
+the Devices drawer; their order is kept.)
 
 Three slots, each holding at most one device (ADR 0013). Anything not in a
 slot is ignored, never merged.
@@ -4796,7 +4803,12 @@ The Settings → Plugins section that shows the list is #197.
 
 Spec #109 step 4.4.2. It builds on v2.28.
 
-**A. The tab.** Settings gains a **Plugins** tab, after Devices. It renders
+**A. The tab.**
+
+(**Placement superseded by v2.72 G**: Plugins is a drawer opened from the
+footer nav, not a tab; what it shows is kept.)
+
+Settings gains a **Plugins** tab, after Devices. It renders
 `AppState.pluginInventory` in `ViewLogic.pluginGroups` order: "Profiles",
 then "Harnesses", leaving out an empty group. Each row shows:
 
@@ -5432,6 +5444,9 @@ Linux) and ADR 0012 (the core as a library, a UI per OS).
 **E. The front end** is static files in `ui/`: no framework, no build
 step, no npm dependencies.
 
+(**Placement superseded by v2.72 A and E**: the window is the Device first
+window and Settings is a drawer, not an overlay.)
+
 - `view.js` holds the pure rules, tested with `node --test "ui-tests/*.test.js"`:
   - the event reducer, with the 800-bubble cap
   - the macOS status labels
@@ -5560,6 +5575,10 @@ request, which the Claude adapter never emits (HK-092).
 
 **C. The window:**
 
+(**Placement superseded by v2.72 A**: the header becomes the status header
+and the session strip; the banner sits under them, and inside an open
+drawer (F.4).)
+
 - **Header.** The project, mode and controller chips, then the status
   pill, then the model, effort, permission and cost chips, each tinted by
   its role.
@@ -5658,7 +5677,12 @@ Spec #103 step 3.2.4.
   - the models, and the download running now
 - `settingsChanged` asks the window to read them again.
 
-**C. The window.** The ⚙ button and Ctrl+, open a Settings sheet with the
+**C. The window.**
+
+(**Placement superseded by v2.72 E–G**: no ⚙ button or sheet; the footer
+nav and Ctrl+, open a drawer, and General's rows are in Where Input Goes.)
+
+The ⚙ button and Ctrl+, open a Settings sheet with the
 macOS tabs that apply here:
 
 - **General:** project (with the native folder dialog,
@@ -6430,6 +6454,9 @@ Spec #109 step 4.4.3. It builds on v2.28 and v2.29.
 
 **B. The tab.**
 
+(**Placement superseded by v2.72 G**: Plugins is a drawer, not a tab; its
+rows are kept.)
+
 - **Plugins**, after Devices. `view.js`'s `pluginGroups` gives "Profiles"
   then "Harnesses", leaving out an empty group.
 - **Each row:** the name, the source, and a switch. The switch is disabled
@@ -6518,6 +6545,9 @@ trait (`InputMeter`), one IPC command family and one view table; no
 existing cross-module API changes shape.
 
 **A. The rule, on both apps.**
+
+(**Placement and lifecycle superseded by v2.72 H.1**: the meter runs while
+the Devices drawer is open and the window is visible.)
 
 - Settings → Devices shows an **input level meter** under the Input
   picker. It runs only while the Devices tab is on screen and the window is
@@ -6780,6 +6810,9 @@ dependency or protocol.
 
 **A. Core (`powerup_core::picture`).**
 
+(**Placement superseded by v2.72 A and C**: the picture is drawn in the
+main window's picture column; the core data is unchanged.)
+
 - Types, all `Serialize` in camelCase (`profileId`, `controlId`):
   - `pub enum PictureShape { Circle, RoundedRect, Capsule }`, written
     `"circle"`, `"roundedRect"`, `"capsule"`.
@@ -6813,6 +6846,10 @@ dependency or protocol.
   config never stores it. Plain shapes only: no product art.
 
 **B. Bridge and macOS.**
+
+(**Placement superseded by v2.72 A and C**: the profile tab row is the
+device chips and the editor is in the main window; plain shapes and each
+control's own Button are kept.)
 
 - `powerup-core-ffi` (`picture.rs`): `CorePictureShape` (enum),
   `CorePicturePart`, `CorePictureControl` and `CoreProfilePicture`
@@ -7032,6 +7069,9 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
 
 **C. macOS AppState and the editor.**
 
+(**Placement superseded by v2.72 C.6**: the test row is in the Selected
+button card; its meaning is kept.)
+
 - `@Published private(set) var buttonsTestMode: TestModeTracker?` (nil is
   off), `@Published private(set) var lastTestPress: TestPress?`,
   `func setButtonsTestMode(_ on: Bool)` and `var canStartButtonsTest: Bool`
@@ -7058,6 +7098,9 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   with nobody seeing why would be worse than turning off.
 
 **D. Tauri.**
+
+(**Placement superseded by v2.72 C.6**: the test strip is in the Selected
+button card; its meaning is kept.)
 
 - IPC: `UiCommand::SetTestMode { on: bool }` (`{"type":"setTestMode","on":true}`);
   `UiEvent::TestMode { test: Option<UiTestMode> }`
@@ -7094,6 +7137,8 @@ the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
   `.picture-control.owner`. No style attribute (the CSP).
 
 **E. On and off.**
+
+(**Amended by v2.72 H.4**: opening a drawer also turns test mode off.)
 
 - Turning on is refused while a capture runs (both apps) or is being
   transcribed (Tauri, `voice.transcribing`). macOS disables the switch;
@@ -7351,7 +7396,12 @@ cmux, app, frontmost:
   message. No probe yet: both unavailable ("still checking").
 - Elsewhere: both unavailable.
 
-**F. Settings → Remote (`settings.js`, `view.js`).** The Control Mode
+**F. Settings → Remote (`settings.js`, `view.js`).**
+
+(**Placement superseded by v2.72 G and H.2**: these rows are in Where
+Input Goes, and the cmux workspace list is refreshed each time it opens.)
+
+The Control Mode
 picker offers Remote Control. The target kind picker comes from
 `remoteTargetRows(settings)`: a kind that doesn't work here is marked
 "unavailable here" and disabled, except the kind chosen now, so the select
@@ -7889,6 +7939,10 @@ code, used on Linux too, as `StdProcesses` already is.
 
 **E. IPC and UI.**
 
+(**Amended by v2.72 G and H.3**: Tauri reads Settings at start and on
+every change, and the read-back rows are split between Where Input Goes
+and Plugins → Local Listener.)
+
 - `UiRemote.read_back: UiReadBack`, camelCase: `supported`, `listening`,
   `problem` (`ListenerProblem::message`, or `NO_LISTENER_TOKEN` for an
   empty token), `port`, `hooks` (`notInstalled` | `installed` |
@@ -8364,7 +8418,12 @@ built-in tabs and the active registered device, not profiles-folder files.
 The Tauri Buttons tab goes past it, as #271 asks; `docs/parity.md` records
 it.
 
-**E. Settings → Plugins.** The Profiles group starts with a header:
+**E. Settings → Plugins.**
+
+(**Placement superseded by v2.72 G**: the folder header is in Plugins →
+Profiles.)
+
+The Profiles group starts with a header:
 
 - The folder's path (`UiSettings.profilesFolder`, null with no store), as
   selectable text with the path as its title.
@@ -8549,7 +8608,12 @@ other pad after a reconnect swap.
 - `controller_chip`'s `isDualSense` and the light stay on the adapter's
   built-in profile id.
 
-**F. Settings → Buttons.** On both apps, for a GameController pad (macOS)
+**F. Settings → Buttons.**
+
+(**Placement superseded by v2.72 C.5**: the pad-profile line sits under
+the picture in the main window.)
+
+On both apps, for a GameController pad (macOS)
 or any pad (Windows and Linux) in the slot, under the tabs:
 
 - "Uses: <profile> — <reason>" (`ViewLogic.controllerProfileLine`, `view.js`
@@ -8708,6 +8772,9 @@ media key keeps playing music and changing the volume.
   - The saved setting is left as it is.
 
 **D. UI.**
+
+(**Placement superseded by v2.72 G**: these rows are in the Devices
+drawer; their order is kept.)
 
 - `Setting::MediaKeysEnabled(bool)` (`mediaKeysEnabled`, the config key
   macOS already has). `UiSettingValues.media_keys_enabled`, and
@@ -8880,6 +8947,9 @@ registers is a Controller candidate, as on macOS.
 
 **E. IPC and the window.**
 
+(**Placement superseded by v2.72 G**: the registered devices rows are in
+Devices → Registered Devices; their order is kept.)
+
 - `UiCommand::SetDeviceTrust { profile, trusted }` runs
   `inventory::set_device_trusted`, saves and tells Settings.
 - `UiSettings.registered_devices: Vec<UiRegisteredDevice { profile_id,
@@ -8960,6 +9030,9 @@ card opens in the default browser on all three systems (only a web link,
 also on macOS), and the card's Markdown reads what Apple's parser reads.
 
 **A. The battery gauge** (shared table `view/battery-gauge.json`).
+
+(**Placement superseded by v2.72 A.1**: the gauge is drawn in the status
+line and on the in-use device chip; `batteryGauge` is kept.)
 
 - `ViewLogic.batteryGauge(level: Double?, isCharging:)` and view.js
   `batteryGauge({level, charging})` return `{percent, fraction, tint, help,
@@ -9213,6 +9286,8 @@ summary and sets the running job's cancel flag:
 
 **E. Settings.**
 
+(**Placement superseded by v2.72 G**: kept inside the Voice drawer.)
+
 - `Setting::SpeakSummaries(bool)` (key `speakSummaries`) and
   `UiSettingValues.speak_summaries`. A value that isn't a boolean fails to
   parse, as every toggle's does.
@@ -9451,7 +9526,11 @@ make the sound. So `PULSE_SINK` set on `spd-say` does nothing, and
   `command` and `tray_command` take `take_output_listing()` beside their
   other takes, under the same lock.
 
-**E. The UI.** Under Output, Settings → Devices shows "Your chosen speaker
+**E. The UI.**
+
+(**Placement superseded by v2.72 G**: kept inside the Devices drawer.)
+
+Under Output, Settings → Devices shows "Your chosen speaker
 isn’t connected — replies and the test sound use the system default until
 it returns." as a problem line when `values.audioOutputUid` isn't among
 `settings.outputs`. The pure `outputNote(outputs, chosen)` in `view.js`
@@ -9681,6 +9760,9 @@ driver that owns its process.
   left.
 
 **G. IPC and the Settings window (amends v2.51 C).**
+
+(**Placement superseded by v2.72 G**: the harness rows are in Where Input
+Goes → Harness.)
 
 - `Setting::AcpAgent(String)`, kept only when it is one of
   `config::ACP_AGENTS`, and `Setting::AcpCustomCommand(String)`, stored as
@@ -10308,6 +10390,9 @@ folder never edits a settings file.
 
 **E. The old place.**
 
+(**Placement superseded by v2.72 G**: the folder rows are in Where Input
+Goes → Claude Code Hooks.)
+
 - `previous = the first of (the list, then the home default if the list
   doesn't name it) that isn't the chosen file and still registers PowerUp`
   (Tauri `ReadBack::previous_settings`, macOS
@@ -10460,7 +10545,8 @@ rules are kept unless this addendum says otherwise):
 - v2.62 D and v2.63 E (their rows move into Devices; their order is kept);
 - v2.64 A's placement (the controller chip's gauge moves to the status
   line and the device chip; `batteryGauge` itself is kept);
-- v2.65 E and v2.66 E (kept inside the Devices drawer);
+- v2.65 E (kept inside the Voice drawer) and v2.66 E (kept inside the
+  Devices drawer);
 - v2.67 G (the harness rows move into Where Input Goes → Harness);
 - v2.71 E (the folder rows move into Where Input Goes → Claude Code Hooks).
 
@@ -10613,6 +10699,12 @@ non-text indicator is at least 3:1 against what it sits on:
 | warn border `#9A7428` (was `#6B4E16`: 2.17 on card) | 4.34 / 4.15 / 3.90 / 3.50; 3.70 on warn bg |
 | focus ring accent-text `#7FA6FF` | 7.80 / 7.44 / 7.00 / 6.28 |
 
+- **Hover:** control-border on the hover fill is 2.93:1, below 3:1, so a
+  secondary button, input or select on hover draws its border in
+  key-border (3.62:1 on hover) instead. A key with no action already
+  sits on hover with a key-border border; a mapped key's key-border is
+  3.20:1 on key-mapped.
+
 - **Focus ring:** 2px accent-text with a 2px offset (Tauri
   `outline: 2px solid var(--pu-accent-text); outline-offset: 2px`;
   macOS an overlay stroke inset by −2pt), so the gap shows the surface
@@ -10751,20 +10843,29 @@ under reduced motion (Tauri `prefers-reduced-motion`; macOS
      attached. Otherwise the event passes on (an input method cancels its
      composition; an open panel cancels). `.keyboardShortcut(.cancelAction)`
      is not used (key-equivalent routing traps on macOS 26).
-6. **macOS Settings without a Settings scene.**
-   - `CommandGroup(replacing: .appSettings) { SettingsMenuItem() }`: a
-     small `View` with `@Environment(\.openWindow)` and the
-     `@EnvironmentObject` AppState. Its "Settings…" button (⌘, display
-     only) calls `appState.openSettings(nil)` and then
-     `openWindow(id: "main")` when `appState.mainWindow == nil`.
+6. **macOS Settings without a Settings scene.** Exactly two callers
+   reopen a closed main window through `reopenMainWindow()`: the ⌘,
+   chord and `showWindow()`. `openSettings(_:)` never reopens, and the
+   menu item opens the window itself, so the menu item and the reopen
+   closure can't call each other in a loop.
+   - `CommandGroup(replacing: .appSettings) { SettingsMenuItem(appState:
+     appState) }`: a small `View` with `@Environment(\.openWindow)` and an
+     `@ObservedObject var appState` passed in by `PowerUpApp` (a view
+     inside `.commands` does not inherit the scene's environment objects,
+     so it is never an `@EnvironmentObject`). Its "Settings…" button (⌘,
+     display only) calls `appState.openSettings(nil)` and then, when
+     `appState.mainWindow == nil`, `openWindow(id: "main")` itself. It
+     never calls `reopenMainWindow()`.
    - `AppState.mainWindow` is a `weak var` that the main window registers
      (`registerMainWindow(_:)`, from a window accessor) and that clears on
      `NSWindow.willCloseNotification`.
    - The ⌘, chord (`KeyboardCommand.openSettings`) calls
-     `openSettings(nil)`; with no main window it calls
+     `openSettings(nil)` and then, with no main window, calls
      `reopenMainWindow()`, a closure AppState holds (default: perform the
      app menu's "Settings…" item, found by its `,` key equivalent, through
-     `NSApp.sendAction`; tests inject their own).
+     `NSApp.sendAction`, which runs `SettingsMenuItem`'s button and so
+     `openWindow(id: "main")`; tests inject their own). The menu item's
+     second `openSettings(nil)` changes nothing (F.1).
    - `showWindow()` (the pad's Show Window action) uses the same
      `reopenMainWindow()` when `mainWindow` is nil.
    - `openSettingsWindow()` is removed, and so is the Settings scene.
@@ -10774,8 +10875,9 @@ under reduced motion (Tauri `prefers-reduced-motion`; macOS
    `@Published private(set) var shownSection: SettingsSection?`;
    `private(set) var lastSection: SettingsSection`;
    `openSettings(_ section: SettingsSection?)` (nil means `lastSection`;
-   shows the main window; sets `shownSection` and `lastSection`;
-   `setButtonsTestMode(false)`); `closeSettings()`;
+   sets `shownSection` and `lastSection`; `setButtonsTestMode(false)`;
+   brings an existing main window to the front; it never reopens a closed
+   one, F.6); `closeSettings()`;
    `windowResignedKey()` (test mode off). The drawer overlay is its own
    subview observing AppState, so `MainView` does not re-render on a
    section change (v1.3 C). A `ButtonsEditorState` (`@MainActor`
@@ -10861,9 +10963,12 @@ Registered Devices).
    cheap:
    - The **microphone list is cached** (`Runtime::inputs`): listed by the
      first `settings()` build and again on each **new** meter lease (not a
-     renewal), the place `ask_for_outputs` already runs (v2.66 D). A
-     listing that differs from the cache sends `SettingsChanged`; a failed
-     listing keeps the cache. So Linux's two `pactl` runs and Windows's
+     renewal), the place `ask_for_outputs` already runs (v2.66 D). The
+     first build tries once, worked or not, so a listing that keeps
+     failing is not retried per build; only a new lease tries again. A
+     listing that differs from what the builds serve (empty before any
+     listing worked) sends `SettingsChanged`; a failed listing keeps the
+     cache. So Linux's two `pactl` runs and Windows's
      device enumeration happen once per Devices drawer opening, not per
      build.
    - The speakers stay as v2.66 D lists them, off the lock.
@@ -10896,7 +11001,7 @@ Registered Devices).
 | "No controller connected — see the pairing steps in the sidebar" | "No controller connected — pair one in Settings → Devices" | `controllerChip` / `controllerChipHelp`, `view/controller-chip.json` |
 | "Edit in Settings → Buttons", "Open Settings → Buttons to assign them." | the main window's words: "Click a button on the picture to change it." | `ComponentViews.swift:690`, `MainView.swift:515` (M) |
 | "…in Buttons → Keys" / "…in Buttons → Media Keys" / "…Settings → Buttons → Media Keys…" | "…by picking Keys / Media Keys at the top of the window" | `settings.js:240/245` (T), `SettingsView.swift:686/736` (M) |
-| "Settings → Buttons" in `MappingView.swift:81` | "the button editor" | (M) |
+| "Off — turn on in Settings → Devices" in `MappingView.swift:81` | removed: C.1's `profileOff` notice with its Turn On button replaces the caption | (M) |
 
 Unchanged: "Settings → Devices", "Settings → Voice", every "System
 Settings" string, cmux's own "Settings → Automation", and the generated
@@ -10946,8 +11051,13 @@ docs change of the same stack.
   Mode never reaches Bypass. In Remote, Approve presses Enter, Reject and
   Interrupt press Escape, New Session types `/clear`, Cycle Model and
   Cycle Effort type `/model` and `/effort`, Cycle Permission Mode presses
-  Shift+Tab, Cycle Focus steps the heard sessions. No case says "Takes
-  effect right away".
+  Shift+Tab, Cycle Focus steps the heard sessions, Push to Talk and Send
+  Prompt Box type into the target with Enter when `remoteAutoSubmit` is
+  on, Send Prompt Box with the box empty presses Enter there (the L2 → L1
+  dictate, review and send flow), and Cycle Project only changes which
+  heard sessions count. Both modes are pinned for all 19 kinds. The
+  Built-in sentences fit any harness (no bare "Claude"). No case says
+  "Takes effect right away".
 - `settings-sections.json`: `settingsSections()` →
   `{sections: [{id, title, intro}], modes: [{value, title, subtitle}]}`
   (`SETTINGS_SECTIONS`, `CONTROL_MODE_CARDS`; `ViewLogic.settingsSections`,
@@ -10965,16 +11075,20 @@ docs change of the same stack.
 `view.test.js` and `ViewLogicTests` (the five sections and no bare
 "agent", the IME Escape, every action kind has help in both modes, the
 status line reads the chip rules). App `tests/devices.rs`: the
-microphones are listed once and again on a new meter lease, and each
-controller choice names its profile; `tests/protocol.rs` pins
+microphones are listed once and again on a new meter lease, a failed
+first listing is not retried per build and a new lease that lists them
+sends `SettingsChanged`, and each controller choice names its profile
+(a DualSense and an Xbox pad, one of them out of the slot); `tests/protocol.rs` pins
 `profile` on a registered device and null on its away pin; `ipc.rs`
 pins the field's wire name. The Tauri and macOS layouts add their own
 tests (markup guards: every `$('id')` exists in `index.html` or an
 allowlist, no `style=` or `innerHTML`, the dialog and radiogroup roles;
 `KeyboardCommandTests` for Escape; `AppStateSettingsDrawerTests` through
 `AppStateTestEnvironment` for open, last section, idempotent ⌘,, the
-reopen seam, test mode off on open and on `windowResignedKey`, and
-`shouldConsume`). Ledger: HK-450.
+reopen seam (⌘, and `showWindow()` with no main window call the injected
+reopen once; `openSettings(_:)`, the menu item's path, never calls it),
+test mode off on open and on `windowResignedKey`, and `shouldConsume`).
+Ledger: HK-450.
 
 **K. Left for the maintainer** (macOS 14 and 26 launched as a bundle;
 Windows 11; one X11 and one Wayland desktop):

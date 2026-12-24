@@ -1,7 +1,7 @@
 {
   "description": "The status header's line, dot and tooltip (DESIGN v2.72 A): \"<controller>[ · <battery>] → <target>\". The controller is the controller chip's name; the battery part is the battery gauge's percent (\"80%\", \", charging\" after it while charging, \"Wired\" for a cable pad with no reading, nothing with no reading) and shows only while connected; the target is the mode chip's label, passed in. The dot is ready, listening, working, speaking or none from the status, and pending while an approval request waits (drawn in the working colour with a ring). The tooltip is the controller chip's help, so an away pin explains itself.",
   "function": "ViewLogic.statusLine(status:controllerName:isConnected:isDualSense:pinnedAwayNote:battery:target:permissionPending:) (Tauri: statusLine) — input {status, controllerName, isConnected, isDualSense, pinnedAwayNote, battery: {level, charging, wired} or null, target, permissionPending}; expected {line, dot, help}",
-  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testStatusLineTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
   "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
   "cases": [
     {
