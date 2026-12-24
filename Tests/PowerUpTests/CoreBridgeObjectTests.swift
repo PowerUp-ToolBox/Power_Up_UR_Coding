@@ -234,7 +234,7 @@ final class CoreBridgeObjectTests: XCTestCase {
 
         XCTAssertEqual(policy.bindFailed(generation: 2, error: .addressInUse), [
             .publish(.init(isRunning: false,
-                           lastError: "Port 48738 is already in use — pick a different port in Settings → Remote.")),
+                           lastError: "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener.")),
             .stopListening,
             .cancel(connection: 2),
             .scheduleBindRetry(generation: 3, seconds: 2),

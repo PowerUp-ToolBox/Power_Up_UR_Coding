@@ -854,9 +854,9 @@
       "input": {
         "type": "error",
         "code": "auth_failed",
-        "message": "The token doesn't match — copy it from Settings → Remote → Read-back."
+        "message": "The token doesn't match — copy it from Settings → Plugins → Local Listener."
       },
-      "expected": "{\"type\":\"error\",\"code\":\"auth_failed\",\"message\":\"The token doesn't match — copy it from Settings → Remote → Read-back.\"}",
+      "expected": "{\"type\":\"error\",\"code\":\"auth_failed\",\"message\":\"The token doesn't match — copy it from Settings → Plugins → Local Listener.\"}",
       "reason": "Error codes are contract; clients branch on them (HK-229). The text is the one the server sends."
     },
     {

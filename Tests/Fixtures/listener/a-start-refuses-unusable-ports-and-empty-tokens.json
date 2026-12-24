@@ -44,7 +44,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "The read-back token is empty — reinstall the hooks from Settings → Remote."
+          "problem": "The read-back token is empty — reinstall the hooks from Settings → Where Input Goes."
         }
       ]
     },

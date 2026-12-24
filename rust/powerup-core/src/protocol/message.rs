@@ -87,7 +87,7 @@ impl ErrorCode {
 
 /// The `auth_failed` message: the hello's token is not the listener's.
 pub const AUTH_FAILED_MESSAGE: &str =
-    "The token doesn't match \u{2014} copy it from Settings \u{2192} Remote \u{2192} Read-back.";
+    "The token doesn't match \u{2014} copy it from Settings \u{2192} Plugins \u{2192} Local Listener.";
 
 /// The `not_authenticated` message: an intent came before the hello.
 pub const NOT_AUTHENTICATED_MESSAGE: &str = "Send hello with the token before anything else.";
