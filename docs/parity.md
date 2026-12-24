@@ -58,7 +58,7 @@ Status:
 | General → Model, Effort, Model Cycle, Permission Mode | Same | Done | |
 | General → Claude Binary | Same | Done | |
 | General → Session (New Session) | Same | Done | |
-| Devices → Controller, Input, Output | Same order | Done (DESIGN v2.66: an unplugged Output pick falls back to the default, with a note under the picker and in the transcript file) | Pin, disconnect, return (ADR 0013) with two pads; pin a USB headset as Output, unplug it: the note shows and replies play on the default; plug it back in: replies move back |
+| Devices → Controller, Input, Output | Same order | Done (DESIGN v2.66: an unplugged Output pick falls back to the default, with a note under the picker and in the transcript file) | Pin, disconnect, return (ADR 0013) with two pads; pin a USB headset as Output, unplug it: the note shows and replies play on the default; plug it back in and switch Settings tabs (or wait about 30 s): replies move back |
 | Devices → Input level meter | Same bar under Input | Done | Speak: the bar moves; switch tabs or hide the window: the microphone indicator goes away |
 | Devices → Play Test Sound | Same button beside Output | Done (DESIGN v2.66) | Pick a speaker that isn't the default and press it with spoken replies off: the phrase plays on that speaker |
 | Devices → Registered Devices | Devices → Registered Devices (DESIGN v2.63) | Differs: a trusted device that isn't connected also has Remove, which takes its trust back | Run `docs/examples/fake-pedal.py` with the token: it is listed and in the Controller menu; pick it, press: refused with the feed line until you turn on May start the microphone; quit the script: the row says "— not connected", Remove takes it away |

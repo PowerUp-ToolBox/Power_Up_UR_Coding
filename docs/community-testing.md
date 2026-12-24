@@ -135,16 +135,23 @@ a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
 - [ ] Hold the talk trigger while the tab is open: dictation works, and
       the bar comes back after it.
 - [ ] **Play Test Sound** speaks "This is how PowerUp sounds on this
-      speaker." through the default speaker, even with spoken replies off.
+      speaker." through the Output speaker (the default one on System
+      Default), even with spoken replies off.
 - [ ] The **Output** picker lists your speakers. Pick one that isn't the
       default (a USB headset or Bluetooth speaker): Play Test Sound and the
       next reply play on it. On Linux, check that a screen reader (Orca)
       still speaks where it did.
 - [ ] Unplug that speaker (or turn it off) and open Settings → Devices:
       the line "Your chosen speaker isn't connected …" shows under Output,
-      and the test sound plays on the default. Plug it back in and press
-      Play Test Sound again: it plays on the headset. The transcript file
-      has one "disconnected" note and one "is back" note.
+      and the test sound plays on the default. Plug it back in, switch to
+      another Settings tab and back (or wait about 30 seconds: PowerUp
+      lists the speakers again then), and press Play Test Sound again: it
+      plays on the headset. The transcript file has one "disconnected"
+      note and one "is back" note.
+- [ ] Linux: pick a speaker, then quit PowerUp from the tray. No
+      `speech-dispatcher` with `speechd-<pid>.sock` in its arguments is
+      left running (`pgrep -af speechd-`), and `$XDG_RUNTIME_DIR/powerup`
+      has no `speechd-*` files.
 - [ ] Windows: `powerup-dev outputs` lists the same speakers, and their
       ids stay the same after a restart and a replug (write down whether
       they do).

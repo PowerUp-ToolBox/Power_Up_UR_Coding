@@ -12,11 +12,13 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use powerup_app::devices::NoSpeech;
 use powerup_app::ipc::{Setting, UiCommand, UiEvent};
 use powerup_app::runtime::{
-    placed_folder, Platform, Runtime, OUTPUT_LIST_TTL, TEST_MODE_REFUSED, TEST_SPEAKER_PHRASE,
+    placed_folder, Platform, Runtime, METER_LEASE, OUTPUT_LIST_TTL, TEST_MODE_REFUSED,
+    TEST_SPEAKER_PHRASE,
 };
 use powerup_app::store::Store;
 use powerup_core::config::AppConfig;
@@ -1188,6 +1190,30 @@ fn the_speaker_list_is_listed_off_the_lock_when_it_is_wanted() {
     );
     command(&mut runtime, json!({"type": "testSpeaker"}));
     assert!(runtime.take_output_listing(), "a stale list");
+    runtime.outputs_listed(Ok(runtime.speech.outputs.clone()));
+
+    // Settings → Devices on screen: a poll past the list's age lists again,
+    // with the lease kept live by renewals (which never list by themselves).
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(runtime.take_output_listing(), "a new lease");
+    runtime.outputs_listed(Ok(runtime.speech.outputs.clone()));
+    let step = METER_LEASE / 2;
+    let mut aged = Duration::ZERO;
+    while aged + step < OUTPUT_LIST_TTL {
+        runtime.advance_meter_clock(step);
+        aged += step;
+        command(&mut runtime, json!({"type": "meterInput", "on": true}));
+        runtime.poll();
+        assert!(!runtime.take_output_listing(), "a fresh list, {aged:?} old");
+    }
+    runtime.advance_meter_clock(OUTPUT_LIST_TTL - aged);
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(!runtime.take_output_listing(), "a renewal never lists");
+    runtime.poll();
+    assert!(
+        runtime.take_output_listing(),
+        "Settings → Devices is on screen and the list is stale"
+    );
 }
 
 /// The listing, if one was wanted.
@@ -1258,6 +1284,31 @@ fn replies_and_the_test_sound_go_to_the_listed_pick_else_the_default() {
     assert_eq!(
         routes(&runtime).last(),
         Some(&(None, String::from(TEST_SPEAKER_PHRASE)))
+    );
+}
+
+#[test]
+fn quitting_stops_speech_and_releases_the_speaker_route() {
+    let mut runtime = runtime("output-quit", |config| {
+        config.audio_output_uid = Some(String::from("usb"));
+    });
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset")];
+    list_outputs(&mut runtime);
+    assert_eq!(runtime.speech.output.as_deref(), Some("usb"));
+    runtime.speech.calls.clear();
+    runtime.shutdown();
+    assert_eq!(
+        runtime.speech.output, None,
+        "Tauri never drops the runtime: Linux's private daemon goes now"
+    );
+    let calls = &runtime.speech.calls;
+    assert!(
+        calls.iter().any(|call| matches!(call, Call::StopSpeaking)),
+        "{calls:?}"
+    );
+    assert!(
+        matches!(calls.last(), Some(Call::SetOutput { uid: None })),
+        "{calls:?}"
     );
 }
 

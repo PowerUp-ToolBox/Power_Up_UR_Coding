@@ -9332,6 +9332,10 @@ make the sound. So `PULSE_SINK` set on `spd-say` does nothing, and
   - It starts at once in `set_output`, so it is ready by the time a reply
     comes. The same sink again keeps it; another sink restarts it; `None`
     and `Drop` kill it and remove its socket and pid file.
+  - A normal quit releases it too. Tauri never drops the managed
+    `Runtime`, so the synthesizer's `Drop` doesn't run on quit:
+    `Runtime::shutdown` (run on `RunEvent::Exit`) stops speech and calls
+    `set_output(None)` itself. On Windows that only clears the pick.
   - PowerUp holds one connection to it open while it runs, so `-t 300`
     never ends it under PowerUp; the timeout only ends a daemon a crashed
     PowerUp left behind. The connection is made by a thread of its own
@@ -9432,8 +9436,10 @@ default speaker." `audioRows` still adds "(Disconnected device)".
   `-t`), and PowerUp connects with no reply asked for, so it keeps
   running.
 - App `devices.rs` units (the Swift `AudioDeviceTests` cases) and
-  `tests/devices.rs` `the_speaker_list_is_listed_off_the_lock_when_it_is_wanted`,
-  `replies_and_the_test_sound_go_to_the_listed_pick_else_the_default` and
+  `tests/devices.rs` `the_speaker_list_is_listed_off_the_lock_when_it_is_wanted`
+  (including a `poll` past `OUTPUT_LIST_TTL` with the lease kept live by
+  renewals), `replies_and_the_test_sound_go_to_the_listed_pick_else_the_default`,
+  `quitting_stops_speech_and_releases_the_speaker_route` and
   `an_unplugged_speaker_is_noted_once_and_so_is_its_return`.
 - Node `view.test.js`: `outputNote`'s cases, and `audioRows` still adds
   "(Disconnected device)".

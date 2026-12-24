@@ -1320,7 +1320,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// The app is quitting: the meter stops and the session ends as the
-    /// session rules say.
+    /// session rules say. Speech stops and the speaker route is released:
+    /// Tauri never drops the managed runtime on quit, so the synthesizer's
+    /// `Drop` doesn't run, and Linux's private speech-dispatcher (DESIGN
+    /// v2.66 C) would outlive PowerUp until its idle timeout.
     pub fn shutdown(&mut self) {
         self.meter_until = None;
         self.stop_meter(&mut Vec::new());
@@ -1331,6 +1334,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let effects = self.session.shutdown(&self.context());
         let mut out = Vec::new();
         self.carry_out(effects, &mut out);
+        self.speech.stop();
+        self.speech.set_output(None);
     }
 
     pub fn snapshot(&self) -> Snapshot {
