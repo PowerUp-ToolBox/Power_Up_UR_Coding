@@ -8376,3 +8376,188 @@ it.
 3. Either OS: drop a broken `.json` in the folder and press Rescan; its
    error shows. Drop a valid one: it gets a Plugins row and a Buttons tab
    with its default layout. Turn it off: its Buttons tab goes.
+
+# v2.61 addendum — Profile match rules applied when a gamepad connects (#270)
+
+Issue #270; no spec step. It builds on v2.20, v2.24, v2.28, v2.31, v2.60
+and ADR 0016. It supersedes v2.24 C's "Not yet applied" bullet and v2.60
+D's "`in_use` … can't hold yet". It changes the profile file format (an
+additive key, still format 1), the platform contract (`ConnectedDevice`),
+the config schema (`controllerProfiles`) and adds core and FFI exports.
+**The change:** when a gamepad connects, on macOS and in the Windows and
+Linux app, a profile file whose match rule holds for it is the profile it
+uses, unless the person picked one by hand; Settings → Buttons says which
+profile and why.
+
+**A. The `element` key.** Each control of a profile file may carry
+`element`, one of `profile::GAMEPAD_ELEMENTS` (`south`, `east`, `west`,
+`north`, `dpad-up` … `dpad-right`, `left-shoulder`, `right-shoulder`,
+`left-trigger`, `right-trigger`, `left-stick`, `right-stick`, `back`,
+`start`, `guide`, `touchpad`).
+
+- An element name this build doesn't know is read past; the control is
+  kept without it. `null` is no element.
+- A non-string element fails the file: "The control "jump" has an element
+  that isn't a string."
+- An element on a control whose kind isn't `button` fails the file: "The
+  control "stick" names an element, so it must be a button."
+- An element named twice fails the file: "The element "south" is used
+  twice."
+- `ProfileFile.element_controls` (element → control id) keeps them. The
+  normalized form (`to_value`) writes each kept element back on its
+  control, so the 32 earlier `profile-file.json` cases are unchanged.
+- `json_schema()` lists `element` on a control; `docs/profile-schema.json`
+  is regenerated.
+
+**B. The rule.** `profile_file::pad_profile(built_in_id, &DeviceIdentity,
+&[LoadedProfile], disabled, picked, current) -> PadProfile { profile_id,
+source: Picked | Matched(ProfileMatch) | BuiltIn, file_name,
+element_controls }`. In order:
+
+1. **The pick** (`controllerProfiles[<controller id>]`), when it is one of
+   the three gamepad built-ins or a loaded file with at least one element
+   binding. Any other pick (a removed file, the keyboard profile, a file
+   with no element bindings) is Automatic.
+2. **The best match** among the loaded files that have a match and at least
+   one element binding, by `matching_profile`'s rule (v2.24 C: the most
+   rules win, of equals the first in load order).
+3. **The built-in profile** the adapter gave the pad (v2.20, v2.31).
+
+A profile whose plugin key (`profile:<id>`) is in `disabledPlugins` is
+never newly picked or matched, but `current`, the profile the pad uses
+now, is kept (v2.28 D). So turning a file off leaves a pad that uses it
+alone until it reconnects.
+
+- `element_controls` is the file's for a file, and the built-in table
+  (`control_for_element`) for a built-in profile.
+- `profile_file::pad_profile_reason(&PadProfile)` is the sentence both
+  apps show: `Matched <file> by <rules>` (`vendor ID 11720 (0x2DC8)`,
+  `product ID 24594 (0x6012)`, `category "…"`, `name "…"`, joined with
+  commas and "and"), `Picked by hand`, or `Built in for this kind of
+  controller`.
+- `profile::element_for_control(profile_id, control)` is the inverse of
+  `control_for_element` for the three gamepad built-ins. The Windows and
+  Linux adapters report built-in control ids; the runtime turns them into
+  elements with it.
+
+**C. Config.** `controllerProfiles: {<controller device id>: <profile
+id>}` in `config.rs`, the FFI config record and Swift `AppConfig`. It is
+written after `controllerDeviceID`, sorted, and only when not empty. It
+reads as a dictionary of strings does (all or nothing, as
+`sessionIDsByProject`). A pick is keyed by the controller device id, so it
+follows that id across a reconnect, as the Controller pin does; for two
+identical pads the id is an ordinal (v2.7 B), so a pick can attach to the
+other pad after a reconnect swap.
+
+**D. macOS.**
+
+- `ControllerService` wires each GameController input under its element
+  name and turns it into a control as it arrives, through the pad's
+  current `PadProfile.elementControls`. A profile can change without
+  rewiring; an element the profile doesn't bind reaches nothing.
+- Each pad keeps a `DeviceIdentity` (`productCategory`, `vendorName`; never
+  a vendor or product id), its built-in profile id and its `PadProfile`.
+  `profileResolver` (set by AppState, through `CoreBridge.padProfile`)
+  decides; without one (a bare service) a pad gets its built-in profile.
+- `reapplyProfiles()` works every pad's profile out again with its current
+  one as `current`. AppState calls it from `scheduleDerivedUpdate` (it now
+  also observes `ProfileLibrary`), so a Rescan, a Plugins toggle and a pick
+  all apply; `setControllerProfile(_:forController:)` saves the pick and
+  applies it at once. When the slot pad's profile or element map changes,
+  its pressed controls are released by their old ids and `onDisconnect`
+  fires, as on a slot change (v2.7 C). A new reason alone releases nothing.
+- `activeProfile` publishes the slot pad's `PadProfile` (nil for an empty
+  slot or a registered device).
+- `activeAction(for:)`, for a pad on a file, is the whole stored mapping,
+  else the whole file `defaultMapping` (`AppConfig.effectiveMapping(
+  forProfile:fallback:)`), the rule of v2.60 D. The Buttons editor shows the
+  same and seeds the first edit from it (`setAction(…, fallback:)`).
+  Registered devices keep their per-control rule (v2.26 B).
+- Loaded file profiles join `DeviceProfile.registered`, so the in-use file
+  gets the window's extra segment and the list editor (it has no picture).
+  A connected registered device with the same id keeps its own.
+- The light bar, rumble and `isDualSense` stay keyed to the pad's kind, so
+  a file that matches a DualSense keeps its light and haptics.
+- Test hooks: `simulateElement(_:pressed:on:)`, and `simulateConnect`'s
+  `kind:` (the category a match rule sees).
+
+**E. The Windows and Linux app.**
+
+- `ConnectedDevice` gains `identity: DeviceIdentity` and `Default`.
+  Windows: a DualSense over raw HID has its HID vendor and product ids;
+  an XInput pad has no ids, only "Xbox Controller". Other HID pads are
+  listed but not driven yet (v2.31), so a `vendorID`/`productID` file can
+  match only a DualSense there. Linux: the hidraw path fills both ids from
+  `HID_ID`, the evdev path from `id/vendor` and `id/product` (a missing
+  file is no id), with the device's `name` as the raw name.
+- The runtime keeps `applied: BTreeMap<device id, PadProfile>`. It resolves
+  a pad on `ControllerEvent::Connected` (current: what it had) and drops it
+  on `Disconnected`. `rescanProfiles`, `setPlugin` and the new
+  `setControllerProfile {device, profile}` (null is Automatic, saved as
+  `controllerProfiles`) work every connected pad out again; when the slot
+  pad's profile changes, a hold it owns ends as on a slot change (the
+  shared `release_slot_hold`).
+- On `ControllerEvent::Control`, a pad on another profile than its built-in
+  one turns the control into its element (`element_for_control`) and the
+  element into the profile's control; an unbound element does nothing. The
+  action for a file is `effective_mapping_with` (v2.60 D); a built-in
+  keeps `resolve_action_or_default`. The feed names a file's control by its
+  display name.
+- `profiles()` keeps v2.60 D's list; `in_use` follows the applied profile
+  and `UiProfile.reason` is set on the profile the slot's gamepad uses.
+  `UiSettings.padProfile` (null with the slot empty) is the menu: `device`,
+  `profile`, `picked`, and `choices`: the gamepad built-ins, then each file
+  with element bindings that is on, or that the pad uses now.
+- `controller_chip`'s `isDualSense` and the light stay on the adapter's
+  built-in profile id.
+
+**F. Settings → Buttons.** On both apps, for a GameController pad (macOS)
+or any pad (Windows and Linux) in the slot, under the tabs:
+
+- "Uses: <profile> — <reason>" (`ViewLogic.controllerProfileLine`, `view.js`
+  `padProfileLine`).
+- A **Profile for this controller** menu: Automatic, the gamepad built-ins
+  by their tab names, then the files by their names
+  (`ViewLogic.controllerProfileChoices`, `view.js` `padProfileRows`). A
+  pick that is no longer offered stays listed as "<id> — not available, so
+  Automatic".
+- Hidden for an empty slot and, on macOS, for a registered device.
+
+**G. Tests.**
+
+- Fixtures: `device/profile-file.json` gains 6 cases (38); the new
+  `device/pad-profile.json` has 18 (precedence, ties, more rules, off and
+  current, files without elements, picks that fall back, a vendor rule
+  without a vendor id, the reason text); `device/element-controls.json`'s
+  rows are also played backwards through `element_for_control` (Rust);
+  `config/round-trip.json` gains 3 (139).
+- Rust: `tests/profile_file.rs` `pad_profile_cases`, `tests/device.rs`,
+  `tests/config.rs`, `tests/platform.rs`
+  `a_connected_device_carries_what_a_match_rule_sees`, `profile.rs`'s
+  inverse unit test.
+- Swift: `ProfileFileFixtureTests` (the element cases and
+  `testPadProfileTable`), `ControllerProfileTests` (element translation
+  after `reapplyProfiles`, held controls released by their old ids, a pad
+  outside the slot), `AppStateProfileMatchTests` through
+  `AppStateTestEnvironment.makeAppState` with a sandboxed `ProfileLibrary`
+  (a match drives the pad and says why, a pick wins and is saved, a Rescan
+  mid-hold ends the hold, an off file keeps its pad until a reconnect),
+  `ViewLogicTests`. `makeAppState` now always passes a sandboxed profiles
+  folder.
+- Tauri: `tests/devices.rs` (`a_matching_profile_file_drives_the_pad_it_matches`,
+  `a_profile_picked_by_hand_wins_and_is_saved`,
+  `a_rescan_that_changes_the_pads_profile_ends_its_hold`,
+  `a_file_turned_off_keeps_the_pad_using_it_until_it_reconnects`), each in
+  a temp store; `ipc.rs` reads `setControllerProfile`; node `view.test.js`
+  pins `padProfileLine` and `padProfileRows`.
+- Ledger: HK-439.
+
+**H. Left for the maintainer (hardware).**
+
+1. macOS: a real non-Sony, non-Xbox pad and a file with a `namePattern` or
+   `productCategory` rule and `element` keys: Settings → Buttons says
+   "Uses: <file's name> — Matched …", its buttons do the file's actions,
+   and a pick by hand survives a reconnect.
+2. Linux: a real pad and a file with its `vendorID`/`productID`: the same.
+3. Windows: a DualSense and a file with `vendorID` 1356 / `productID` 3302:
+   the same; its light bar and haptics still work.
