@@ -9324,10 +9324,17 @@ make the sound. So `PULSE_SINK` set on `spd-say` does nothing, and
   `speech-dispatcher -s -c unix_socket -S <dir>/speechd-<pid>.sock -P
   <dir>/speechd-<pid>.pid -t 300` (`daemon_arguments`), with
   `PULSE_SINK=<sink>` in its environment only (`daemon_environment`).
-  - `<dir>` is `$XDG_RUNTIME_DIR/powerup` (mode 0700), or a temp folder
-    when that is unset. It is injectable through `with_programs(spd_say,
-    speech_dispatcher, pactl, runtime_dir)`, so tests never touch the real
-    runtime dir. The files are named for PowerUp's pid, so a daemon a
+  - `<dir>` is `$XDG_RUNTIME_DIR/powerup`, or `powerup-speechd-<uid>` in
+    the temp dir when that is unset. `prepare_runtime_dir` makes it with
+    mode 0700, then reads it with `symlink_metadata`: it must be a real
+    folder (not a link), owned by this uid (`geteuid` on Linux) and closed
+    to everyone else (the pure `runtime_dir_is_private`). Its own folder
+    that is wider is set to 0700 first. A folder someone else made, a
+    link or one that stays open starts no daemon, so replies use the
+    person's own daemon: another local user who made the shared temp
+    folder first can't take the socket path. It is injectable through
+    `with_programs(spd_say, speech_dispatcher, pactl, runtime_dir)`, so
+    tests never touch the real runtime dir. The files are named for PowerUp's pid, so a daemon a
     crashed PowerUp left behind never holds them.
   - It starts at once in `set_output`, so it is ready by the time a reply
     comes. The same sink again keeps it; another sink restarts it; `None`
@@ -9346,7 +9353,21 @@ make the sound. So `PULSE_SINK` set on `spd-say` does nothing, and
   - `spd-say` runs with `SPEECHD_ADDRESS=unix_socket:<sock>`
     (`speak_environment`), for `speak` and for the `-C` cancel of that
     utterance.
-- **`speak` never waits.** `say` and `test_speaker` run under the
+  - **The sink is checked before each routed reply.** The runtime's list
+    can be up to `OUTPUT_LIST_TTL` old, and on classic PulseAudio a new
+    stream for a `PULSE_SINK` that is gone is refused (PA_ERR_NOENTITY),
+    so the private daemon would make no sound. So `route` runs `pactl
+    list short sinks` (about 10 ms) and uses the private socket only when
+    `short_sinks_list` finds the sink's name in its second column; when
+    the sink is missing the reply goes to the person's own daemon. The
+    daemon is kept: the runtime's next listing stops it, or it plays
+    again when the sink returns. pactl gets at most `SINK_CHECK_WAIT`
+    (500 ms, then it is killed); a pactl that fails or is that slow
+    leaves the runtime's pick in charge. With no `pactl` there is no
+    check (there is no list to pick from either). This is how the Linux
+    adapter keeps A's promise of a fallback.
+- **`speak` never waits for the daemon** (and waits for pactl's sink
+  check at most `SINK_CHECK_WAIT`). `say` and `test_speaker` run under the
   runtime's lock. While the private daemon's socket isn't there yet, or
   when it couldn't start or has exited, the utterance goes to the
   person's own daemon (the default speaker) and the daemon is started
@@ -9423,15 +9444,23 @@ default speaker." `audioRows` still adds "(Disconnected device)".
   `None` as empty, the text byte for byte; a failing lister is an error);
   on the Windows runner SAPI's real listing answers.
 - Linux `capture.rs` `sinks_come_from_pactl_with_the_default_marked`,
-  `tts.rs` `only_the_private_daemon_hears_the_speaker`, and
+  `tts.rs` `only_the_private_daemon_hears_the_speaker`,
+  `a_sink_is_listed_by_its_name_column` and
+  `the_runtime_dir_must_be_this_users_alone`, and
   `tests/speech.rs` `a_picked_speaker_gets_its_own_speech_dispatcher`
   (Unix, so it runs on a Mac too, one test at a time for the ETXTBSY
   race; scripted `pactl`, `speech-dispatcher` and `spd-say` in a temp
   folder): the default path unchanged; a pick starts one daemon with
   `PULSE_SINK`; a reply before its socket goes to the default; speak and
   `-C` go to the private socket; the same pick keeps it, another restarts
-  it, `None` and drop stop it; a missing daemon program speaks on the
-  default. `a_picked_speakers_daemon_is_held_before_the_first_reply`:
+  it, `None` and drop stop it; a sink the short list leaves out (an
+  unplug the pick hasn't caught up with) speaks on the default and a
+  replug routes again on the same daemon; a missing daemon program
+  speaks on the default.
+  `a_runtime_dir_that_isnt_private_starts_no_daemon`: a link in the
+  folder's place starts no daemon and speaks on the default, and its own
+  0755 folder is set to 0700 first.
+  `a_picked_speakers_daemon_is_held_before_the_first_reply`:
   its scripted daemon exits after about 1.5 s with no client (a short
   `-t`), and PowerUp connects with no reply asked for, so it keeps
   running.
@@ -9463,6 +9492,8 @@ default speaker." `audioRows` still adds "(Disconnected device)".
 4. Unplug the picked speaker on both systems and open Settings → Devices:
    the line shows, the test sound plays on the default, the transcript
    file has one "disconnected" note; plug it back: one "is back" note and
-   replies move back.
+   replies move back. On Linux (classic PulseAudio and pipewire-pulse),
+   also unplug it with Settings closed and let a reply come within 30 s:
+   it plays on the default, not silently.
 5. Linux: the first reply after picking a speaker may still come from the
    default speaker if the daemon was slow to start. Note how often.

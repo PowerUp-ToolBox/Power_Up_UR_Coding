@@ -148,6 +148,9 @@ a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
       lists the speakers again then), and press Play Test Sound again: it
       plays on the headset. The transcript file has one "disconnected"
       note and one "is back" note.
+- [ ] Linux: with Settings closed, unplug the picked speaker and let a
+      reply come straight away: it plays on the default speaker, not
+      silently (write down PulseAudio or PipeWire).
 - [ ] Linux: pick a speaker, then quit PowerUp from the tray. No
       `speech-dispatcher` with `speechd-<pid>.sock` in its arguments is
       left running (`pgrep -af speechd-`), and `$XDG_RUNTIME_DIR/powerup`

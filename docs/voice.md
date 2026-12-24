@@ -216,7 +216,9 @@ reach:
 - **Linux**: your PulseAudio or PipeWire speakers. For a picked speaker
   PowerUp runs a speech-dispatcher of its own on that speaker, so other
   apps' speech (a screen reader, say) stays where it was. On System
-  Default, replies go through your usual speech-dispatcher. With no
+  Default, replies go through your usual speech-dispatcher. Before each
+  reply PowerUp checks that the speaker is still there, so the first
+  reply after you unplug it already plays on the default. With no
   `pactl` installed the list is empty, and replies use the default
   speaker.
 

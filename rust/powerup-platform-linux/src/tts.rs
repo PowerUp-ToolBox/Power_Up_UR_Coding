@@ -16,14 +16,16 @@
 //! daemon with `PULSE_SINK=<sink>`, on its own socket and pid file, and
 //! points `spd-say` at it with `SPEECHD_ADDRESS`. With none set, nothing
 //! changes: `spd-say` talks to the person's own daemon. The speakers are
-//! `pactl list sinks`.
+//! `pactl list sinks`. A reply goes to the private daemon only while
+//! `pactl list short sinks` still lists its sink, so an unplugged speaker
+//! never makes a reply silent.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 #[cfg(unix)]
 use std::sync::Arc;
 use std::sync::Mutex;
-#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use powerup_core::platform::{
@@ -118,6 +120,114 @@ pub fn parse_voices(listing: &str) -> Vec<Voice> {
             })
         })
         .collect()
+}
+
+/// Whether `pactl list short sinks` lists `sink`: one sink a line, its
+/// name the second column.
+pub fn short_sinks_list(listing: &str, sink: &str) -> bool {
+    listing
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(sink))
+}
+
+/// The longest PowerUp waits for `pactl list short sinks` before a routed
+/// reply (it normally answers in about 10 ms). The runtime's lock is held,
+/// so a hung sound server costs at most this, and then the reply goes to
+/// the private daemon as the runtime's list says.
+pub const SINK_CHECK_WAIT: Duration = Duration::from_millis(500);
+
+/// Whether the sound server still has `sink`: `Some(false)` when pactl's
+/// short list leaves it out, `None` when pactl fails or doesn't answer in
+/// `SINK_CHECK_WAIT` (then it is killed).
+fn sink_present(pactl: &Path, sink: &str) -> Option<bool> {
+    let mut child = Command::new(pactl)
+        .args(["list", "short", "sinks"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    // Read on a thread of its own, so a full pipe never stalls the wait.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::Builder::new()
+        .name(String::from("powerup-pactl-sinks"))
+        .spawn(move || {
+            let mut listing = String::new();
+            stdout.read_to_string(&mut listing).ok().map(|_| listing)
+        })
+        .ok();
+    let deadline = Instant::now() + SINK_CHECK_WAIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            _ => break None,
+        }
+    };
+    if !status.is_some_and(|status| status.success()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let listing = reader?.join().ok().flatten()?;
+    Some(short_sinks_list(&listing, sink))
+}
+
+/// Whether a folder's metadata makes it safe for the private daemon's
+/// socket: a real folder (`symlink_metadata`, so not a link), no access
+/// for anyone else, and owned by this user when that is known.
+pub fn runtime_dir_is_private(is_dir: bool, mode: u32, owner: u32, me: Option<u32>) -> bool {
+    is_dir && mode & 0o077 == 0 && me.is_none_or(|me| owner == me)
+}
+
+/// This process's effective uid, where it is known without a guess.
+#[cfg(target_os = "linux")]
+fn own_uid() -> Option<u32> {
+    // SAFETY: geteuid takes nothing, can't fail and touches no memory.
+    Some(unsafe { libc::geteuid() })
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn own_uid() -> Option<u32> {
+    None
+}
+
+/// Makes `dir` (mode 0700) and checks that only this user can reach it.
+/// A folder someone else made first, a link, or one others can open is
+/// refused: no private daemon, so replies use the person's own daemon.
+#[cfg(unix)]
+fn prepare_runtime_dir(dir: &Path) -> bool {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    if std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .is_err()
+    {
+        return false;
+    }
+    let me = own_uid();
+    let Ok(found) = std::fs::symlink_metadata(dir) else {
+        return false;
+    };
+    let ours = found.file_type().is_dir() && me.is_none_or(|me| found.uid() == me);
+    if !ours {
+        return false;
+    }
+    // Our own folder from before may be wider than 0700.
+    if found.mode() & 0o077 != 0 {
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    std::fs::symlink_metadata(dir).is_ok_and(|now| {
+        runtime_dir_is_private(now.file_type().is_dir(), now.mode(), now.uid(), me)
+    })
+}
+
+#[cfg(not(unix))]
+fn prepare_runtime_dir(dir: &Path) -> bool {
+    std::fs::create_dir_all(dir).is_ok()
 }
 
 /// How long PowerUp waits for a new private daemon's socket before it
@@ -216,12 +326,32 @@ impl Daemon {
 }
 
 /// Where PowerUp's private daemon keeps its socket and pid file:
-/// `$XDG_RUNTIME_DIR/powerup`, else a folder in the temp dir.
+/// `$XDG_RUNTIME_DIR/powerup`, else `powerup-speechd-<uid>` in the temp
+/// dir. Either is used only if `prepare_runtime_dir` finds it private.
 pub fn default_runtime_dir() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir).join("powerup"),
-        None => std::env::temp_dir().join("powerup-speechd"),
+        None => std::env::temp_dir().join(fallback_runtime_dir_name(fallback_uid())),
     }
+}
+
+/// The temp-dir folder's name, the uid in it when known, so each user has
+/// a folder of their own.
+pub fn fallback_runtime_dir_name(uid: Option<u32>) -> String {
+    match uid {
+        Some(uid) => format!("powerup-speechd-{uid}"),
+        None => String::from("powerup-speechd"),
+    }
+}
+
+#[cfg(unix)]
+fn fallback_uid() -> Option<u32> {
+    own_uid()
+}
+
+#[cfg(not(unix))]
+fn fallback_uid() -> Option<u32> {
+    None
 }
 
 /// The speech-dispatcher voice.
@@ -292,14 +422,8 @@ impl SpeechDispatcher {
         let Some(program) = &self.daemon_program else {
             return;
         };
-        if std::fs::create_dir_all(&self.runtime_dir).is_err() {
+        if !prepare_runtime_dir(&self.runtime_dir) {
             return;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ =
-                std::fs::set_permissions(&self.runtime_dir, std::fs::Permissions::from_mode(0o700));
         }
         let name = format!("speechd-{}", std::process::id());
         let socket = self.runtime_dir.join(format!("{name}.sock"));
@@ -333,9 +457,14 @@ impl SpeechDispatcher {
     }
 
     /// The private socket the next utterance goes to: `None` with no
-    /// speaker set, or while the daemon isn't ready. Never waits: the
-    /// runtime's lock is held. A daemon that isn't running (it couldn't
-    /// start, or it exited) is started again for the next utterance.
+    /// speaker set, while the daemon isn't ready, or when pactl no longer
+    /// lists the sink (the runtime's list may be up to 30 s old, and a
+    /// stream for a gone sink is refused on PulseAudio, so the reply would
+    /// be silent). Never waits for the daemon, and for pactl at most
+    /// `SINK_CHECK_WAIT`: the runtime's lock is held. A daemon that isn't
+    /// running (it couldn't start, or it exited) is started again for the
+    /// next utterance. One kept for a gone sink stays: the runtime's next
+    /// listing stops it, or it plays again when the sink returns.
     fn route(&mut self) -> Option<PathBuf> {
         let sink = self.output.clone()?;
         if self.daemon.as_mut().is_none_or(Daemon::exited) {
@@ -344,7 +473,16 @@ impl SpeechDispatcher {
             return None;
         }
         let daemon = self.daemon.as_mut()?;
-        daemon.ready().then(|| daemon.socket.clone())
+        if !daemon.ready() {
+            return None;
+        }
+        let socket = daemon.socket.clone();
+        let gone = self
+            .pactl
+            .as_deref()
+            .and_then(|pactl| sink_present(pactl, &sink))
+            == Some(false);
+        (!gone).then_some(socket)
     }
 }
 
@@ -523,6 +661,46 @@ mod tests {
             speak_environment(None).is_empty(),
             "not routed: the person's own daemon"
         );
+    }
+
+    #[test]
+    fn a_sink_is_listed_by_its_name_column() {
+        let listing = "53\talsa_output.pci-0000_00_1f.3.analog-stereo\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n61\tbluez_output.AA_BB.1\tPipeWire\ts16le 2ch 48000Hz\tRUNNING\n";
+        assert!(short_sinks_list(listing, "bluez_output.AA_BB.1"));
+        assert!(short_sinks_list(
+            listing,
+            "alsa_output.pci-0000_00_1f.3.analog-stereo"
+        ));
+        assert!(
+            !short_sinks_list(listing, "bluez_output.AA_BB"),
+            "whole names only"
+        );
+        assert!(!short_sinks_list(listing, "PipeWire"), "not another column");
+        assert!(!short_sinks_list("", "bluez_output.AA_BB.1"));
+    }
+
+    #[test]
+    fn the_runtime_dir_must_be_this_users_alone() {
+        assert!(runtime_dir_is_private(true, 0o40700, 1000, Some(1000)));
+        assert!(
+            runtime_dir_is_private(true, 0o700, 1000, None),
+            "owner unknown"
+        );
+        assert!(
+            !runtime_dir_is_private(true, 0o40700, 1001, Some(1000)),
+            "someone else's folder"
+        );
+        assert!(!runtime_dir_is_private(true, 0o40750, 1000, Some(1000)));
+        assert!(!runtime_dir_is_private(true, 0o41777, 1000, Some(1000)));
+        assert!(
+            !runtime_dir_is_private(false, 0o120777, 1000, Some(1000)),
+            "a link"
+        );
+        assert_eq!(
+            fallback_runtime_dir_name(Some(1000)),
+            "powerup-speechd-1000"
+        );
+        assert_eq!(fallback_runtime_dir_name(None), "powerup-speechd");
     }
 
     #[test]

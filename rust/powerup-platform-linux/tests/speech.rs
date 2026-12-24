@@ -215,10 +215,17 @@ fn a_picked_speaker_gets_its_own_speech_dispatcher() {
     let started = dir.join("started");
     let pids = dir.join("pids");
     let run_dir = dir.join("run");
+    // `gone` stands for the headset unplugged: the short list leaves it
+    // out, as the sound server does at once (the runtime's list may be
+    // older).
+    let gone = dir.join("gone");
     let pactl = script(
         &dir,
         "pactl",
-        "case \"$1\" in\n  get-default-sink) echo bluez_output.AA ;;\n  list) printf 'Sink #1\\n\\tName: alsa_output.pci\\n\\tDescription: Built-in Audio\\nSink #2\\n\\tName: bluez_output.AA\\n\\tDescription: Headphones\\n' ;;\n  *) exit 1 ;;\nesac",
+        &format!(
+            "case \"$1 $2\" in\n  get-default-sink*) echo bluez_output.AA ;;\n  'list short') printf '1\\talsa_output.pci\\tPipeWire\\ts16le 2ch 48000Hz\\tIDLE\\n'; [ -e '{gone}' ] || printf '2\\tbluez_output.AA\\tPipeWire\\ts16le 2ch 48000Hz\\tRUNNING\\n' ;;\n  'list sinks') printf 'Sink #1\\n\\tName: alsa_output.pci\\n\\tDescription: Built-in Audio\\nSink #2\\n\\tName: bluez_output.AA\\n\\tDescription: Headphones\\n' ;;\n  *) exit 1 ;;\nesac",
+            gone = gone.display()
+        ),
     );
     // Records its arguments and speaker, then makes its socket a moment
     // later (as a starting daemon does) and runs until it is stopped.
@@ -305,6 +312,34 @@ fn a_picked_speaker_gets_its_own_speech_dispatcher() {
         "the cancel goes to the same daemon"
     );
 
+    // The headset is unplugged, and the runtime's list (and so the pick)
+    // hasn't caught up yet: the reply goes to the default speaker, not to
+    // a daemon whose sink is gone. Plugged back, it is routed again.
+    std::fs::write(&gone, "").unwrap_or_else(|e| panic!("{e}"));
+    let before = lines(&said).len();
+    voice
+        .speak("unplugged", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the unplugged utterance", || {
+        lines(&said).len() == before + 1
+    });
+    voice.stop();
+    assert_eq!(
+        lines(&said)[before],
+        "-w -r 0 -- unplugged SPEECHD_ADDRESS=none"
+    );
+    std::fs::remove_file(&gone).unwrap_or_else(|e| panic!("{e}"));
+    let before = lines(&said).len();
+    voice
+        .speak("back", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the replugged utterance", || {
+        lines(&said).len() == before + 1
+    });
+    voice.stop();
+    assert_eq!(lines(&said)[before], format!("-w -r 0 -- back {routed}"));
+    assert_eq!(lines(&started).len(), 1, "the same daemon throughout");
+
     // The same pick again keeps it; another one restarts it.
     voice.set_output(Some("bluez_output.AA"));
     assert_eq!(lines(&started).len(), 1);
@@ -357,6 +392,71 @@ fn a_picked_speaker_gets_its_own_speech_dispatcher() {
     });
     assert_eq!(lines(&said)[before], "-w -r 0 -- four SPEECHD_ADDRESS=none");
     fallback.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The private daemon's folder must be this user's alone. A link in its
+/// place (someone else could point it anywhere) or a folder others can
+/// open that PowerUp can't make private is refused: no daemon starts, and
+/// a reply goes to the person's own daemon.
+#[test]
+fn a_runtime_dir_that_isnt_private_starts_no_daemon() {
+    let _turn = turn();
+    let dir = folder("unsafe-dir");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+    let said = dir.join("said");
+    let started = dir.join("started");
+    let daemon = script(
+        &dir,
+        "speech-dispatcher",
+        &format!(
+            "echo started >> '{started}'\nexec sleep 30",
+            started = started.display()
+        ),
+    );
+    let spd = script(
+        &dir,
+        "spd-say",
+        &format!(
+            "echo \"$* SPEECHD_ADDRESS=${{SPEECHD_ADDRESS:-none}}\" >> '{said}'",
+            said = said.display()
+        ),
+    );
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap_or_else(|e| panic!("{e}"));
+    let link = dir.join("run");
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap_or_else(|e| panic!("{e}"));
+
+    let mut voice = SpeechDispatcher::with_programs(spd, Some(daemon), None, link.clone());
+    voice.set_output(Some("bluez_output.AA"));
+    voice
+        .speak("linked", None, 0.5)
+        .unwrap_or_else(|e| panic!("{e}"));
+    wait_until("the linked utterance", || lines(&said).len() == 1);
+    assert_eq!(lines(&said)[0], "-w -r 0 -- linked SPEECHD_ADDRESS=none");
+    assert!(!started.exists(), "no daemon in a linked folder");
+    assert!(
+        std::fs::read_dir(&elsewhere).is_ok_and(|mut entries| entries.next().is_none()),
+        "nothing is made where the link points"
+    );
+    drop(voice);
+
+    // A folder of its own that was wider than 0700 is made private first.
+    let wide = dir.join("wide");
+    std::fs::create_dir_all(&wide).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let spd = dir.join("spd-say");
+    let daemon = dir.join("speech-dispatcher");
+    let mut voice = SpeechDispatcher::with_programs(spd, Some(daemon), None, wide.clone());
+    voice.set_output(Some("bluez_output.AA"));
+    wait_until("the daemon in its own folder", || started.exists());
+    let mode = std::fs::metadata(&wide)
+        .map(|found| found.permissions().mode() & 0o777)
+        .unwrap_or_default();
+    assert_eq!(mode, 0o700);
+    drop(voice);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
