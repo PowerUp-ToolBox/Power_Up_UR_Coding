@@ -381,6 +381,9 @@ mod tests {
     }
 
     #[test]
+    // AppImage is Linux only, and these are unix paths: on Windows
+    // `/tmp/...` isn't absolute, so the rule rightly ignores them.
+    #[cfg(unix)]
     fn the_appimage_is_the_program_only_inside_its_own_mount() {
         let mounted = Some(PathBuf::from("/tmp/.mount_PowerXy/usr/bin/powerup"));
         let appimage = || Some(OsString::from("/home/me/PowerUp.AppImage"));
