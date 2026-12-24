@@ -9,6 +9,9 @@ supersedes ADR 0014 point 5, DESIGN v2.58 C's "dropped" bullet, v2.58 E's
 "The token isn't shown" and v2.59 E's "sends protocol clients nothing after
 the welcome".
 
+Amended by ADR 0019 (DESIGN v2.72 G): the listener token is now in
+Settings → Plugins → Local Listener.
+
 ## Context
 
 Since #266 (ADR 0014) the Windows and Linux app runs the core's listener
