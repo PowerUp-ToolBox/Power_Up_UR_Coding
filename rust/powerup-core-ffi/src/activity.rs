@@ -246,6 +246,24 @@ pub fn activity_delivery_failed_entry(
     contain(|| Ok(activity::delivery_failed_entry(&target, &message).into()))
 }
 
+/// An Error note made outside a press, as its own failure line, naming
+/// the remote target in remote mode, else the harness; `None` for a blank
+/// message (`activity::error_note_entry`, DESIGN v2.59).
+#[uniffi::export]
+pub fn activity_error_note_entry(
+    target: CoreActivityTarget,
+    remote_mode: bool,
+    message: String,
+) -> Result<Option<CoreActivityEntry>, CoreBridgeError> {
+    contain(|| {
+        let target = ActivityTarget {
+            harness: target.harness,
+            remote: target.remote,
+        };
+        Ok(activity::error_note_entry(&target, remote_mode, &message).map(Into::into))
+    })
+}
+
 /// The feed with `entry` added, newest first and capped
 /// (`activity::record`).
 #[uniffi::export]
@@ -308,6 +326,25 @@ mod tests {
             NOTHING_TO_REPLAY
         );
         assert_eq!(activity_action_label(CoreAction::None).unwrap(), "");
+        let both = CoreActivityTarget {
+            harness: "Claude Code".into(),
+            remote: "cmux ws 11".into(),
+        };
+        let note = activity_error_note_entry(both.clone(), false, " Oops. ".into())
+            .unwrap()
+            .unwrap();
+        assert_eq!(note.kind, CoreActivityKind::Failure);
+        assert_eq!(note.line, "Claude Code · Oops.");
+        assert_eq!(
+            activity_error_note_entry(both.clone(), true, "Oops.".into())
+                .unwrap()
+                .map(|entry| entry.control),
+            Some("cmux ws 11".to_owned())
+        );
+        assert_eq!(
+            activity_error_note_entry(both, false, "  ".into()).unwrap(),
+            None
+        );
         assert_eq!(
             activity_delivery_failed_entry("frontmost".into(), "".into())
                 .unwrap()

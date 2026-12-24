@@ -48,4 +48,16 @@ final class CoreActivityBridgeTests: XCTestCase {
         XCTAssertEqual(feed.count, Int(try activityLimit()))
         XCTAssertEqual(feed.first, hook)
     }
+
+    /// DESIGN v2.59 F: an Error note no press owns crosses as an optional
+    /// failure line, naming the remote target in remote mode.
+    func testAnErrorNoteCrossesAsAnOptionalFailureLine() throws {
+        let note = try XCTUnwrap(try activityErrorNoteEntry(target: target, remoteMode: false,
+                                                            message: " No Claude session is running. "))
+        XCTAssertEqual(note.kind, .failure)
+        XCTAssertEqual(note.line, "Claude Code · No Claude session is running.")
+        XCTAssertEqual(try activityErrorNoteEntry(target: target, remoteMode: true, message: "Oops.")?.control,
+                       "cmux ws 11")
+        XCTAssertNil(try activityErrorNoteEntry(target: target, remoteMode: false, message: "  \n"))
+    }
 }
