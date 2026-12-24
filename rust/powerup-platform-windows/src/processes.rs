@@ -16,11 +16,18 @@
 //! - A spec's `remove_environment` names leave the inherited environment
 //!   before its `environment` is added (DESIGN v2.67 A); on Windows `std`
 //!   matches them in any casing.
+//! - On Windows each child runs in its own Job Object ([`ProcessTree`],
+//!   #287, DESIGN v2.69), so terminating or dropping it ends what it
+//!   started too: `cmd.exe` and the `node` under an npm shim. A child that
+//!   exits on its own takes what it left running with it once its exit is
+//!   reported. Elsewhere only the child itself is ended.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -31,8 +38,155 @@ use powerup_core::platform::{
 };
 
 /// After a child exits, how long its pipes may stay open (a grandchild
-/// holding them) before the exit is reported anyway.
+/// holding them) before the exit is reported anyway. On Windows a
+/// terminated child's tree is gone with it, so this is only waited for
+/// after a child exits on its own, or when it has no job (DESIGN v2.69 B).
 const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// Whether the "couldn't group" line was logged: once per process.
+#[cfg(windows)]
+static WARNED: AtomicBool = AtomicBool::new(false);
+
+/// A child's whole process tree (#287, DESIGN v2.69 A). On Windows it is a
+/// Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: [`kill`] ends
+/// every process in it, and dropping it (or PowerUp quitting) ends what is
+/// left. Elsewhere it is empty, and [`kill`] ends only the child, as
+/// `Child::kill` does.
+///
+/// Making it never fails a launch: when the job can't be made or the
+/// child can't join it, the tree is empty, the child runs as before, and
+/// one line is logged per process.
+///
+/// [`kill`]: ProcessTree::kill
+pub struct ProcessTree {
+    #[cfg(windows)]
+    job: Option<std::os::windows::io::OwnedHandle>,
+}
+
+impl ProcessTree {
+    /// The tree of `child`, called right after `spawn`. What the child
+    /// starts after this is in the tree too.
+    pub fn contain(child: &Child) -> ProcessTree {
+        #[cfg(windows)]
+        {
+            let (tree, warning) = Self::contain_with(child, job::make, &WARNED);
+            if let Some(warning) = warning {
+                eprintln!("{warning}");
+            }
+            tree
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = child;
+            ProcessTree {}
+        }
+    }
+
+    /// `contain` with the job maker and the log-once flag given (the seam
+    /// for the unit test). Returns the line to log, the first time only.
+    #[cfg(windows)]
+    fn contain_with(
+        child: &Child,
+        make_job: impl FnOnce(&Child) -> std::io::Result<std::os::windows::io::OwnedHandle>,
+        warned: &AtomicBool,
+    ) -> (ProcessTree, Option<String>) {
+        match make_job(child) {
+            Ok(job) => (ProcessTree { job: Some(job) }, None),
+            Err(error) => {
+                let first = !warned.swap(true, Ordering::Relaxed);
+                let warning = first.then(|| {
+                    format!(
+                        "PowerUp couldn't group a helper's processes ({error}). Stopping it may leave its own helpers running."
+                    )
+                });
+                (ProcessTree { job: None }, warning)
+            }
+        }
+    }
+
+    /// Ends the whole tree: the child and everything in its job, with exit
+    /// code 1, the code `Child::kill` gives. With no job, or if ending it
+    /// fails, it is `child.kill()`.
+    pub fn kill(&self, child: &mut Child) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            if job::terminate(job) {
+                return;
+            }
+        }
+        let _ = child.kill();
+    }
+
+    /// Whether a job holds the tree. Always false off Windows.
+    pub fn is_grouped(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.job.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    use std::io;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::process::Child;
+
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// A fresh job that ends its processes when its last handle closes,
+    /// with `child` in it.
+    pub(super) fn make(child: &Child) -> io::Result<OwnedHandle> {
+        // SAFETY: no security attributes (so the handle isn't inherited)
+        // and no name; the result is checked before use.
+        let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a handle just made and owned here alone; OwnedHandle
+        // closes it once.
+        let job = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        let size = u32::try_from(std::mem::size_of_val(&limits)).unwrap_or(u32::MAX);
+        // SAFETY: the job is open; the struct is the class's own and lives
+        // across the call.
+        let set = unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                size,
+            )
+        };
+        if set == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: both handles are open: the job here, the process for as
+        // long as `child` lives.
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) };
+        if assigned == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+
+    /// Ends every process in `job`; false if Windows refused.
+    pub(super) fn terminate(job: &OwnedHandle) -> bool {
+        // SAFETY: the job handle is open for as long as `job` lives.
+        unsafe { TerminateJobObject(job.as_raw_handle(), 1) != 0 }
+    }
+}
 
 enum Output {
     Stdout(ProcessId, Vec<u8>),
@@ -42,6 +196,8 @@ enum Output {
 
 struct Entry {
     child: Child,
+    /// Dropped with the Entry, which ends what the child left running.
+    tree: ProcessTree,
     stdin: Option<ChildStdin>,
     open_pipes: u8,
     exited: Option<(Option<i32>, Instant)>,
@@ -198,6 +354,7 @@ impl ProcessHost for StdProcesses {
                 spec.program.display()
             ))
         })?;
+        let tree = ProcessTree::contain(&child);
         self.next += 1;
         let process = self.next;
         let mut open_pipes = 0;
@@ -214,6 +371,7 @@ impl ProcessHost for StdProcesses {
             process,
             Entry {
                 child,
+                tree,
                 stdin,
                 open_pipes,
                 exited: None,
@@ -244,7 +402,7 @@ impl ProcessHost for StdProcesses {
 
     fn terminate(&mut self, process: ProcessId) {
         if let Some(entry) = self.children.get_mut(&process) {
-            let _ = entry.child.kill();
+            entry.tree.kill(&mut entry.child);
         }
     }
 
@@ -281,6 +439,7 @@ impl ProcessHost for StdProcesses {
             }
         }
         for (process, code) in finished {
+            // Dropping the Entry drops its tree (DESIGN v2.69 B).
             self.children.remove(&process);
             events.push(ProcessEvent::Exited { process, code });
         }
@@ -291,7 +450,67 @@ impl ProcessHost for StdProcesses {
 impl Drop for StdProcesses {
     fn drop(&mut self) {
         for entry in self.children.values_mut() {
-            let _ = entry.child.kill();
+            entry.tree.kill(&mut entry.child);
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// A real program that starts no helper and runs for about 30 s.
+    fn sleeper() -> Child {
+        Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap_or_else(|error| panic!("ping: {error}"))
+    }
+
+    fn exit_code(child: &mut Child) -> Option<i32> {
+        child
+            .wait()
+            .unwrap_or_else(|error| panic!("{error}"))
+            .code()
+    }
+
+    #[test]
+    fn a_failed_job_never_fails_the_launch_and_warns_once() {
+        // Its own flag, so no other test's job decides what is logged.
+        let warned = AtomicBool::new(false);
+        let refused = |_: &Child| Err(std::io::Error::from_raw_os_error(5));
+        let mut first = sleeper();
+        let (tree, warning) = ProcessTree::contain_with(&first, refused, &warned);
+        assert!(!tree.is_grouped());
+        let warning = warning.unwrap_or_else(|| panic!("the first failure is logged"));
+        assert!(
+            warning.starts_with("PowerUp couldn't group a helper's processes ("),
+            "{warning}"
+        );
+        let mut second = sleeper();
+        let (other, warning) = ProcessTree::contain_with(&second, refused, &warned);
+        assert_eq!(warning, None, "logged once");
+        assert!(matches!(first.try_wait(), Ok(None)), "the child still runs");
+        tree.kill(&mut first);
+        other.kill(&mut second);
+        assert_eq!(exit_code(&mut first), Some(1), "Child::kill's code");
+        assert_eq!(exit_code(&mut second), Some(1));
+    }
+
+    #[test]
+    fn a_job_groups_the_child_and_ends_it_with_code_one() {
+        let warned = AtomicBool::new(false);
+        let mut child = sleeper();
+        let (tree, warning) = ProcessTree::contain_with(&child, job::make, &warned);
+        assert!(
+            tree.is_grouped(),
+            "no Job Object on this machine: {warning:?}"
+        );
+        assert_eq!(warning, None);
+        tree.kill(&mut child);
+        assert_eq!(exit_code(&mut child), Some(1), "as Child::kill gives");
     }
 }

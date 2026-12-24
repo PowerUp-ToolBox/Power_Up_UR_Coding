@@ -189,7 +189,9 @@ pub trait CommandRunner {
 
 /// The real runner: stdin is null, stdout and stderr are drained on their
 /// own threads so a chatty child never fills a pipe, and past the deadline
-/// the child is killed.
+/// the child is killed. It gets no Job Object (DESIGN v2.69 C): cmux is
+/// never a batch file here (`cmux_binary`), and a job would end, after a
+/// normal exit, what the CLI means to leave running.
 #[derive(Debug, Default)]
 pub struct StdCommandRunner;
 

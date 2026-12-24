@@ -4,7 +4,9 @@
 //! The rules (which replies, the prompt, which answers are spoken) are the
 //! core's `powerup_core::speech`; the generation that drops a late answer
 //! is the runtime's. This runs on the app's summary worker thread, never
-//! under the runtime's lock.
+//! under the runtime's lock. On Windows the child runs in a Job Object, so
+//! the deadline and the cancel end `cmd.exe` and the `node` under an npm
+//! `claude.cmd` together (#287, DESIGN v2.69 C).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -12,6 +14,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use powerup_platform_windows::ProcessTree;
 
 use crate::remote::drain;
 
@@ -111,6 +115,9 @@ fn run_binary(binary: &Path, job: &SummaryJob, timeout: Duration) -> Option<Stri
     // A batch shim with an argument std can't escape is a spawn error:
     // no summary, so the full reply is spoken.
     let mut child = command.spawn().ok()?;
+    // Dropped on every return, which also ends anything a finished
+    // summarizer left running (DESIGN v2.69 C).
+    let tree = ProcessTree::contain(&child);
     // The prompt is written from its own thread, so a child that neither
     // reads nor exits can't hold the deadline or the cancel. One that stops
     // reading makes the write fail quietly: Rust ignores SIGPIPE, so it is
@@ -128,13 +135,13 @@ fn run_binary(binary: &Path, job: &SummaryJob, timeout: Duration) -> Option<Stri
         match child.try_wait() {
             Ok(Some(status)) => break status.success(),
             Ok(None) if Instant::now() >= deadline || job.is_cancelled() => {
-                let _ = child.kill();
+                tree.kill(&mut child);
                 let _ = child.wait();
                 return None;
             }
             Ok(None) => std::thread::sleep(POLL),
             Err(_) => {
-                let _ = child.kill();
+                tree.kill(&mut child);
                 let _ = child.wait();
                 return None;
             }
