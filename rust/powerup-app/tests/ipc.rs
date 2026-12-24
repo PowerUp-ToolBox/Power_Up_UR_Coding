@@ -220,6 +220,22 @@ fn intents_reach_the_harness_and_unknown_ones_do_nothing() {
 }
 
 #[test]
+fn the_trays_speak_replies_item_turns_spoken_replies_off_and_on() {
+    // main.rs's tray sends `toggleTTS` as an intent command; it used to
+    // map to nothing, so the click did nothing.
+    let mut runtime = Runtime::new(host(), in_project("tray-tts"), None);
+    runtime.launch();
+    assert!(runtime.config().tts_enabled);
+
+    let off = wire(&runtime.command(command(json!({"type": "intent", "name": "toggleTTS"}))));
+    assert!(!runtime.config().tts_enabled, "{off:?}");
+    assert!(!of_type(&off, "settingsChanged").is_empty(), "{off:?}");
+
+    runtime.command(command(json!({"type": "intent", "name": "toggleTTS"})));
+    assert!(runtime.config().tts_enabled);
+}
+
+#[test]
 fn adopting_a_project_restores_its_history_and_starts_there() {
     let root = std::env::temp_dir().join(format!("powerup-app-ipc-store-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
