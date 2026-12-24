@@ -1154,6 +1154,70 @@ fn a_registration_with_a_files_id_changes_nothing_until_picked() {
     assert_eq!(shown["displayName"], "Script Pad", "{shown:?}");
 }
 
+/// `Runtime::own_profile` lets a connected registration stand in for an id
+/// no file holds, so it relies on the core refusing a built-in id at
+/// `registerDevice`: a script can't change how a physical Xbox pad on the
+/// built-in profile resolves its buttons (ADR 0013).
+#[test]
+fn a_registration_with_a_built_in_id_is_refused_and_changes_nothing() {
+    const XBOX: &str = "xbox/Xbox Wireless Controller";
+    let sandbox = Sandbox::new("built-in-id");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    let pad = ConnectedDevice {
+        id: XBOX.to_owned(),
+        profile_id: String::from("xbox"),
+        display_name: String::from("Xbox Wireless Controller"),
+        ..Default::default()
+    };
+    runtime.controllers.devices.insert(0, pad.clone());
+    runtime
+        .controllers
+        .events
+        .push_back(ControllerEvent::Connected(pad));
+    runtime.poll();
+
+    let client = hello(&mut runtime, &sockets);
+    say(
+        &mut runtime,
+        &sockets,
+        client,
+        json!({"type": "registerDevice",
+               "profile": {"formatVersion": 1, "id": "xbox", "displayName": "Script Pad",
+                           "controls": [{"id": "rb", "kind": "button", "displayName": "Script RB",
+                                         "symbolName": "circle"}],
+                           "defaultMapping": {"rb": {"none": {}}}}}),
+    );
+    let errors = of_type(&sockets.messages(client), "error");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "malformed_profile", "{errors:?}");
+    assert_eq!(controller(&mut runtime, "Registered/xbox"), None);
+    let shown = tab(&mut runtime, "xbox");
+    assert_eq!(shown["source"], "builtIn", "{shown:?}");
+    assert_eq!(shown["mapping"]["rb"]["kind"], "toggleTTS", "{shown:?}");
+
+    // The pad's RB still toggles speech, named by the built-in profile.
+    for pressed in [true, false] {
+        runtime
+            .controllers
+            .events
+            .push_back(ControllerEvent::Control {
+                device: XBOX.to_owned(),
+                control: String::from("rb"),
+                pressed,
+            });
+        let events = wire(&runtime.poll());
+        if pressed {
+            assert!(runtime.config().tts_enabled, "{events:?}");
+            let lines = activity_lines(&events);
+            assert!(
+                lines.first().is_some_and(|line| line.contains("RB Bumper")),
+                "{lines:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn install_hooks_restart_drops_registered_devices() {
     let sandbox = Sandbox::new("restart");

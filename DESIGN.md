@@ -8842,7 +8842,9 @@ registers is a Controller candidate, as on macOS.
   (`source: "registered"`, `inUse` when slotted, no picture). There is one
   tab per id, showing what `own_profile` resolves: a file gives up its tab
   only to a registration in the slot. Built-in ids can't be registered
-  (the core's `registerDevice` rule).
+  (the core's `registerDevice` rule), so no registration stands in for a
+  built-in profile; `a_registration_with_a_built_in_id_is_refused_and_changes_nothing`
+  pins that for a physical Xbox pad.
 - `plugins()` fills `InventoryInput.registered`, so Plugins lists each
   device as "Registered by a connected script · connection N".
 

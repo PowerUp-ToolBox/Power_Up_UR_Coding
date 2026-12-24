@@ -1544,7 +1544,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// newest), else one a registration brought earlier. As on macOS
     /// `activeAction`, a registration takes a file's place only while it
     /// holds the slot, so a script that nobody picked never changes how a
-    /// pad on that file resolves its buttons (ADR 0013).
+    /// pad on that file resolves its buttons (ADR 0013). No registration
+    /// has a built-in id: the core refuses one at `registerDevice`
+    /// (`malformed_profile`), so a built-in profile is never stood in for.
     fn own_profile(&self, profile_id: &str) -> Option<&ProfileFile> {
         self.registration_for(profile_id)
             .or_else(|| self.file_profile(profile_id))
