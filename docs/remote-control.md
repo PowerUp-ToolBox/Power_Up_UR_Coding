@@ -125,7 +125,8 @@ etc.) all work the same way.
   session's reply shows on the **Last reply card** (with "From the Claude
   Code session in your terminal."), is read aloud by text-to-speech (if
   enabled), and triggers light/haptic feedback as usual. Every reply is
-  also saved in PowerUp's transcript file.
+  also saved in PowerUp's transcript file. Switching the control mode, either
+  way, empties the card and Replay: the reply belongs to the session you left.
 - **Session controls** (cycle model, cycle effort, cycle permission mode)
   translate to typed commands (e.g. `/model sonnet`, `/effort high`,
   Shift+Tab for permission mode).

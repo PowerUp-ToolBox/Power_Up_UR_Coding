@@ -8075,9 +8075,19 @@ from the window's state.
    pending.
 
 The card keeps the previous reply across New Session and project
-switches, since the core only ever replaces the last reply
-(`SetLastReply`, built-in turns and the focused session's Stop). After a
-relaunch it is empty until the next reply.
+switches, since the core replaces the last reply only with a built-in
+turn's result or the focused session's Stop (`SetLastReply`). A
+control-mode switch is the one exception: the reply belongs to the session
+being left, so `SessionMachine::sync_control_mode` sends
+`SetLastReply("")` beside `ClearLiveReply`, once per actual switch and
+only when a reply was sent in the mode being left (`has_last_reply`).
+Both apps already treat a blank reply as none, so the card shows the new
+mode's empty text (in remote mode, the hooks sentence) and never a
+built-in reply under the terminal caption, or the reverse. **The change**
+to Replay (HK-114): after a switch it has nothing to speak (an error
+haptic) until the new mode's first reply. A switch with no reply kept
+sends nothing, so macOS's `lastAssistantReply` stays `nil` on a fresh
+launch. After a relaunch the card is empty until the next reply.
 
 **C. Tauri IPC additions (no removals).**
 
@@ -8091,6 +8101,9 @@ relaunch it is empty until the next reply.
   Settings) sends the status again.
 - `intent_from_command` names `replayLastReply` and `stopSpeaking` too,
   so the card's button reaches `Runtime::deliver` as the pad's do.
+  It also names `toggleTTS`, which the tray's Speak Replies item sends: it
+  mapped to nothing before, so the tray could not turn spoken replies off
+  and the card's Speech-off caption was reachable only from Settings.
 - `UiEvent::Entry`, `Transcript` and `Live` stay: `Live` feeds the card,
   and the transcript events are pinned by `tests/ipc.rs`. `view.js` drops
   `entries` from `emptyState`, `fromSnapshot` and `reduce` (so `entry` and
@@ -8174,12 +8187,13 @@ Notification (still spoken) and other System notes.
 
 **H. Tests.**
 
-- Shared table `view/last-reply-card.json` (15 cases: idle with no reply;
+- Shared table `view/last-reply-card.json` (16 cases: idle with no reply;
   working with nothing streamed; streaming; a finished reply; a previous
   reply kept until text streams; streaming over a kept reply; speaking →
   Stop; live text while speaking not shown; Speech off; remote with no
   reply; remote with a reply; remote with Speech off; a whitespace reply;
-  whitespace live text; remote while working), played by
+  whitespace live text; remote right after a mode switch, the reply
+  blanked; remote while working), played by
   `ViewFixtureTests.testLastReplyCardTable` and
   `ui-tests/view-fixtures.test.js`.
 - `AppStateLastReplyTests` through the seam: a streaming turn (Replying…,
@@ -8193,8 +8207,14 @@ Notification (still spoken) and other System notes.
   (`RemoteListener.broadcastObserver`); a destructive approval armed and
   confirmed from the pad, with "The agent wants to:" and "Approved." in the
   file; the banner's Allow; the card's Replay disarming an armed request;
-  only the focused remote session's Stop reaching the card; a terminal's
-  Notification in the feed.
+  only the focused remote session's Stop reaching the card; a control-mode
+  switch blanking the card both ways (the hooks sentence in remote mode,
+  Replay speaking nothing); a terminal's Notification in the feed.
+- Session scenario `session/control-mode-switch-clears-the-last-reply.json`
+  (a built-in reply blanked by the switch to remote, a terminal Stop
+  blanked by the switch back), played by `SessionScenarioTests` and
+  `tests/session.rs`; core unit test
+  `a_mode_switch_with_no_reply_kept_sends_no_blank_reply`.
 - Core: `activity.rs` unit test `an_error_note_names_where_input_goes`;
   `tests/activity.rs` `an_error_note_outside_a_press_is_a_failure_line`
   (trimmed, the ACP name, the remote target, blank). FFI round trip in
@@ -8204,7 +8224,9 @@ Notification (still spoken) and other System notes.
   `{"type":"lastReply","text":"Hi there."}`; `intents_are_named_as_the_core_names_them`
   adds Replay and Stop); `tests/ipc.rs` (the `lastReply` event after a
   turn and `snapshot.lastReply`, none for an error turn, `ttsEnabled`
-  after a Speech change); `tests/activity.rs`
+  after a Speech change; `a_control_mode_switch_blanks_the_last_reply`;
+  `the_trays_speak_replies_item_turns_spoken_replies_off_and_on`, since
+  the tray's `toggleTTS` now reaches `Intent::ToggleTts`); `tests/activity.rs`
   (`an_error_outside_a_press_is_a_failure_line` in both modes,
   `a_press_error_is_its_result_and_a_launch_error_its_own_line`, and a
   failed job making no second line); `tests/readback.rs`

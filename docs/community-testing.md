@@ -266,6 +266,9 @@ reply card, the Activity feed and the prompt box.
       "Spoken replies are off. Replay still reads it aloud.", and Replay
       still reads it.
 - [ ] **New Session**: the card keeps the last reply, and Replay reads it.
+- [ ] Switch to Remote Control and back (Settings → Remote, or Toggle
+      Control Mode): each switch empties the card, and in Remote Control
+      it says the reply shows here once the hooks are installed.
 - [ ] A reply with `**bold**`, `` `code` `` and a link draws them; a
       long reply scrolls inside the card, and the Activity feed still
       has room on a small window.

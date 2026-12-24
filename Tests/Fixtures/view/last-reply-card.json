@@ -354,6 +354,31 @@
       "reason": "A stream that has sent only whitespace is not a reply yet; the kept reply stays."
     },
     {
+      "name": "remote right after a switch from built-in",
+      "input": {
+        "controlMode": "remote",
+        "reply": "",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "A control-mode switch blanks the last reply (the core's SetLastReply(\"\"), DESIGN v2.59 B), so a built-in reply never shows under the terminal caption and the hooks sentence shows instead."
+    },
+    {
       "name": "remote ignores working with no body",
       "input": {
         "controlMode": "remote",

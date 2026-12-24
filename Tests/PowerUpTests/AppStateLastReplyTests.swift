@@ -215,6 +215,30 @@ final class AppStateLastReplyTests: XCTestCase {
                        "the card shows what Replay speaks, so both survive New Session")
     }
 
+    func testAControlModeSwitchBlanksTheCardBecauseTheReplyIsTheOtherSessions() async throws {
+        let rig = try await makeRig()
+        completeATurn(rig, replying: "Done, tests pass.")
+        XCTAssertEqual(card(rig).body, "Done, tests pass.")
+
+        rig.app.handle(.toggleControlMode)
+        XCTAssertEqual(rig.app.configStore.config.controlMode, "remote")
+        XCTAssertNil(card(rig).body, "PowerUp's own reply is not the terminal session's")
+        XCTAssertEqual(card(rig).empty,
+                       "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks.")
+        XCTAssertFalse(card(rig).replay.enabled)
+        rig.tts.clearRecordedOutput()
+        rig.app.handle(.replayLastReply)
+        XCTAssertTrue(rig.tts.recordedOutput.isEmpty, "Replay has nothing from this mode to speak")
+
+        rig.listener.onEvent?(RemoteHookEvent(kind: .stop, text: "Pushed the branch.", sessionID: "r-1",
+                                              cwd: projectDir.path))
+        XCTAssertEqual(card(rig).body, "Pushed the branch.")
+        rig.app.handle(.toggleControlMode)
+        XCTAssertEqual(rig.app.configStore.config.controlMode, "builtin")
+        XCTAssertNil(card(rig).body, "the terminal's reply is not PowerUp's own")
+        XCTAssertEqual(card(rig).empty, "Claude's replies show here, and are read aloud.")
+    }
+
     // MARK: - The transcript is still kept
 
     func testTheTranscriptIsStillWrittenToItsFileAndBroadcast() async throws {

@@ -173,8 +173,10 @@ writing, it shows the text so far, titled **Replying…**. Its button is
 **Replay** (the same as a Replay Last Reply press), or **Stop** while
 PowerUp is speaking (the same as Stop Speaking). Like every on-screen
 button it adds no Activity line. The card keeps the last reply after New
-Session and a project switch, because Replay does; after a relaunch it is
-empty until the next reply. Earlier replies and tool lines aren't shown:
+Session and a project switch, because Replay does. Switching the control
+mode (built-in ↔ Remote Control) empties it, and Replay with it: that reply
+came from the session you just left. After a relaunch it is empty until the
+next reply. Earlier replies and tool lines aren't shown:
 they are in the [transcript file](configuration.md#transcript-history).
 
 The **All Buttons…** button under the
