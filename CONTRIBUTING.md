@@ -48,6 +48,12 @@ CI builds the Rust core, then runs `swift build` and `swift test`, the
 cargo tests on macOS, Windows and Linux, and the full bundle pipeline on every PR —
 green CI is a merge requirement.
 
+To look at the macOS window after a UI change without launching the app,
+run `POWERUP_SNAPSHOT_DIR=/some/folder swift test --filter
+DeviceFirstSnapshotTests`: it renders the main window and two drawers
+offscreen and writes them there as PNGs (without the variable they go to a
+temporary folder that is deleted; DESIGN v2.72 J, hand check K.2).
+
 ### The Rust core (`rust/`)
 
 Stage 2 of `PLAN-any-device-any-os.md` moves platform-independent logic into
