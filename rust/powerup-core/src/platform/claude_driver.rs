@@ -15,8 +15,8 @@ use crate::harness::{HarnessConfiguration, HarnessEvent, HarnessState};
 
 /// How much stderr is kept per process (macOS keeps 16 MiB and shows the
 /// last 500 characters); only the tail is ever shown.
-const STDERR_KEPT: usize = 64 * 1024;
-const STDERR_SHOWN_CHARS: usize = 500;
+pub(crate) const STDERR_KEPT: usize = 64 * 1024;
+pub(crate) const STDERR_SHOWN_CHARS: usize = 500;
 
 struct Running {
     generation: u64,
@@ -36,7 +36,7 @@ pub struct ClaudeDriver {
 }
 
 /// The trimmed end of a stderr, at most `chars` characters.
-fn tail(stderr: &[u8], chars: usize) -> String {
+pub(crate) fn tail(stderr: &[u8], chars: usize) -> String {
     let text = String::from_utf8_lossy(stderr);
     let text = text.trim();
     let count = text.chars().count();
@@ -107,10 +107,15 @@ impl ClaudeDriver {
         self.run(host, effects)
     }
 
-    /// What the processes did since the last call, and the grace kills
-    /// that are due.
-    pub fn poll(&mut self, host: &mut dyn ProcessHost) -> Vec<HarnessEvent> {
-        let now = Instant::now();
+    /// Whether `process` is one of this driver's, the current one or one
+    /// still shutting down (DESIGN v2.67 E).
+    pub fn owns(&self, process: ProcessId) -> bool {
+        self.running.contains_key(&process)
+    }
+
+    /// Carries out the grace kills due by `now`. The Claude adapter has no
+    /// timer of its own, so nothing is reported.
+    pub fn tick(&mut self, host: &mut dyn ProcessHost, now: Instant) {
         let due: Vec<ProcessId> = self
             .kill_at
             .iter()
@@ -123,47 +128,63 @@ impl ClaudeDriver {
                 host.terminate(process);
             }
         }
+    }
+
+    /// One event of the host. An event of a process this driver doesn't
+    /// own is ignored, so a runtime routes each event by [`Self::owns`].
+    pub fn handle(&mut self, host: &mut dyn ProcessHost, event: ProcessEvent) -> Vec<HarnessEvent> {
         let mut events = Vec::new();
-        for event in host.poll() {
-            match event {
-                ProcessEvent::Stdout { process, bytes } => {
-                    let Some(running) = self.running.get_mut(&process) else {
-                        continue;
-                    };
-                    let generation = running.generation;
-                    let lines = running.lines.ingest(&bytes);
-                    for line in lines {
-                        events.extend(self.feed_line(host, generation, &line));
-                    }
-                }
-                ProcessEvent::Stderr { process, bytes } => {
-                    if let Some(running) = self.running.get_mut(&process) {
-                        running.stderr.extend_from_slice(&bytes);
-                        let excess = running.stderr.len().saturating_sub(STDERR_KEPT);
-                        running.stderr.drain(..excess);
-                    }
-                }
-                ProcessEvent::Exited { process, code } => {
-                    let Some(mut running) = self.running.remove(&process) else {
-                        continue;
-                    };
-                    if let Some(line) = running.lines.flush() {
-                        events.extend(self.feed_line(host, running.generation, &line));
-                    }
-                    if self.current == Some(process) {
-                        self.current = None;
-                    }
-                    self.kill_at.retain(|(killed, _)| *killed != process);
-                    let exit_code = code.unwrap_or(-1);
-                    let effects = self.adapter.terminated(
-                        running.generation,
-                        exit_code,
-                        code == Some(0),
-                        &tail(&running.stderr, STDERR_SHOWN_CHARS),
-                    );
-                    events.extend(self.run(host, effects));
+        match event {
+            ProcessEvent::Stdout { process, bytes } => {
+                let Some(running) = self.running.get_mut(&process) else {
+                    return events;
+                };
+                let generation = running.generation;
+                let lines = running.lines.ingest(&bytes);
+                for line in lines {
+                    events.extend(self.feed_line(host, generation, &line));
                 }
             }
+            ProcessEvent::Stderr { process, bytes } => {
+                if let Some(running) = self.running.get_mut(&process) {
+                    running.stderr.extend_from_slice(&bytes);
+                    let excess = running.stderr.len().saturating_sub(STDERR_KEPT);
+                    running.stderr.drain(..excess);
+                }
+            }
+            ProcessEvent::Exited { process, code } => {
+                let Some(mut running) = self.running.remove(&process) else {
+                    return events;
+                };
+                if let Some(line) = running.lines.flush() {
+                    events.extend(self.feed_line(host, running.generation, &line));
+                }
+                if self.current == Some(process) {
+                    self.current = None;
+                }
+                self.kill_at.retain(|(killed, _)| *killed != process);
+                let exit_code = code.unwrap_or(-1);
+                let effects = self.adapter.terminated(
+                    running.generation,
+                    exit_code,
+                    code == Some(0),
+                    &tail(&running.stderr, STDERR_SHOWN_CHARS),
+                );
+                events.extend(self.run(host, effects));
+            }
+        }
+        events
+    }
+
+    /// What the processes did since the last call, and the grace kills
+    /// that are due: [`Self::tick`], then every event of the host through
+    /// [`Self::handle`]. Only for a host this driver has to itself; with
+    /// another driver on the same host, poll the host once and route.
+    pub fn poll(&mut self, host: &mut dyn ProcessHost) -> Vec<HarnessEvent> {
+        self.tick(host, Instant::now());
+        let mut events = Vec::new();
+        for event in host.poll() {
+            events.extend(self.handle(host, event));
         }
         events
     }
@@ -217,6 +238,7 @@ impl ClaudeDriver {
                         program,
                         arguments,
                         working_directory: (!project_dir.is_empty()).then(|| project_dir.into()),
+                        remove_environment: Vec::new(),
                         environment: Vec::new(),
                     };
                     match host.spawn(&spec) {
