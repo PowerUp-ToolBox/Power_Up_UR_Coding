@@ -21,6 +21,7 @@ use powerup_app::runtime::{
     Platform, Runtime, TranscribeJob, KEY_HOLD_PREFIX, MEDIA_KEY_HOLD_PREFIX,
 };
 use powerup_app::store::{default_root, Store};
+use powerup_app::summary::{SummaryJob, SUMMARY_TIMEOUT};
 use powerup_app::voice::find_engine;
 use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
 use powerup_platform_linux::KeysPath;
@@ -654,6 +655,33 @@ fn start_remote_worker(app: &AppHandle) -> mpsc::Sender<RemoteJob> {
     sink
 }
 
+/// Spoken summaries' worker (DESIGN v2.65 F): one thread that runs each
+/// summary off the runtime's lock (a model call takes seconds), skipping
+/// one already cancelled, then hands the answer back. Only here is
+/// `claude` looked up for real.
+fn start_summary_worker(app: &AppHandle) -> mpsc::Sender<SummaryJob> {
+    let (sink, jobs) = mpsc::channel::<SummaryJob>();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        for job in jobs {
+            if job.is_cancelled() {
+                continue;
+            }
+            let answer = powerup_app::summary::run(
+                &job,
+                || StdProcesses::new().resolve("claude"),
+                SUMMARY_TIMEOUT,
+            );
+            let events = match handle.state::<Shared>().lock() {
+                Ok(mut runtime) => runtime.summarized(job.generation, answer),
+                Err(_) => return,
+            };
+            emit(&handle, events);
+        }
+    });
+    sink
+}
+
 /// Fetches a speech model off the runtime's lock, reporting progress at
 /// most once a percent.
 fn download(app: AppHandle, id: String) {
@@ -798,8 +826,10 @@ fn main() {
             }
             // Before launch, so a remote-mode launch's cmux check runs.
             let remote = start_remote_worker(app.handle());
+            let summaries = start_summary_worker(app.handle());
             if let Ok(mut runtime) = app.state::<Shared>().lock() {
                 runtime.set_remote_sink(remote);
+                runtime.set_summary_sink(summaries);
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || {

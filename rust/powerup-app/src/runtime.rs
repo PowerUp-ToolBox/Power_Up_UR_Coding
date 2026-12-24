@@ -11,7 +11,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use powerup_core::action::Action;
@@ -49,7 +51,7 @@ use powerup_core::session::{
     SessionEffect, SessionMachine, SessionSettings, TranscriptKind,
 };
 use powerup_core::slots::{connection_identity, select_active_controller, ConnectedController};
-use powerup_core::speech::spoken_reply;
+use powerup_core::speech::{spoken_reply, summary_prompt, usable_summary, wants_summary};
 use powerup_core::status::{derived_is_working, derived_status, model_chip_label, AppStatus};
 use powerup_core::transcript::TranscriptEntry;
 
@@ -64,6 +66,7 @@ use crate::ipc::{
 use crate::readback::{label_cwd, placed_path, ReadBack, ReadBackEvent};
 use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
 use crate::store::{new_uuid, read_profile_sources, Store};
+use crate::summary::SummaryJob;
 
 /// The window keeps at most this many bubbles (the macOS app's limit).
 pub const MAX_ENTRIES: usize = 800;
@@ -313,6 +316,7 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
         Setting::AudioInputUid(uid) => config.audio_input_uid = some_text(uid),
         Setting::AudioOutputUid(uid) => config.audio_output_uid = some_text(uid),
         Setting::TtsEnabled(on) => config.tts_enabled = on,
+        Setting::SpeakSummaries(on) => config.speak_summaries = on,
         Setting::TtsVoiceId(id) => config.tts_voice_id = some_text(id),
         Setting::TtsRate(rate) if rate.is_finite() => config.tts_rate = rate.clamp(0.0, 1.0),
         Setting::MaxSpokenChars(limit) => config.max_spoken_chars = limit.max(0),
@@ -540,6 +544,17 @@ pub struct Runtime<
     /// none (the tests) they wait in `pending_remote`.
     remote_sink: Option<Sender<RemoteJob>>,
     pending_remote: Vec<RemoteJob>,
+    /// Spoken summaries (DESIGN v2.65): bumped at every summary asked for
+    /// and every cancel point, so a late answer is dropped (macOS
+    /// `speechTurnGeneration`); the reply being summarized, with its
+    /// generation; the running job's cancel flag; and where jobs go, the
+    /// app's summary worker. With no worker (the tests) they wait in
+    /// `pending_summaries`.
+    summary_generation: u64,
+    pending_summary: Option<(u64, String)>,
+    summary_cancel: Option<Arc<AtomicBool>>,
+    summary_sink: Option<Sender<SummaryJob>>,
+    pending_summaries: Vec<SummaryJob>,
     /// A remote turn lights the working state (the session's
     /// `RemoteTurnActiveChanged`), and the focused remote session.
     remote_turn_active: bool,
@@ -666,6 +681,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             linux: None,
             remote_sink: None,
             pending_remote: Vec::new(),
+            summary_generation: 0,
+            pending_summary: None,
+            summary_cancel: None,
+            summary_sink: None,
+            pending_summaries: Vec::new(),
             remote_turn_active: false,
             remote_focus: None,
             remote_turn_check_due: None,
@@ -1119,6 +1139,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let effects = self
             .session
             .handle_intent(&self.context(), &Intent::BeginVoiceCapture(mode.core()));
+        // Never talk over the capture: a summary still being made mustn't
+        // start speaking mid-recording either (macOS `startPushToTalk`).
+        self.cancel_pending_summary();
         self.speech.stop();
         // The meter gives the microphone to the capture; `finish` starts
         // it again once the capture is over.
@@ -1272,6 +1295,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         if let Some(read_back) = self.read_back.as_mut() {
             read_back.stop();
         }
+        self.cancel_pending_summary();
         let effects = self.session.shutdown(&self.context());
         let mut out = Vec::new();
         self.carry_out(effects, &mut out);
@@ -1871,10 +1895,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 }
                 SessionEffect::SpeakReply(reply) => {
                     if self.config.tts_enabled {
-                        self.speak_reply(&reply, out);
+                        self.speak_completed_reply(reply, out);
                     }
                 }
                 SessionEffect::StopSpeaking => self.speech.stop(),
+                // A new session, a sent turn, a project or harness switch:
+                // a summary still being made belongs to a moment that's
+                // over (DESIGN v2.65 D).
+                SessionEffect::CancelSummary => self.cancel_pending_summary(),
                 // The Claude adapter never asks, so there is nothing to
                 // answer; a permission request reaches the session only in
                 // the tests (`harness_event`). The feed still says so.
@@ -1896,8 +1924,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 // Left out on purpose: the ACP harness's own effects
                 // (`StartHarness`, `SendToHarness` and the rest for
                 // `HarnessKind::Acp`, refused above or never emitted for the
-                // Claude kind) and `CancelSummary` (spoken summaries aren't in
-                // this app yet; see the parity table).
+                // Claude kind).
                 _ => {}
             }
         }
@@ -1917,7 +1944,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let effects = self.session.handle_intent(&self.context(), &intent);
         match intent {
             Intent::SendDraft => out.push(UiEvent::SendDraft),
-            Intent::StopSpeaking => self.speech.stop(),
+            Intent::StopSpeaking => {
+                self.cancel_pending_summary();
+                self.speech.stop();
+            }
             Intent::ReplayLastReply => {
                 if self.last_reply.is_empty() {
                     self.gather(ActivityStep::Refused {
@@ -1934,6 +1964,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 self.config.tts_enabled = enabled;
                 self.save_config(out);
                 if !enabled {
+                    self.cancel_pending_summary();
                     self.speech.stop();
                 }
                 let note = if enabled {
@@ -2461,6 +2492,108 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.second_buzz = Some(Instant::now() + ERROR_BUZZ_GAP);
     }
 
+    /// A completed reply, with spoken replies on (DESIGN v2.65 A): spoken
+    /// in full, or, with Spoken Summaries on and a reply of at least 350
+    /// Characters (the core's `wants_summary`), sent to the summary worker
+    /// with nothing spoken yet. The full reply stays in the transcript, the
+    /// Last reply card and Replay (macOS `speakReply`).
+    fn speak_completed_reply(&mut self, reply: String, out: &mut Vec<UiEvent>) {
+        if !wants_summary(&reply, self.config.speak_summaries) {
+            self.speak_reply(&reply, out);
+            return;
+        }
+        self.cancel_pending_summary();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = SummaryJob {
+            generation: self.summary_generation,
+            prompt: summary_prompt(&reply),
+            model: self.config.summary_model.clone(),
+            claude_path: self.config.claude_path.clone(),
+            cancel: Arc::clone(&cancel),
+        };
+        self.pending_summary = Some((self.summary_generation, reply));
+        self.summary_cancel = Some(cancel);
+        match &self.summary_sink {
+            Some(sink) => {
+                if let Err(unsent) = sink.send(job) {
+                    // The worker is gone: keep the job, and stop sending.
+                    self.summary_sink = None;
+                    self.pending_summaries.push(unsent.0);
+                }
+            }
+            None => self.pending_summaries.push(job),
+        }
+    }
+
+    /// A summary that is no longer wanted: its answer will be dropped and
+    /// its process ended (macOS `cancelPendingSummary`; unlike macOS, the
+    /// child really stops, DESIGN v2.65 B).
+    fn cancel_pending_summary(&mut self) {
+        self.summary_generation = self.summary_generation.wrapping_add(1);
+        self.pending_summary = None;
+        if let Some(cancel) = self.summary_cancel.take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// The app's summary worker (DESIGN v2.65 F): summary jobs go to it
+    /// from now on, the ones already waiting first.
+    pub fn set_summary_sink(&mut self, sink: Sender<SummaryJob>) {
+        for job in std::mem::take(&mut self.pending_summaries) {
+            if sink.send(job).is_err() {
+                return;
+            }
+        }
+        self.summary_sink = Some(sink);
+    }
+
+    /// The summary jobs waiting with no worker, in order; taken once (the
+    /// tests read them here).
+    pub fn take_summary_jobs(&mut self) -> Vec<SummaryJob> {
+        std::mem::take(&mut self.pending_summaries)
+    }
+
+    /// A summary job ended with the model's answer, `None` for any failure
+    /// (DESIGN v2.65 C). An answer for an older generation, or one that
+    /// arrives during a capture or with spoken replies off, is dropped
+    /// with nothing spoken. Otherwise a usable answer (the core's
+    /// `usable_summary`) is a "Summary: …" entry and is spoken stripped
+    /// but never cut; every other outcome speaks the full reply.
+    pub fn summarized(&mut self, generation: u64, answer: Option<String>) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        let Some((pending, reply)) = self.pending_summary.take() else {
+            return out;
+        };
+        if pending != generation || generation != self.summary_generation {
+            self.pending_summary = Some((pending, reply));
+            return out;
+        }
+        self.summary_cancel = None;
+        if self.voice.mode.is_some() || !self.config.tts_enabled {
+            return out;
+        }
+        match usable_summary(answer.as_deref(), &reply) {
+            Some(text) => {
+                self.append(
+                    TranscriptKind::System,
+                    &format!("Summary: {text}"),
+                    &mut out,
+                );
+                // Markdown stripped, never cut; a summary that strips to
+                // nothing speaks the full reply instead.
+                let spoken = spoken_reply(&text, 0);
+                if spoken.text.is_empty() {
+                    self.speak_reply(&reply, &mut out);
+                } else {
+                    self.say(&spoken.text, Some(&spoken.language), &mut out);
+                }
+            }
+            None => self.speak_reply(&reply, &mut out),
+        }
+        self.finish(&mut out);
+        out
+    }
+
     /// A reply read aloud: the core's spoken text (Markdown stripped, code
     /// left out, cut at the length limit) in a voice for its language.
     fn speak_reply(&mut self, reply: &str, out: &mut Vec<UiEvent>) {
@@ -2507,6 +2640,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             apply_setting(&mut self.config, change);
         }
         if !self.config.tts_enabled {
+            self.cancel_pending_summary();
             self.speech.stop();
         }
         self.save_config(out);
@@ -2536,6 +2670,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             audio_input_uid: config.audio_input_uid.clone(),
             audio_output_uid: config.audio_output_uid.clone(),
             tts_enabled: config.tts_enabled,
+            speak_summaries: config.speak_summaries,
             tts_voice_id: config.tts_voice_id.clone(),
             tts_rate: config.tts_rate,
             max_spoken_chars: config.max_spoken_chars,
