@@ -19,7 +19,13 @@ export const MAX_ENTRIES = 800;
 export const IDLE_VOICE = { mode: null, transcribing: false };
 
 export function emptyState() {
-  return { entries: [], live: '', status: null, permission: null, voice: IDLE_VOICE, dictated: null };
+  return { entries: [], live: '', status: null, permission: null, voice: IDLE_VOICE, dictated: null, activity: [] };
+}
+
+/** The activity feed's entries as an event or the snapshot carries them;
+ * anything else is an empty feed. */
+function activityList(entries) {
+  return Array.isArray(entries) ? entries : [];
 }
 
 export function fromSnapshot(snapshot) {
@@ -30,6 +36,7 @@ export function fromSnapshot(snapshot) {
     permission: snapshot?.permission ?? null,
     voice: snapshot?.voice ?? IDLE_VOICE,
     dictated: null,
+    activity: activityList(snapshot?.activity),
   };
 }
 
@@ -51,9 +58,30 @@ export function reduce(state, event) {
     case 'dictated':
       // The words wait here until the window merges them into the prompt box.
       return { ...state, dictated: event.text ?? '' };
+    case 'activity':
+      // The whole feed, newest first (DESIGN v2.57).
+      return { ...state, activity: activityList(event.entries) };
     default:
       return state;
   }
+}
+
+/** What the empty activity panel says. */
+export const ACTIVITY_EMPTY = 'Press a button to see what it does.';
+
+const ACTIVITY_KINDS = ['press', 'status', 'failure'];
+
+/** The activity panel's rows (DESIGN v2.57): each line with its class
+ * (`activity-press`, `activity-status` dimmer, `activity-failure` amber),
+ * or the empty text when there is none. */
+export function activityRows(activity) {
+  const rows = activityList(activity)
+    .filter((entry) => typeof entry?.line === 'string')
+    .map((entry) => ({
+      line: entry.line,
+      className: `activity-${ACTIVITY_KINDS.includes(entry.kind) ? entry.kind : 'press'}`,
+    }));
+  return { rows, empty: rows.length === 0 ? ACTIVITY_EMPTY : null };
 }
 
 export function statusLabel(status) {

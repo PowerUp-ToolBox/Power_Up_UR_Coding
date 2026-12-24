@@ -148,8 +148,14 @@ final class RemoteListener: ObservableObject {
     /// Sends one protocol message to every authenticated client. Cheap when
     /// nobody is connected; encoding happens once per broadcast (HK-262).
     func broadcast(_ message: CoreBridge.ServerMessage) {
+        broadcastObserver?(message)
         apply(sockets.perform { $0.run($0.policy.broadcast(message)) })
     }
+
+    /// Test seam: sees every message `broadcast` sends, whether or not a
+    /// client is connected (the activity feed tests check nothing of the
+    /// feed leaves the app). Nil in the app.
+    var broadcastObserver: ((CoreBridge.ServerMessage) -> Void)?
 
     // MARK: - The policy's app effects
 

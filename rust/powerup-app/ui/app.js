@@ -6,6 +6,7 @@ import {
   emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, headerChips,
   canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
   mergeDictation, emptyTranscriptPrompt, shortcutFor, inlineMarkdown, toolParts, timeString,
+  activityRows,
 } from './view.js';
 import { initSettings, openSettings, refreshSettings, showDownload, showInputLevel, showTestMode } from './settings.js';
 
@@ -149,6 +150,20 @@ function renderVoice() {
   }
 }
 
+/** The activity panel (DESIGN v2.57): the feed's lines, newest first. */
+function renderActivity() {
+  const { rows, empty } = activityRows(state.activity);
+  const list = $('activity-entries');
+  list.replaceChildren(...rows.map(({ line, className }) => {
+    const item = element('li', className, line);
+    item.title = line;
+    return item;
+  }));
+  $('activity-empty').hidden = empty === null;
+  $('activity-empty').textContent = empty ?? '';
+  $('activity-count').textContent = rows.length ? String(rows.length) : '';
+}
+
 function render() {
   const transcript = $('transcript');
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
@@ -157,6 +172,7 @@ function render() {
   renderStatus();
   renderPermission();
   renderVoice();
+  renderActivity();
   if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
