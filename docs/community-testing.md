@@ -136,6 +136,18 @@ a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
       the bar comes back after it.
 - [ ] **Play Test Sound** speaks "This is how PowerUp sounds on this
       speaker." through the default speaker, even with spoken replies off.
+- [ ] The **Output** picker lists your speakers. Pick one that isn't the
+      default (a USB headset or Bluetooth speaker): Play Test Sound and the
+      next reply play on it. On Linux, check that a screen reader (Orca)
+      still speaks where it did.
+- [ ] Unplug that speaker (or turn it off) and open Settings → Devices:
+      the line "Your chosen speaker isn't connected …" shows under Output,
+      and the test sound plays on the default. Plug it back in and press
+      Play Test Sound again: it plays on the headset. The transcript file
+      has one "disconnected" note and one "is back" note.
+- [ ] Windows: `powerup-dev outputs` lists the same speakers, and their
+      ids stay the same after a restart and a replug (write down whether
+      they do).
 - [ ] **Open Bluetooth Settings** opens Bluetooth & devices (Windows) or
       your desktop's Bluetooth panel (Linux; write down the desktop). On a
       Linux desktop with none of GNOME's, KDE's or COSMIC's settings or
