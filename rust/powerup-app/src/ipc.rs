@@ -255,6 +255,10 @@ pub struct UiPress {
 #[serde(tag = "key", content = "value", rename_all = "camelCase")]
 pub enum Setting {
     HarnessKind(String),
+    /// The ACP agent (DESIGN v2.67 G): one of the core's `ACP_AGENTS`.
+    AcpAgent(String),
+    /// The custom ACP agent's command line, stored as typed.
+    AcpCustomCommand(String),
     Model(String),
     Effort(String),
     ModelCycle(Vec<String>),
@@ -572,6 +576,8 @@ pub struct UiSettingValues {
     pub project_dir: Option<String>,
     pub recent_project_dirs: Vec<String>,
     pub harness_kind: String,
+    pub acp_agent: String,
+    pub acp_custom_command: String,
     pub model: String,
     pub effort: String,
     pub model_cycle: Vec<String>,
@@ -857,6 +863,19 @@ mod tests {
                 changes: vec![
                     Setting::RemoteAppBundleId(Some(String::from("wezterm-gui"))),
                     Setting::RemoteCmuxWorkspace(None),
+                ]
+            }
+        );
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"updateSettings","changes":[{"key":"acpAgent","value":"custom"},{"key":"acpCustomCommand","value":"/x/agent acp"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::UpdateSettings {
+                changes: vec![
+                    Setting::AcpAgent(String::from("custom")),
+                    Setting::AcpCustomCommand(String::from("/x/agent acp")),
                 ]
             }
         );

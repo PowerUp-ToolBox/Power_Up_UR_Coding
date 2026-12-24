@@ -829,6 +829,9 @@ fn main() {
         meter: Meter::default(),
     };
     let mut runtime = Runtime::with_platform(platform, config, Some(store));
+    // ACP agents (DESIGN v2.67): this process's environment, scrubbed and
+    // extended for each agent it starts.
+    runtime.set_agent_environment(powerup_platform_windows::processes::current_agent_environment());
     runtime.set_bluetooth_settings(can_open_bluetooth());
     runtime.set_profiles_folder_available(can_show_profiles_folder());
     runtime.rescan_profiles();

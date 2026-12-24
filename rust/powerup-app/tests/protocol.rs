@@ -646,6 +646,57 @@ fn a_protocol_client_hears_session_changes_once() {
     assert_eq!(sessions[0]["model"], "opus");
 }
 
+/// DESIGN v2.67 F: with an ACP agent chosen, the `session` message
+/// carries the agent's session, live model and tokens, and `status` its
+/// turn (no pad is connected, so idle reads `noController`).
+#[test]
+fn a_protocol_client_hears_an_acp_agents_session() {
+    use powerup_core::platform::ProcessEvent;
+    let sandbox = Sandbox::new("acp-session");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |config| {
+        config.harness_kind = String::from("acp");
+        config.acp_agent = String::from("custom");
+        config.acp_custom_command = String::from("/fake/agent acp");
+    });
+    let client = hello(&mut runtime, &sockets);
+    let lines = [
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1}}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"acp-1\",\"models\":{\"currentModelId\":\"mock/model-1\"}}}\n",
+    ];
+    for line in lines {
+        runtime.host.events.push_back(ProcessEvent::Stdout {
+            process: 1,
+            bytes: line.as_bytes().to_vec(),
+        });
+    }
+    runtime.poll();
+    command(
+        &mut runtime,
+        json!({"type": "intent", "name": "sendPrompt", "text": "hi"}),
+    );
+    runtime.host.events.push_back(ProcessEvent::Stdout {
+        process: 1,
+        bytes: b"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":7,\"outputTokens\":5}}}\n".to_vec(),
+    });
+    runtime.poll();
+    let messages = sockets.messages(client);
+    let sessions = of_type(&messages, "session");
+    let last = sessions.last().unwrap_or_else(|| panic!("{messages:?}"));
+    assert_eq!(last["sessionID"], "acp-1");
+    assert_eq!(last["liveModel"], "mock/model-1");
+    assert_eq!(last["tokens"], 12);
+    let statuses: Vec<Value> = of_type(&messages, "status")
+        .iter()
+        .map(|message| message["status"].clone())
+        .collect();
+    assert_eq!(
+        statuses,
+        [json!("thinking"), json!("noController")],
+        "the agent's turn lights the working state, then it ends"
+    );
+}
+
 // MARK: registered devices
 
 #[test]

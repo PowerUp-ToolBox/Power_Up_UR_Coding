@@ -15,9 +15,8 @@ General → Harness** picks what the controller and your voice actually drive:
 
 **Settings → Plugins** lists these harnesses too. Turning one off there
 removes it from this choice (the one in use stays). The
-[devices guide](devices.md) explains the list. In the Windows and Linux
-app the ACP rows show as unavailable for now, because that app runs
-Claude Code only.
+[devices guide](devices.md) explains the list. The Windows and Linux app
+runs every harness too ([below](#windows-and-linux)).
 
 Switching takes effect with your **next message** (the old session is
 stopped; nothing is sent anywhere until you speak or type again). Everything
@@ -65,12 +64,52 @@ transcript file keeps the note ("… Press ✕ to allow or ○ to deny.").
   command*. (Codex has a preset; its native cost/resume integration is
   tracked in issue #9.)
 
+## Windows and Linux
+
+The Windows and Linux app runs the same agents through the same rules (the
+adapter is shared), with the same banner, controller answers and limits.
+What differs is where it looks for them:
+
+- **opencode**: `~/.opencode/bin/opencode` first (`opencode.exe` in
+  `%USERPROFILE%\.opencode\bin` on Windows), where opencode's own
+  installer puts it; then your PATH; then, on Linux, the folders PowerUp
+  also checks for `claude` (`~/.claude/local`, `/usr/local/bin`,
+  `~/.local/bin`, `~/.npm-global/bin`).
+- **npx** (the Claude Code and Codex bridges): your PATH. On Windows that
+  finds npm's `npx.cmd` (run through the command interpreter), and
+  `%APPDATA%\npm` is tried too. The folder npx was found in is added to the
+  agent's PATH, so the `node` beside it (an nvm install, or Node's
+  installer) is found even when PowerUp was started from a menu with a short
+  PATH.
+- **Custom command**: a command with a path (`/opt/agent/bin/agent acp`,
+  `C:\tools\agent.exe acp`) runs as typed. A bare name (`gemini-acp
+  --stdio`) is looked up on your PATH, so an npm `.cmd` shim works on
+  Windows; the Mac app runs a bare name as typed. As on a Mac the command
+  splits on spaces, with no quoting, so a path that holds a space doesn't
+  work here: put the agent in a folder without one, or on your PATH.
+- **The agent's PATH** is yours, plus the agent's own folder and the usual
+  install folders (`%APPDATA%\npm` on Windows; `/usr/local/bin` and
+  `~/.local/bin` on Linux).
+- **Started from a Claude Code session?** PowerUp removes the variables
+  that tell the Claude bridge it is nested (`CLAUDECODE`, `CLAUDE_PID` and
+  every `CLAUDE_CODE_…`) from the agent's environment, so the bridge still
+  starts. On Windows they are removed whatever their casing.
+
+Stop and New Session close the agent's input, and an agent that hasn't
+left after 2 seconds is ended. On Windows the bridges run node under
+`cmd.exe`; they exit when their input closes.
+
 ## Troubleshooting
 
 **"Couldn't find the … command"** — the agent isn't installed where PowerUp
 looks (`~/.opencode/bin`, `/opt/homebrew/bin`, `/usr/local/bin` for opencode;
-`npx` for the bridge). Install it, or use *Custom command* with the full
-path.
+`npx` for the bridge; on Windows and Linux, the places
+[above](#windows-and-linux)). Install it, or use *Custom command* with the
+full path.
+
+**A bridge starts and stops at once on Windows or Linux** — npx was found
+but `node` wasn't. Install Node.js so `node` sits beside `npx`, or start
+PowerUp from a terminal where `node --version` works.
 
 **"The ACP agent couldn't create a session. Is it logged in?"** — run the
 agent's login once in a terminal (e.g. `opencode auth login`), then send

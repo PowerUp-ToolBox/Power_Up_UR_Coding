@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.66) say how each piece is built.
+later Tauri addenda (through v2.67) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -16,14 +16,14 @@ Status:
 
 | macOS | Windows/Linux | Status | Check |
 |---|---|---|---|
-| Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code; in remote mode "Remote · cmux ws 3", "Remote · WindowsTerminal" or "Remote · frontmost" |
+| Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code and "Built-in · opencode" with that ACP agent; in remote mode "Remote · cmux ws 3", "Remote · WindowsTerminal" or "Remote · frontmost" |
 | Focus chip (remote read-back focus) | Header chip after the mode chip | Done (DESIGN v2.58) | With the hooks installed and Cycle Session Focus mapped, focus a session: the chip names its folder |
 | Controller chip: name, dot, battery | Header chip: name, tooltip and battery gauge | Done (DESIGN v2.64; a DualSense reports its battery, an Xbox or other pad shows "--%", as does a DualSense on Linux without the udev rule) | Pad name appears when it connects; with a DualSense the gauge shows a percent within a moment, a bolt while it charges, amber under 35% and red under 15% |
 | Status pill | Header pill | Done | Ready → Listening → Claude is working → Speaking |
 | Model, effort, permission chips | Header chips | Done | Effort "max" reads "ultra"; bypass is red |
 | Cost chip (hidden when not reported) | Header chip | Done | Shows dollars after a Claude turn |
 | Remote Accessibility warning banner | — | N/A: no Accessibility permission here; Settings → Remote says under each target kind whether it works | |
-| Permission banner (Allow → Confirm when armed) | Banner under the header | Done (ACP agents not in this app yet, so it can't show yet) | Destructive request: Confirm on the second press |
+| Permission banner (Allow → Confirm when armed) | Banner under the header | Done (DESIGN v2.67: an ACP agent's request; ✕ approves it, a button mapped to Reject denies it, and ○ (Interrupt) cancels it with the turn) | With an ACP agent, a tool call shows the banner; a destructive request: Confirm on the second press |
 | Last reply card (what Replay speaks; "Replying…" with the live text; Replay/Stop) | Same card under the header | Done (DESIGN v2.59) | Send a prompt: "Replying…" while it streams, then "Last reply"; Replay reads it, Stop while speaking; with the hooks installed a remote Stop fills it with "From the Claude Code session in your terminal."; switching the control mode empties it |
 | Inline Markdown in the Last reply card | Bold, italics, code, strikethrough, links (titles, `<…>` and bare addresses), references, images as their text | Differs: one level only, so a style inside a style (`**a *b* c**`, a link in bold) shows as typed, where macOS nests them; rarer named references (`&frac58;`) show as typed (DESIGN v2.64 D). On both apps only a web link opens | `**bold**` and `` `code` `` render; clicking an https link opens the default browser, and Enter on it when focused; a `file:` or `mailto:` link does nothing |
 | No-project card | Project bar with Choose… and a path box | Done | Choose… opens the folder dialog |
@@ -54,7 +54,7 @@ Status:
 | macOS tab → section | Windows/Linux | Status | Check |
 |---|---|---|---|
 | General → Project (Choose…, recents) | General → Project | Done | Switch moves between recent folders |
-| General → Harness (Claude Code / ACP agent) | General → Harness | Differs: Claude Code only | |
+| General → Harness (Claude Code / ACP agent) | General → Harness, Agent and Custom command (DESIGN v2.67) | Differs: a bare custom command name is looked up on PATH (so an npm `.cmd` shim works); macOS runs it as typed | Choose ACP agent → opencode: a prompt streams a reply, the header shows the model and tokens; Custom command runs by full path and by a bare name on PATH |
 | General → Model, Effort, Model Cycle, Permission Mode | Same | Done | |
 | General → Claude Binary | Same | Done | |
 | General → Session (New Session) | Same | Done | |
@@ -64,7 +64,7 @@ Status:
 | Devices → Registered Devices | Devices → Registered Devices (DESIGN v2.63) | Differs: a trusted device that isn't connected also has Remove, which takes its trust back | Run `docs/examples/fake-pedal.py` with the token: it is listed and in the Controller menu; pick it, press: refused with the feed line until you turn on May start the microphone; quit the script: the row says "— not connected", Remove takes it away |
 | Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
 | Devices → Media Keys | Devices → Media Keys (global shortcuts, DESIGN v2.62) | Differs: Windows and X11 only (Wayland and no display: unavailable, said on the switch); no Accessibility prompt; a key the desktop keeps is named under the switch | Turn on and give Play/Pause an action: it runs it and your music doesn't pause; Volume Up, left at None, still changes the volume; on Wayland the switch is off with the reason |
-| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable; the profiles folder's path, Show Folder, Rescan) | Settings → Plugins, the same inventory and the same Profiles header (DESIGN v2.60) | Done; the ACP harnesses show as unavailable until this app runs ACP agents; a registered device is listed, but its "May start the microphone" switch is only in Devices → Registered Devices | Turn Xbox off: its Buttons tab goes; on Wayland, Media Keys shows why it is unavailable; the ACP harnesses show why they are unavailable; drop a broken `.json` in the profiles folder and press Rescan: its error shows; Show Folder opens the folder |
+| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable; the profiles folder's path, Show Folder, Rescan) | Settings → Plugins, the same inventory and the same Profiles header (DESIGN v2.60) | Done; the ACP harnesses switch on and off as on macOS (DESIGN v2.67); a registered device is listed, but its "May start the microphone" switch is only in Devices → Registered Devices | Turn Xbox off: its Buttons tab goes; on Wayland, Media Keys shows why it is unavailable; turn opencode off: it leaves General → Harness → Agent unless chosen; drop a broken `.json` in the profiles folder and press Rescan: its error shows; Show Folder opens the folder |
 | Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows: SAPI; Linux: speech-dispatcher) | Test Voice speaks |
 | Voice → Summarize long replies | Same toggle and note (DESIGN v2.65) | Differs: a cancelled or timed-out summary's `claude` is stopped (macOS lets it run on); a summary that arrives after spoken replies went off is dropped | Turn it on, ask for a long answer: a one-to-two-sentence summary is spoken and "Summary: …" is in the transcript file; Replay reads the full reply; set `summaryModel` to `no-such-model` in the config file and restart: a long reply is spoken in full |
 | Voice → Voice Quality (system voice settings) | — | N/A | |

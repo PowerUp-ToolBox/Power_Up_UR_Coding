@@ -437,3 +437,34 @@ token from Settings → Remote → Read-back.
 - [ ] Run `websocat ws://127.0.0.1:48738/ws`, say hello with the token, then
       `{"type":"intent","intent":"sendPrompt","text":"say hi"}`: the prompt
       is sent, and the client hears `status` and `transcript` messages.
+
+### ACP agent checks
+
+PowerUp drives ACP agents on Windows and Linux too (DESIGN v2.67). Run
+these on Windows 11 and on Ubuntu (X11 and Wayland, deb and AppImage),
+with opencode and Node.js installed and logged in. The tests only ever
+run a scripted mock agent, so these are the only checks with real
+agents.
+
+- [ ] Settings → General → Harness → **ACP agent**, Agent **opencode**.
+      Send a prompt: the reply streams, the mode chip says "Built-in ·
+      opencode", and the header shows the model and, after the turn,
+      tokens instead of dollars.
+- [ ] Agent **Claude Code (ACP bridge)** (npx). Ask for a file edit: the
+      banner shows what it wants. Allow it once from the banner, and the
+      next one with ✕ on the controller. Ask for `git reset --hard`: the
+      first Allow turns the button into Confirm, the second answers.
+- [ ] Start PowerUp from a terminal running Claude Code, and repeat the
+      bridge check: the bridge still starts.
+- [ ] Agent **Codex (ACP bridge)**: the session reaches ready.
+- [ ] Agent **Custom command**, by full path and by a bare name on PATH
+      (on Windows an npm `.cmd` shim): it runs. Note a full path that
+      holds a space: it doesn't (as on a Mac).
+- [ ] Press Stop and New Session: no agent, `node` or `cmd.exe` is left
+      running (Task Manager, `ps -ef | grep -E 'node|opencode'`).
+- [ ] Rename opencode out of the way: "Couldn't find the opencode command"
+      shows, and nothing starts.
+- [ ] Settings → Plugins lists the four ACP agents with working switches.
+      Turn one off: it leaves the Agent picker unless it is the chosen one.
+- [ ] Windows: `powerup-dev acp --agent claudeBridge` runs the bridge in a
+      terminal; `/allow` answers a request, `/quit` ends it.
