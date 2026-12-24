@@ -7,7 +7,7 @@ import {
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, EFFORT_ROWS,
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
-  linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
@@ -231,7 +231,13 @@ function devices(settings) {
     section('Pedals and Macro Keys',
       row('Use F13–F24 keys (pedals and macro pads)', toggle('keyboardKeysEnabled', values.keyboardKeysEnabled, { disabled: linuxKeys(settings.linux).disabled })),
       linuxKeys(settings.linux).note ? note(linuxKeys(settings.linux).note, 'settings-problem') : null,
+      takenKeysNote(settings.keysTaken, settings.profiles, 'keyboard') ? note(takenKeysNote(settings.keysTaken, settings.profiles, 'keyboard'), 'settings-problem') : null,
       note('Foot pedals and macro pads that send F13–F24 work like controller buttons, beside the controller in use; set what each key does in Buttons → Keys. While this is on, PowerUp takes F13–F24 from every other app, even when its window is in the background.')),
+    section('Media Keys',
+      row('Use media keys (play/pause, track and volume)', toggle('mediaKeysEnabled', values.mediaKeysEnabled, { disabled: linuxMediaKeys(settings.linux).disabled })),
+      linuxMediaKeys(settings.linux).note ? note(linuxMediaKeys(settings.linux).note, 'settings-problem') : null,
+      takenKeysNote(settings.keysTaken, settings.profiles, 'media-keys') ? note(takenKeysNote(settings.keysTaken, settings.profiles, 'media-keys'), 'settings-problem') : null,
+      note('A headset button or a keyboard’s media keys work like controller buttons; set what each does in Buttons → Media Keys. A media key given an action is taken from every other app while this is on, even when PowerUp is in the background. One left at None keeps playing music and changing the volume.')),
     settings.controllers.some((pad) => pad.connected)
       ? null
       : section('Pair a Controller', pairing('dualsense', settings.platform, true),

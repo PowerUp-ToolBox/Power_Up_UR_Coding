@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use powerup_platform_linux::probe::{probe, KeysPath, Session, TypingPath};
+use powerup_platform_linux::probe::{probe, KeysPath, MediaKeysPath, Session, TypingPath};
 use serde_json::Value;
 
 fn repo() -> PathBuf {
@@ -55,6 +55,18 @@ fn the_environment_is_read_as_the_probe_reads_it() {
         "no portal was found"
     );
     assert_eq!(answer.keys, KeysPath::Unavailable);
+    assert_eq!(answer.media_keys, MediaKeysPath::Unavailable);
+}
+
+#[test]
+fn media_keys_are_taken_only_on_x11() {
+    for case in cases() {
+        let name = case["name"].as_str().unwrap_or_default();
+        let expected = &case["expected"];
+        let x11 = expected["sessionType"] == "x11";
+        let wanted = if x11 { "x11Grabs" } else { "unavailable" };
+        assert_eq!(expected["mediaKeys"], wanted, "{name}");
+    }
 }
 
 fn typing_label(typing: &str) -> &'static str {
@@ -74,20 +86,28 @@ fn keys_label(keys: &str) -> &'static str {
     }
 }
 
+fn media_keys_label(media_keys: &str) -> &'static str {
+    match media_keys {
+        "x11Grabs" => "Yes (key grabs, mapped keys only)",
+        _ => "No",
+    }
+}
+
 const BEGIN: &str = "<!-- probe-matrix:begin (generated from Tests/Fixtures/linux/probe.json) -->";
 const END: &str = "<!-- probe-matrix:end -->";
 
 fn matrix() -> String {
     let mut text = String::from(
-        "| Session | Typing into other apps | F13–F24 keys | What PowerUp says |\n|---|---|---|---|\n",
+        "| Session | Typing into other apps | F13–F24 keys | Media keys | What PowerUp says |\n|---|---|---|---|---|\n",
     );
     for case in cases() {
         let expected = &case["expected"];
         text.push_str(&format!(
-            "| {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} |\n",
             case["name"].as_str().unwrap_or_default(),
             typing_label(expected["typing"].as_str().unwrap_or_default()),
             keys_label(expected["keys"].as_str().unwrap_or_default()),
+            media_keys_label(expected["mediaKeys"].as_str().unwrap_or_default()),
             expected["message"].as_str().unwrap_or_default(),
         ));
     }

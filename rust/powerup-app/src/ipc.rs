@@ -173,7 +173,7 @@ pub struct UiProfile {
     /// The controller in the slot has this profile.
     pub in_use: bool,
     /// An input source that is turned off (the keyboard profile until its
-    /// keys are on).
+    /// keys are on, the media keys until theirs are, DESIGN v2.62 D).
     pub off: bool,
     /// The profile drawn as plain shapes (DESIGN v2.54), or null when it has
     /// none: the editor then shows the list.
@@ -265,6 +265,9 @@ pub enum Setting {
     /// The keyboard profile's F13–F24 keys as global shortcuts (off by
     /// default: while on, other apps stop seeing those keys).
     KeyboardKeysEnabled(bool),
+    /// The media-keys profile (DESIGN v2.62): off by default; while on, a
+    /// media key given an action is taken from every other app.
+    MediaKeysEnabled(bool),
     ControlMode(String),
     RemoteTargetKind(String),
     RemoteAutoSubmit(bool),
@@ -453,6 +456,10 @@ pub struct UiSettings {
     pub profiles_folder: Option<String>,
     pub can_show_profiles_folder: bool,
     pub profiles_folder_problem: Option<String>,
+    /// The keys PowerUp wanted and couldn't take, because another app or
+    /// the desktop holds them, as hold owner ids (`media-keys/play-pause`,
+    /// `keyboard/f13`; DESIGN v2.62 B).
+    pub keys_taken: Vec<String>,
     /// Settings → Remote: which target kinds work here, and cmux as last
     /// checked (DESIGN v2.56).
     pub remote: UiRemote,
@@ -550,6 +557,7 @@ pub struct UiSettingValues {
     pub haptics_enabled: bool,
     pub light_enabled: bool,
     pub keyboard_keys_enabled: bool,
+    pub media_keys_enabled: bool,
     pub control_mode: String,
     pub remote_target_kind: String,
     pub remote_auto_submit: bool,
