@@ -5,8 +5,13 @@
 //! blueman. When none is installed the button is off and the window
 //! points at the desktop's settings or `bluetoothctl`.
 //!
-//! The choice is pure and tested on every OS; only `open_settings`
-//! starts a program.
+//! It also holds the desktop's opener for a folder or a link (DESIGN
+//! v2.60 E): `xdg-open`, else `gio open`.
+//!
+//! The choices are pure and tested on every OS; only `open_settings` and
+//! `open_target` start a program.
+
+use std::ffi::{OsStr, OsString};
 
 use powerup_core::platform::{PlatformError, PlatformResult};
 
@@ -88,6 +93,54 @@ pub fn open_settings() -> PlatformResult<()> {
     Ok(())
 }
 
+/// The command that opens a folder or a link with the person's default
+/// app: `xdg-open <target>`, else `gio open <target>`, the first one
+/// `on_path` finds. `None` when neither is installed.
+pub fn open_command(
+    target: &OsStr,
+    on_path: impl Fn(&str) -> bool,
+) -> Option<(String, Vec<OsString>)> {
+    if on_path("xdg-open") {
+        Some((String::from("xdg-open"), vec![target.to_owned()]))
+    } else if on_path("gio") {
+        Some((
+            String::from("gio"),
+            vec![OsString::from("open"), target.to_owned()],
+        ))
+    } else {
+        None
+    }
+}
+
+/// Whether this system has an opener on the `PATH`.
+pub fn can_open() -> bool {
+    open_command(OsStr::new("."), |program| {
+        crate::capture::find(program).is_some()
+    })
+    .is_some()
+}
+
+/// Opens a folder or a link with the person's default app. The opener
+/// runs on its own and is reaped on a thread, as [`open_settings`] does. A
+/// failure holds only the system's words: the runtime adds what failed.
+pub fn open_target(target: &OsStr) -> PlatformResult<()> {
+    let (program, arguments) =
+        open_command(target, |program| crate::capture::find(program).is_some()).ok_or_else(
+            || PlatformError::Unsupported(String::from("xdg-open or gio (to open files)")),
+        )?;
+    let mut child = std::process::Command::new(&program)
+        .args(&arguments)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| PlatformError::Failed(error.to_string()))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +193,22 @@ mod tests {
     #[test]
     fn nothing_installed_is_none() {
         assert_eq!(settings_command("GNOME", |_| false), None);
+    }
+
+    #[test]
+    fn a_target_opens_with_xdg_open_else_gio() {
+        let folder = OsStr::new("/home/me/.config/PowerUp/Profiles");
+        assert_eq!(
+            open_command(folder, all),
+            Some((String::from("xdg-open"), vec![folder.to_owned()]))
+        );
+        assert_eq!(
+            open_command(folder, |program| program == "gio"),
+            Some((
+                String::from("gio"),
+                vec![OsString::from("open"), folder.to_owned()]
+            ))
+        );
+        assert_eq!(open_command(folder, |_| false), None);
     }
 }

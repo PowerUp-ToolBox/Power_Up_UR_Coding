@@ -280,6 +280,27 @@ reply card, the Activity feed and the prompt box.
       terminal fills the card with "From the Claude Code session in your
       terminal."
 
+### Profiles folder checks
+
+Your own profile files live in `%APPDATA%\PowerUp\Profiles` on Windows and
+`~/.config/PowerUp/Profiles` on Linux (DESIGN v2.60). The format is in
+[Device profile files](profiles.md).
+
+- [ ] Settings → Plugins: the Profiles group starts with the folder's path,
+      **Show Folder** and **Rescan**. Show Folder opens Explorer (Windows)
+      or the file manager (Linux, also from the AppImage) at that folder,
+      making it the first time.
+- [ ] Drop a file with broken JSON in the folder and press **Rescan**: a
+      row named after the file says "Didn't load: …" and its switch is off.
+- [ ] Drop a valid profile (the example in profiles.md) and press
+      **Rescan**: it gets a row "Profiles folder · <file>" and a tab in
+      Settings → Buttons with its `defaultMapping`. Change one control:
+      the others keep the file's actions. **Reset to Defaults** brings the
+      file's layout back.
+- [ ] Turn the file's profile off in Plugins: its Buttons tab goes.
+- [ ] A file whose id is `xbox` is listed as not loaded, and the built-in
+      Xbox profile stays on.
+
 ### Hook read-back checks
 
 Read-back edits your Claude Code settings file, so look at it before and

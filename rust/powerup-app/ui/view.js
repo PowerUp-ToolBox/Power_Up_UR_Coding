@@ -910,6 +910,28 @@ export function pluginProblem(plugin) {
   return '';
 }
 
+/** The Profiles group's header (DESIGN v2.60 E, macOS SettingsView): the
+ * profiles folder's path, whether Show Folder is offered here, and why it
+ * last failed. With no folder (no path) there is no header. */
+export function profilesFolderView(settings) {
+  const path = typeof settings?.profilesFolder === 'string' && settings.profilesFolder ? settings.profilesFolder : null;
+  return {
+    path,
+    canShow: path !== null && settings?.canShowProfilesFolder === true,
+    problem: typeof settings?.profilesFolderProblem === 'string' && settings.profilesFolderProblem ? settings.profilesFolderProblem : null,
+  };
+}
+
+/** The gamepad built-ins, the only profiles with pairing steps. */
+export const GAMEPAD_PROFILE_IDS = ['dualsense', 'xbox', 'generic-gamepad'];
+
+/** Whether Settings → Buttons shows how to pair this profile's pad: only
+ * for the gamepad built-ins, never for the keys profiles or a profiles-
+ * folder file (DESIGN v2.60 D). */
+export function showsPairing(profileId) {
+  return GAMEPAD_PROFILE_IDS.includes(profileId);
+}
+
 /** The Buttons tabs: a profile that is off is hidden, except the one in
  * use or picked (DESIGN v2.28 D). */
 export function shownProfiles(profiles, plugins, pickedId) {

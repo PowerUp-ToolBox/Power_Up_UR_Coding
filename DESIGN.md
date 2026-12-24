@@ -8253,3 +8253,126 @@ Notification (still spoken) and other System notes.
 
 The Windows and Linux hand checks are in `docs/community-testing.md`
 ("Main window checks").
+
+# v2.60 addendum — The profiles folder in the Tauri app (#271)
+
+Issue #271; no spec step. It builds on v2.24, v2.28, v2.29, v2.51 and
+v2.54. It supersedes v2.24 B's "Location" line ("The other OSes' folders
+arrive with their apps") and v2.51 A's "It passes no profile files", and
+amends v2.29 A for the Tauri app. It adds two web view commands, three
+`UiSettings` fields and one `UiProfile` field, all app-private IPC. No
+protocol, config or core change, no new module and no new dependency (Show
+Folder spawns the system's opener with `std::process`, as Open Bluetooth
+Settings does, v2.53). No ADR. **The change:** the Windows and Linux app
+reads the person's profile files, lists them in Settings → Plugins and
+gives each a Buttons tab.
+
+**A. Location.** `Store::profiles_dir()` is `root/Profiles`, where root is
+`store::default_root()` (v2.37):
+
+- Windows: `%APPDATA%\PowerUp\Profiles\`
+- Linux: `$XDG_CONFIG_HOME/PowerUp/Profiles/`, else
+  `~/.config/PowerUp/Profiles/`
+- a developer's Mac: `~/Library/Application Support/PowerUp (Tauri
+  dev)/Profiles/`, never the macOS app's folder.
+
+**B. The scan.** `store::read_profile_sources(dir)` returns
+`(Vec<ProfileSource>, Vec<ProfileProblem>)`, as macOS
+`ProfileLibrary.rescan` reads the folder:
+
+- A missing or unlistable folder is an empty one.
+- It reads each entry directly in the folder whose name ends in `.json`
+  (any case) and doesn't start with `.`, following a symbolic link. Only
+  a regular file is read: subfolders are skipped (so is anything else that
+  isn't a file).
+- A file it can't open is a problem: "PowerUp couldn't open it.", as on
+  macOS.
+- A name that is not valid Unicode is read with `to_string_lossy`.
+
+The sources go through `profile_file::load_profiles` unchanged. The
+problems are merged with the loader's and sorted by the byte order of
+their names, as macOS does.
+
+- `Runtime::rescan_profiles()` keeps the result (a `ProfileLoad`). With no
+  store it does nothing.
+- main calls it once at start-up, right after the runtime is made.
+- `{type: "rescanProfiles"}` calls it and answers `settingsChanged`.
+
+**C. Plugins.** `Runtime::plugins()` passes `user_profiles`
+(`UserProfile::from` each kept profile) and the problems into
+`InventoryInput`. The order, the source text ("Profiles folder · <file>")
+and the states are the core's (v2.28 A): a kept file is `on` or `off`, a
+failed file `failed` with the loader's sentence, which the window shows as
+"Didn't load: …". It still passes no registered devices.
+
+**D. Buttons.** `Runtime::profiles()` lists the built-ins, unchanged, then
+each kept file profile in load order. `UiProfile` gains `source`:
+`"builtIn"` or `"file"`. A file profile's tab has:
+
+- `mapping`: the stored one, else the file's `defaultMapping`. The rule is
+  the whole stored mapping or the whole file default, never a mix; the
+  private `effective_mapping_with(config, id, fallback)` holds it, and the
+  public `effective_mapping` and `set_action` keep their signatures;
+- `picture`: null (v2.54), so the editor shows the list;
+- `off`: false;
+- `in_use`: computed as for a built-in, so it can't hold yet: no pad
+  attaches to a file profile (v2.24 C, "Not yet applied").
+
+`setAction` seeds a file profile's first edit from that same effective
+mapping, so the other controls keep the file's defaults. `resetMapping`
+drops the stored mapping, so the file's defaults come back. `shownProfiles`
+hides a profile that is off (v2.28 D), a file profile included. The
+pairing steps show only for the three gamepad built-ins (`view.js`
+`showsPairing`), never for a file profile or the keys profiles.
+
+**An intended difference.** The macOS mapping window shows only the
+built-in tabs and the active registered device, not profiles-folder files.
+The Tauri Buttons tab goes past it, as #271 asks; `docs/parity.md` records
+it.
+
+**E. Settings → Plugins.** The Profiles group starts with a header:
+
+- The folder's path (`UiSettings.profilesFolder`, null with no store), as
+  selectable text with the path as its title.
+- **Show Folder** (`showProfilesFolder`). It creates the folder if missing,
+  then the system opens it off the runtime's lock
+  (`take_profiles_folder()`, taken once):
+  - Windows: `explorer.exe <path>`. Explorer's exit code means nothing, so
+    it is reaped on a thread and not read.
+  - Linux: `xdg-open <path>`, else `gio open <path>`
+    (`powerup_platform_linux::bluetooth::open_command`, reused for links
+    later).
+  - It is shown only when `canShowProfilesFolder` is true: Windows, or
+    Linux with either opener on the `PATH`. Elsewhere (a developer's Mac)
+    it is hidden.
+  - A failure, of the folder or of the opener, shows "Couldn't open the
+    profiles folder: <error>" (`profilesFolderProblem`). The next try
+    clears it.
+- **Rescan** (`rescanProfiles`).
+
+**F. Tests.**
+
+- `store.rs`: `profiles_dir` is `root/Profiles`; `read_profile_sources`
+  keeps `a.json` and `B.JSON` and skips `.hidden.json`, `notes.txt` and a
+  folder named `sub.json`; a missing folder is empty.
+- `tests/devices.rs`, each with a temp store root, never
+  `default_root()`: `profile_files_show_in_plugins`,
+  `a_file_with_a_built_in_id_is_reported`,
+  `rescan_profiles_command_picks_up_new_files`,
+  `file_profiles_get_a_buttons_tab`, `no_store_no_profiles_folder` and
+  `show_profiles_folder_is_taken_once_where_it_works` (the take-once seam
+  only: no test spawns explorer, xdg-open, gio or open).
+- `ipc.rs`: the two commands read, and the new fields are camelCase.
+- `powerup-platform-linux`: `open_command` with an injected `on_path`.
+- Node `view.test.js`: `profilesFolderView`, `showsPairing` and
+  `shownProfiles` hiding an off file profile unless it is picked.
+
+**G. Left for the maintainer.**
+
+1. Windows: Settings → Plugins → Show Folder opens Explorer at
+   `%APPDATA%\PowerUp\Profiles`, creating it the first time.
+2. A Linux desktop (and inside the AppImage): Show Folder opens the file
+   manager at `~/.config/PowerUp/Profiles`.
+3. Either OS: drop a broken `.json` in the folder and press Rescan; its
+   error shows. Drop a valid one: it gets a Plugins row and a Buttons tab
+   with its default layout. Turn it off: its Buttons tab goes.
