@@ -205,7 +205,7 @@ test('a reply link opens only as a web address, sent as ASCII (DESIGN v2.64 C)',
   }
 });
 
-test('the controller chip carries its battery only while connected (DESIGN v2.64 A)', () => {
+test('the controller chip carries its battery only while connected (DESIGN v2.64 A, v2.70 D)', () => {
   const status = { controlMode: 'builtin', model: 'opus', effort: 'max', permissionMode: 'default' };
   const chip = (controller) => headerChips({ ...status, controller }).lead.find((c) => c.id === 'controller');
   assert.deepEqual(chip({ connected: true, name: 'DualSense', battery: 0.57, charging: false }).battery, {
@@ -215,8 +215,15 @@ test('the controller chip carries its battery only while connected (DESIGN v2.64
     percent: '5%', fraction: 0.05, tint: 'success', help: 'Controller is charging', charging: true,
   });
   const unreported = chip({ connected: true, name: 'Xbox Controller', battery: null, charging: false }).battery;
-  assert.equal(unreported.percent, '--%', 'an Xbox pad reports none yet');
+  assert.equal(unreported.percent, '--%', 'a pad with no reading');
   assert.equal(unreported.fraction, null, 'no fill');
+  // DESIGN v2.70 D: an XInput pad on a cable says so.
+  assert.deepEqual(chip({ connected: true, name: 'Xbox Controller', battery: null, charging: false, wired: true }).battery, {
+    percent: 'Wired', fraction: null, tint: 'tertiary', help: 'Controller is plugged in by cable', charging: false,
+  });
+  assert.equal(chip({ connected: true, name: 'Xbox Controller', battery: 0.3, wired: true }).battery.percent, '30%',
+    'a reading wins over wired');
+  assert.equal(chip({ connected: false, wired: true }).battery, null, 'no gauge without a controller, wired or not');
   assert.equal(chip({ connected: true, name: 'Pad' }).battery.percent, '--%', 'a status from before the field');
   assert.equal(chip({ connected: false, battery: 0.9 }).battery, null, 'no gauge without a controller');
   assert.equal(batteryGauge({ level: Number.NaN, charging: false }).percent, '--%', 'NaN is no reading');

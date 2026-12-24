@@ -190,8 +190,16 @@ enum ViewLogic {
     /// Float, so a DualSense's 0.35 arrives as 0.3499999940…; judged on
     /// the percent it shows, it is green on both apps. The percent rounds
     /// where the low-battery warning truncates (HK-359): 0.1996 reads 20%
-    /// here while the latch's exclusive 0.2 has not warned.
-    static func batteryGauge(level: Double?, isCharging: Bool) -> BatteryGaugeView {
+    /// here while the latch's exclusive 0.2 has not warned. A pad on a cable
+    /// with no reading of its own shows "Wired" (DESIGN v2.70 D; only the
+    /// Windows app reports it, so macOS passes the default); a reading
+    /// always wins over it.
+    static func batteryGauge(level: Double?, isCharging: Bool, isWired: Bool = false) -> BatteryGaugeView {
+        let known = level.map(\.isFinite) ?? false
+        if isWired && !known {
+            return BatteryGaugeView(percent: "Wired", fraction: nil, tint: .tertiary,
+                                    help: "Controller is plugged in by cable", charging: false)
+        }
         let help = isCharging ? "Controller is charging" : "Controller battery"
         guard let level, level.isFinite else {
             return BatteryGaugeView(percent: "--%", fraction: nil, tint: .tertiary, help: help,
