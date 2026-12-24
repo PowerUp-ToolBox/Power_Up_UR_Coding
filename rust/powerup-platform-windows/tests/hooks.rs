@@ -310,6 +310,11 @@ fn the_relay_config_and_record_are_private_and_settings_keep_their_mode() {
     };
     assert_eq!(mode(&host.relay_config) & 0o077, 0, "the token is private");
     assert_eq!(mode(&host.command_record) & 0o077, 0);
+    assert_eq!(
+        mode(&host.settings_record()) & 0o077,
+        0,
+        "the install list too"
+    );
     assert_eq!(mode(&host.settings), 0o640, "the settings keep their mode");
     host.refresh_config(5151, "secret")
         .unwrap_or_else(|error| panic!("{error}"));
@@ -461,5 +466,152 @@ fn a_taken_port_is_reported_as_in_use() {
             generation: 7,
             error: powerup_core::protocol::listener::BindError::AddressInUse
         }]
+    );
+}
+
+// The Claude Code settings folder (#289, DESIGN v2.71 D): the install
+// list and removing PowerUp's hooks from an old folder.
+
+#[test]
+fn install_lists_its_settings_file_and_remove_takes_it_off() {
+    let sandbox = Sandbox::new("settings-record");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    assert_eq!(
+        host.settings_record(),
+        sandbox.0.join("PowerUp").join("hook-settings.txt")
+    );
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(host.recorded_settings(), [host.settings.clone()]);
+
+    // A second folder joins the list; the first stays on it.
+    let first = host.settings.clone();
+    host.settings = sandbox.0.join("work").join("settings.json");
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        host.recorded_settings(),
+        [first.clone(), host.settings.clone()]
+    );
+    assert!(host.registers(&first));
+
+    host.uninstall().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(host.recorded_settings(), [first.clone()]);
+    host.uninstall_from(&first)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(host.recorded_settings(), Vec::<PathBuf>::new());
+    assert!(!host.settings_record().exists(), "an empty list is no file");
+}
+
+#[test]
+fn a_dev_record_has_its_own_settings_list() {
+    let sandbox = Sandbox::new("dev-record");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    host.command_record = sandbox.0.join("PowerUp").join("hook-command-dev.txt");
+    assert_eq!(
+        host.settings_record(),
+        sandbox.0.join("PowerUp").join("hook-settings-dev.txt")
+    );
+    host.command_record = sandbox.0.join("PowerUp").join("record.txt");
+    assert_eq!(
+        host.settings_record(),
+        sandbox.0.join("PowerUp").join("hook-settings.txt"),
+        "never the command record itself"
+    );
+}
+
+#[test]
+fn uninstall_from_an_old_file_removes_only_powerups_entries_there() {
+    let sandbox = Sandbox::new("uninstall-from");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    write_settings(&host, FOREIGN);
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let old = host.settings.clone();
+    let taken = backups(&host);
+
+    // The folder moves; Install there, then Remove From Old Folder.
+    host.settings = sandbox.0.join("work").join("settings.json");
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    host.uninstall_from(&old)
+        .unwrap_or_else(|error| panic!("{error}"));
+
+    assert!(!host.registers(&old));
+    let text = std::fs::read_to_string(&old).unwrap_or_default();
+    assert!(
+        text.contains("other.exe") && !text.contains("hook-relay"),
+        "{text}"
+    );
+    let old_backups = std::fs::read_dir(old.parent().unwrap_or(&sandbox.0))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .contains(".powerup-backup-")
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(old_backups, taken + 1, "backed up first");
+    // The chosen folder, the relay configuration and the record stay.
+    assert!(host.registers(&host.settings));
+    assert!(host.relay_config.exists());
+    assert!(host.command_record.exists());
+    assert_eq!(host.recorded_settings(), [host.settings.clone()]);
+    assert_eq!(host.state(4242, "secret"), Ok(InstallState::Installed));
+}
+
+#[test]
+fn an_old_file_that_is_not_json_is_left_alone() {
+    let sandbox = Sandbox::new("uninstall-from-bad");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    write_settings(&host, b"{ not json");
+    assert!(!host.registers(&host.settings));
+    let old = host.settings.clone();
+    host.settings = sandbox.0.join("work").join("settings.json");
+    let error = host
+        .uninstall_from(&old)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(error.contains("was left as it is"), "{error}");
+    assert_eq!(
+        std::fs::read(&old).ok().as_deref(),
+        Some(&b"{ not json"[..])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_old_file_stays_a_symlink() {
+    let sandbox = Sandbox::new("uninstall-from-link");
+    let mut host = sandboxed(&sandbox, "Power Up");
+    let dotfiles = sandbox.0.join("dotfiles").join("claude-settings.json");
+    std::fs::create_dir_all(dotfiles.parent().unwrap_or(&sandbox.0))
+        .unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&dotfiles, FOREIGN).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir_all(host.settings.parent().unwrap_or(&sandbox.0))
+        .unwrap_or_else(|e| panic!("{e}"));
+    std::os::unix::fs::symlink(&dotfiles, &host.settings).unwrap_or_else(|e| panic!("{e}"));
+    host.install(4242, "secret")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let old = host.settings.clone();
+    host.settings = sandbox.0.join("work").join("settings.json");
+
+    host.uninstall_from(&old)
+        .unwrap_or_else(|error| panic!("{error}"));
+
+    let link = std::fs::symlink_metadata(&old).unwrap_or_else(|e| panic!("{e}"));
+    assert!(link.file_type().is_symlink(), "still a link");
+    let target = std::fs::read_to_string(&dotfiles).unwrap_or_default();
+    assert!(
+        target.contains("other.exe") && !target.contains("hook-relay"),
+        "{target}"
     );
 }

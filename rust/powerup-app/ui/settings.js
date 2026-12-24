@@ -718,12 +718,57 @@ function readBackSection(settings) {
   return section('Read-back',
     listener,
     row('Port', port, '1024–65535. Hooks already installed follow a new port; Claude Code’s settings file is left alone.'),
+    ...settingsFolderSection(view),
     hooks,
     view.error ? note(view.error, 'settings-problem') : null,
     view.notice ? note(view.notice) : null,
     note(view.note),
     view.command ? note(`Each hook runs: ${view.command}`) : null,
     view.token ? tokenRow(view) : null);
+}
+
+/** The Claude Code settings folder (DESIGN v2.71): the folder, Choose…
+ * (the system dialog) and a typed path (GTK's dialog hides dot-folders,
+ * where Claude's settings usually live), Use Default, the CLAUDE_CONFIG_DIR
+ * hint with Use It, and the old place with Remove From Old Folder. Moving
+ * the folder never edits a settings file. */
+function settingsFolderSection(view) {
+  const choose = async () => {
+    const picked = await tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the Claude Code settings folder' });
+    if (typeof picked === 'string' && picked) change('claudeConfigDir', picked);
+  };
+  const line = element('div', 'settings-inline');
+  const pathBox = element('input');
+  pathBox.type = 'text';
+  pathBox.spellcheck = false;
+  pathBox.value = view.folderValue ?? '';
+  pathBox.placeholder = view.folder;
+  pathBox.dataset.key = 'claudeConfigDir';
+  const use = () => {
+    const folder = pathBox.value.trim();
+    if (folder) change('claudeConfigDir', folder);
+  };
+  pathBox.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) use();
+  });
+  const useDefault = button('Use Default', () => change('claudeConfigDir', null));
+  useDefault.disabled = !view.canUseDefault;
+  line.append(pathBox, button('Choose…', choose), button('Use This Folder', use, ''), useDefault);
+  const parts = [row(view.folderLabel, line, view.folder)];
+  if (view.folderProblem) parts.push(note(view.folderProblem, 'settings-problem'));
+  if (view.envHint) {
+    const hint = element('div', 'settings-inline');
+    hint.append(element('span', 'settings-note', view.envHint),
+      button('Use It', () => change('claudeConfigDir', view.envHintFolder)));
+    parts.push(hint);
+  }
+  if (view.previous) {
+    const old = element('div', 'settings-inline');
+    old.append(element('span', 'settings-problem', view.previous),
+      button('Remove From Old Folder', () => send({ type: 'removeOldHooks' })));
+    parts.push(old);
+  }
+  return parts;
 }
 
 /** The listener token, read-only and selectable, with Copy (DESIGN v2.63

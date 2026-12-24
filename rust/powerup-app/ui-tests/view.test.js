@@ -622,6 +622,51 @@ test('Settings → Remote → Read-back follows the runtime (DESIGN v2.58)', () 
   assert.equal(settingValue('listenerPort', 'x'), 0);
 });
 
+test('the Claude Code settings folder rows (DESIGN v2.71)', () => {
+  const readBack = {
+    supported: true, listening: true, problem: null, port: 48738, hooks: 'notInstalled',
+    settingsPath: '/home/me/.claude/settings.json', hookCommand: null, error: null, notice: null,
+    settingsFolder: null, defaultFolder: '/home/me/.claude', envHint: null,
+    previousSettingsPath: null, folderProblem: null,
+  };
+  const rows = (change) => readBackRows({ remote: { readBack: { ...readBack, ...change } } });
+  const home = rows({});
+  assert.equal(home.folderLabel, 'Claude Code settings folder');
+  assert.equal(home.folder, 'Default (/home/me/.claude)');
+  assert.equal(home.folderValue, null);
+  assert.equal(home.canUseDefault, false, 'already the default');
+  assert.equal(home.envHint, null, 'no hint without CLAUDE_CONFIG_DIR');
+  assert.equal(home.previous, null);
+  assert.equal(home.folderProblem, null);
+  assert.equal(rows({ defaultFolder: null }).folder, 'Default (~/.claude)');
+
+  const work = rows({ settingsFolder: '/home/me/.claude-work', settingsPath: '/home/me/.claude-work/settings.json' });
+  assert.equal(work.folder, '/home/me/.claude-work');
+  assert.equal(work.folderValue, '/home/me/.claude-work');
+  assert.equal(work.canUseDefault, true);
+  assert.equal(work.note, 'Installing adds PowerUp to /home/me/.claude-work/settings.json (a backup is made first). Start a new Claude Code session afterwards.',
+    'the note names the chosen file');
+
+  const hinted = rows({ envHint: '/home/me/.claude-work' });
+  assert.equal(hinted.envHint, "Your terminal's CLAUDE_CONFIG_DIR is /home/me/.claude-work");
+  assert.equal(hinted.envHintFolder, '/home/me/.claude-work');
+  assert.equal(rows({ settingsFolder: '/home/me/.claude-work', envHint: '/home/me/.claude-work/' }).envHint, null,
+    'no hint once it is the chosen folder');
+  assert.equal(rows({ envHint: '/home/me/.claude' }).envHint, null, 'nor when it is the default in use');
+  assert.equal(rows({ envHint: '  ' }).envHint, null);
+  assert.equal(rows({ settingsFolder: 'C:\\Users\\me\\.claude-work', envHint: 'C:\\Users\\me\\.claude-work\\' }).envHint, null,
+    'a trailing backslash is the same folder');
+
+  assert.equal(rows({ previousSettingsPath: '/home/me/.claude/settings.json' }).previous,
+    'Hooks are still in /home/me/.claude/settings.json (out of date there).');
+  const problem = 'The Claude Code settings folder "work" isn\'t a full path, so PowerUp uses the default. Choose the folder again.';
+  assert.equal(rows({ folderProblem: problem }).folderProblem, problem);
+
+  assert.equal(settingValue('claudeConfigDir', ''), null);
+  assert.equal(settingValue('claudeConfigDir', null), null);
+  assert.equal(settingValue('claudeConfigDir', '/home/me/.claude-work'), '/home/me/.claude-work');
+});
+
 test('the Buttons tab says which profile the gamepad uses and why (DESIGN v2.61)', () => {
   const profiles = [
     { id: 'generic-gamepad', displayName: 'Gamepad', inUse: false, reason: null },

@@ -11,7 +11,7 @@
 //! real ones (DESIGN v2.40).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -70,7 +70,7 @@ use crate::ipc::{
     UiReadBack, UiRegisteredDevice, UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus,
     UiTestMode, UiVoice, UiVoiceChoice, VoiceMode,
 };
-use crate::readback::{label_cwd, placed_path, ReadBack, ReadBackEvent};
+use crate::readback::{folder_refusal, label_cwd, placed_path, ReadBack, ReadBackEvent};
 use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
 use crate::store::{new_uuid, read_profile_sources, Store};
 use crate::summary::SummaryJob;
@@ -270,6 +270,20 @@ pub const HOOKS_INSTALLED: &str =
     "Claude Code hooks installed — replies from any terminal session will be read back.";
 pub const HOOKS_REMOVED: &str = "Claude Code hooks removed.";
 
+/// What Remove From Old Folder says when it worked (macOS words, DESIGN
+/// v2.71 G).
+pub fn hooks_removed_from(settings: &Path) -> String {
+    format!("Claude Code hooks removed from {}.", settings.display())
+}
+
+/// A Claude Code settings folder the Settings window sent that isn't an
+/// absolute path, trimmed; such a folder is refused (ADR 0018 point 3).
+fn refused_folder(folder: Option<&str>) -> Option<&str> {
+    folder
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty() && !Path::new(folder).is_absolute())
+}
+
 /// Read-back where this app doesn't run it (a developer's Mac build).
 pub const READ_BACK_UNSUPPORTED: &str = "Read-back runs on Windows and Linux.";
 
@@ -346,6 +360,15 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
             config.remote_cmux_workspace = some_text(reference)
         }
         // Stored as given, as macOS does; `sanitized_port` reads it.
+        // Blank is the default; a folder that isn't absolute is never
+        // stored (update_settings says why).
+        Setting::ClaudeConfigDir(folder) => match some_text(folder) {
+            None => config.claude_config_dir = None,
+            Some(folder) if Path::new(&folder).is_absolute() => {
+                config.claude_config_dir = Some(folder)
+            }
+            Some(_) => {}
+        },
         Setting::ListenerPort(port) => config.listener_port = port,
         // DESIGN v2.67 G: one of the core's agents; the custom command is
         // stored as typed (macOS binds the field as is).
@@ -617,6 +640,9 @@ pub struct Runtime<
     /// that worked did, for Settings → Remote → Read-back.
     hooks_error: Option<String>,
     hooks_notice: Option<String>,
+    /// `CLAUDE_CONFIG_DIR` as this process saw it at start, shown only as
+    /// a hint (ADR 0018 point 2); never stored, never picks the file.
+    config_dir_hint: Option<String>,
     voice: UiVoice,
     job: Option<TranscribeJob>,
     /// The activity feed (DESIGN v2.57), newest first: in memory only.
@@ -756,6 +782,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             read_back: None,
             hooks_error: None,
             hooks_notice: None,
+            config_dir_hint: std::env::var("CLAUDE_CONFIG_DIR")
+                .ok()
+                .filter(|value| !value.trim().is_empty()),
             voice: UiVoice::default(),
             job: None,
             activity: Vec::new(),
@@ -904,8 +933,17 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// Hook read-back (DESIGN v2.58): the app sets it before `launch` on
     /// Windows and Linux; tests set one with sandboxed paths and mock
     /// sockets. Without one there is no listener and no Install.
-    pub fn set_read_back(&mut self, read_back: ReadBack) {
+    ///
+    /// The stored Claude Code settings folder applies at once, before the
+    /// first `sync_listener` (DESIGN v2.71 B).
+    pub fn set_read_back(&mut self, mut read_back: ReadBack) {
+        let _ = read_back.use_settings_folder(self.config.claude_config_dir.as_deref());
         self.read_back = Some(read_back);
+    }
+
+    /// The `CLAUDE_CONFIG_DIR` hint Settings shows (tests set their own).
+    pub fn set_config_dir_hint(&mut self, hint: Option<String>) {
+        self.config_dir_hint = hint.filter(|value| !value.trim().is_empty());
     }
 
     /// The read-back, for what only it knows (tests read its hooks host).
@@ -1161,6 +1199,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             }
             UiCommand::RemoveHooks => {
                 self.remove_hooks(&mut out);
+                Vec::new()
+            }
+            UiCommand::RemoveOldHooks => {
+                self.remove_old_hooks(&mut out);
                 Vec::new()
             }
             UiCommand::RescanProfiles => {
@@ -3030,8 +3072,24 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     ) -> Vec<SessionEffect> {
         let port = self.config.listener_port;
         let output = self.config.audio_output_uid.clone();
+        let folder = self.config.claude_config_dir.clone();
+        let mut refusal = None;
         for change in changes {
+            if let Setting::ClaudeConfigDir(asked) = &change {
+                refusal = refused_folder(asked.as_deref()).map(folder_refusal);
+            }
             apply_setting(&mut self.config, change);
+        }
+        // The hooks follow the Claude Code settings folder; the old place
+        // is left as it is (DESIGN v2.71 C).
+        if self.config.claude_config_dir != folder {
+            self.hooks_notice = None;
+            self.hooks_error = None;
+            self.follow_settings_folder();
+        }
+        if refusal.is_some() {
+            self.hooks_error = refusal;
+            self.hooks_notice = None;
         }
         // A new Output pick is checked against a fresh list (DESIGN v2.66 D).
         if self.config.audio_output_uid != output {
@@ -3451,6 +3509,38 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             notice: self.hooks_notice.clone(),
             // Scripts say hello with it (ADR 0017); shown read-only.
             token: Some(token.clone()).filter(|token| !token.is_empty()),
+            settings_folder: self
+                .config
+                .claude_config_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|folder| Path::new(folder).is_absolute())
+                .map(str::to_owned),
+            default_folder: read_back
+                .home_settings()
+                .parent()
+                .map(|folder| folder.to_string_lossy().into_owned()),
+            env_hint: self.config_dir_hint.clone(),
+            previous_settings_path: read_back
+                .previous_settings()
+                .map(|path| path.to_string_lossy().into_owned()),
+            folder_problem: refused_folder(self.config.claude_config_dir.as_deref())
+                .map(folder_refusal),
+        }
+    }
+
+    /// Points the hooks host at the chosen Claude Code settings folder,
+    /// then keeps the relay configuration of hooks registered there in
+    /// step with the listener (never the settings file).
+    fn follow_settings_folder(&mut self) {
+        let token = self.config.listener_token.clone();
+        let port = sanitized_port(self.config.listener_port);
+        let Some(read_back) = self.read_back.as_mut() else {
+            return;
+        };
+        let _ = read_back.use_settings_folder(self.config.claude_config_dir.as_deref());
+        if !token.is_empty() {
+            let _ = read_back.hooks.refresh_config(port, &token);
         }
     }
 
@@ -3639,6 +3729,20 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .map_err(|error| error.to_string()),
         };
         self.hooks_done(result, HOOKS_REMOVED, out);
+    }
+
+    /// Remove From Old Folder (DESIGN v2.71 F): PowerUp's entries leave
+    /// the old settings file only; nothing to do when there is none.
+    fn remove_old_hooks(&mut self, out: &mut Vec<UiEvent>) {
+        let result = match self.read_back.as_mut() {
+            None => Err(String::from(READ_BACK_UNSUPPORTED)),
+            Some(read_back) => read_back.remove_old(),
+        };
+        match result {
+            Ok(Some(previous)) => self.hooks_done(Ok(()), &hooks_removed_from(&previous), out),
+            Ok(None) => out.push(UiEvent::SettingsChanged),
+            Err(error) => self.hooks_done(Err(error), "", out),
+        }
     }
 
     fn hooks_done(&mut self, result: Result<(), String>, done: &str, out: &mut Vec<UiEvent>) {
