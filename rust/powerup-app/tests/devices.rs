@@ -452,10 +452,23 @@ fn the_buttons_editor_writes_each_profile_mapping_alone() {
     connect(&mut runtime, FIRST);
     let profiles = runtime.settings(Vec::new()).profiles;
     let ids: Vec<&str> = profiles.iter().map(|p| p.profile.id.as_str()).collect();
-    assert_eq!(ids, ["dualsense", "xbox", "generic-gamepad", "keyboard"]);
+    assert_eq!(
+        ids,
+        [
+            "dualsense",
+            "xbox",
+            "generic-gamepad",
+            "keyboard",
+            "media-keys"
+        ]
+    );
     assert!(
         profiles[3].off,
         "the keyboard profile is off until its keys are on"
+    );
+    assert!(
+        profiles[4].off,
+        "the media keys are off until they are on (DESIGN v2.62 D)"
     );
     let dualsense = &profiles[0];
     assert!(dualsense.in_use, "the slot's controller is a DualSense");
@@ -540,8 +553,8 @@ fn each_buttons_profile_carries_a_picture_of_its_controls() {
     let profiles = runtime.settings(Vec::new()).profiles;
     assert_eq!(
         profiles.len(),
-        4,
-        "the gamepads and the keys; no media keys here"
+        5,
+        "the gamepads, the keys and the media keys (DESIGN v2.62 D)"
     );
     for profile in &profiles {
         let Some(picture) = &profile.picture else {
@@ -713,12 +726,11 @@ fn plugins_come_from_the_core_inventory_and_write_through() {
         .iter()
         .find(|plugin| plugin.id == "media-keys")
         .unwrap_or_else(|| panic!("media keys"));
-    assert_eq!(media.state, "unavailable");
-    assert!(media
-        .problem
-        .as_deref()
-        .unwrap_or_default()
-        .contains("media keys"));
+    assert_eq!(
+        media.state, "on",
+        "no Linux session (Windows): the media keys can be taken (DESIGN v2.62 C)"
+    );
+    assert_eq!(media.problem, None);
     assert_eq!(plugins[0].source, "Built in");
 
     let changed = command(
@@ -1468,9 +1480,17 @@ fn file_profiles_get_a_buttons_tab() {
         .collect();
     assert_eq!(
         ids,
-        ["dualsense", "xbox", "generic-gamepad", "keyboard", "pedal"]
+        [
+            "dualsense",
+            "xbox",
+            "generic-gamepad",
+            "keyboard",
+            "media-keys",
+            "pedal"
+        ],
+        "media keys after the keyboard, before the files"
     );
-    let pedal = &settings.profiles[4];
+    let pedal = &settings.profiles[5];
     assert_eq!(pedal.source, "file");
     assert_eq!(settings.profiles[0].source, "builtIn");
     assert!(pedal.picture.is_none(), "the editor shows the list");
@@ -1506,7 +1526,7 @@ fn file_profiles_get_a_buttons_tab() {
         "the first edit stores the whole file layout, so Right keeps its default"
     );
     assert_eq!(
-        runtime.settings(Vec::new()).profiles[4].mapping["left"].kind,
+        runtime.settings(Vec::new()).profiles[5].mapping["left"].kind,
         "approve"
     );
 
@@ -1516,7 +1536,7 @@ fn file_profiles_get_a_buttons_tab() {
     );
     assert!(!runtime.config().device_mappings.contains_key("pedal"));
     assert_eq!(
-        runtime.settings(Vec::new()).profiles[4].mapping["left"].kind,
+        runtime.settings(Vec::new()).profiles[5].mapping["left"].kind,
         "pushToTalk",
         "the file's defaults come back"
     );
@@ -1544,7 +1564,7 @@ fn no_store_no_profiles_folder() {
     let settings = runtime.settings(Vec::new());
     assert_eq!(settings.profiles_folder, None);
     assert!(!settings.can_show_profiles_folder);
-    assert_eq!(settings.profiles.len(), 4, "the built-ins only");
+    assert_eq!(settings.profiles.len(), 5, "the built-ins only");
     let plugins = runtime.plugins();
     assert!(
         plugins.iter().all(|plugin| plugin.source == "Built in"),
@@ -1871,4 +1891,310 @@ fn a_file_turned_off_keeps_the_pad_using_it_until_it_reconnects() {
         .unwrap_or_default();
     assert!(!choices.contains(&String::from("acme-pad")), "{choices:?}");
     let _ = std::fs::remove_dir_all(&store.root);
+}
+
+// MARK: Media keys (DESIGN v2.62)
+
+fn media_keys(ids: &[String]) -> Vec<&str> {
+    ids.iter()
+        .filter(|id| id.starts_with("media-keys/"))
+        .map(String::as_str)
+        .collect()
+}
+
+fn session(kind: &str, desktop: &str, portal: bool) -> powerup_platform_linux::Session {
+    powerup_platform_linux::Session {
+        xdg_session_type: Some(kind.to_owned()),
+        xdg_current_desktop: Some(desktop.to_owned()),
+        global_shortcuts_portal: portal,
+        remote_desktop_portal: portal,
+        ..Default::default()
+    }
+}
+
+fn linux_prefs(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("powerup-media-{name}-{}.json", std::process::id()))
+}
+
+fn turn_media_keys(runtime: &mut Test, on: bool) -> Vec<Value> {
+    command(
+        runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "mediaKeysEnabled", "value": on}]}),
+    )
+}
+
+fn map_media(runtime: &mut Test, control: &str, kind: &str) -> Vec<Value> {
+    command(
+        runtime,
+        json!({"type": "setAction", "profile": "media-keys", "control": control,
+               "action": {"kind": kind}}),
+    )
+}
+
+#[test]
+fn only_mapped_media_keys_are_wanted_and_the_set_follows_settings() {
+    let mut runtime = runtime("media-wanted", |_| {});
+    assert!(
+        media_keys(&runtime.shortcut_keys()).is_empty(),
+        "off by default"
+    );
+    let on = turn_media_keys(&mut runtime, true);
+    assert!(on.iter().any(|event| event["type"] == "settingsChanged"));
+    assert!(runtime.config().media_keys_enabled, "saved to the config");
+    assert!(runtime.settings(Vec::new()).values.media_keys_enabled);
+    assert!(
+        media_keys(&runtime.shortcut_keys()).is_empty(),
+        "on with nothing mapped: the default layout binds nothing, so nothing is taken"
+    );
+    let mapped = map_media(&mut runtime, "play-pause", "pushToTalk");
+    assert!(
+        mapped
+            .iter()
+            .any(|event| event["type"] == "settingsChanged"),
+        "a mapping change is a settings change, so the shell registers again"
+    );
+    assert_eq!(
+        media_keys(&runtime.shortcut_keys()),
+        ["media-keys/play-pause"]
+    );
+    map_media(&mut runtime, "mute", "reject");
+    assert_eq!(
+        media_keys(&runtime.shortcut_keys()),
+        ["media-keys/play-pause", "media-keys/mute"],
+        "profile order"
+    );
+    map_media(&mut runtime, "mute", "none");
+    assert_eq!(
+        media_keys(&runtime.shortcut_keys()),
+        ["media-keys/play-pause"],
+        "set back to None: given back to the other apps"
+    );
+    let reset = command(
+        &mut runtime,
+        json!({"type": "resetMapping", "profile": "media-keys"}),
+    );
+    assert!(reset.iter().any(|event| event["type"] == "settingsChanged"));
+    assert!(media_keys(&runtime.shortcut_keys()).is_empty());
+    map_media(&mut runtime, "volume-up", "approve");
+    turn_media_keys(&mut runtime, false);
+    assert!(
+        media_keys(&runtime.shortcut_keys()).is_empty(),
+        "off: none, mapped or not"
+    );
+}
+
+#[test]
+fn the_keyboard_and_media_keys_are_wanted_apart() {
+    let mut runtime = runtime("media-both", |config| config.keyboard_keys_enabled = true);
+    turn_media_keys(&mut runtime, true);
+    map_media(&mut runtime, "next-track", "interrupt");
+    let wanted = runtime.shortcut_keys();
+    assert_eq!(wanted.len(), 13, "{wanted:?}");
+    assert_eq!(wanted[0], "keyboard/f13");
+    assert_eq!(wanted[11], "keyboard/f24");
+    assert_eq!(wanted[12], "media-keys/next-track");
+    command(
+        &mut runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "keyboardKeysEnabled", "value": false}]}),
+    );
+    assert_eq!(
+        runtime.shortcut_keys(),
+        ["media-keys/next-track"],
+        "the keyboard off leaves the media key held"
+    );
+}
+
+#[test]
+fn a_media_key_holds_to_talk_beside_the_slot() {
+    let mut runtime = runtime("media-hold", |config| {
+        powerup_app::runtime::set_action(
+            config,
+            "media-keys",
+            "play-pause",
+            powerup_core::action::Action::PushToTalk,
+        );
+    });
+    connect(&mut runtime, FIRST);
+    assert!(
+        runtime.media_key_event("play-pause", true).is_empty(),
+        "off: ignored"
+    );
+    turn_media_keys(&mut runtime, true);
+    assert!(
+        runtime.media_key_event("f13", true).is_empty(),
+        "not a media key"
+    );
+    let began = wire(&runtime.media_key_event("play-pause", true));
+    assert!(
+        began
+            .iter()
+            .any(|event| event["type"] == "voice" && event["voice"]["mode"] == "send"),
+        "{began:?}"
+    );
+    press(&mut runtime, FIRST, "r2", false);
+    disconnect(&mut runtime, FIRST);
+    connect(&mut runtime, SECOND);
+    assert!(
+        runtime.take_job().is_none(),
+        "a pad's release, leaving or coming never ends a media key's hold"
+    );
+    assert!(
+        runtime.media_key_event("next-track", false).is_empty(),
+        "an unmapped key's release isn't the holder's"
+    );
+    assert!(runtime.take_job().is_none());
+    runtime.media_key_event("play-pause", false);
+    assert!(
+        runtime.take_job().is_some(),
+        "the key's own release ends it"
+    );
+}
+
+#[test]
+fn a_media_key_in_test_mode_is_reported_and_kept_when_a_pad_leaves() {
+    let mut runtime = runtime("media-test", |config| {
+        config.media_keys_enabled = true;
+        powerup_app::runtime::set_action(
+            config,
+            "media-keys",
+            "play-pause",
+            powerup_core::action::Action::PushToTalk,
+        );
+    });
+    connect(&mut runtime, FIRST);
+    command(&mut runtime, json!({"type": "setTestMode", "on": true}));
+    assert!(
+        runtime.media_key_event("volume-up", true).is_empty(),
+        "an unmapped key isn't taken, so test mode never hears it"
+    );
+    press(&mut runtime, FIRST, "cross", true);
+    let began = wire(&runtime.media_key_event("play-pause", true));
+    let report = &test_reports(&began)[0];
+    assert_eq!(report["owner"], "media-keys/play-pause");
+    assert_eq!(
+        report["last"],
+        json!({"profile": "media-keys", "control": "play-pause", "phase": "began",
+               "action": {"kind": "pushToTalk"}, "effect": "beginCapture", "mode": "send"})
+    );
+    assert!(ran(&began).is_empty(), "reported, never run");
+    let left = disconnect(&mut runtime, FIRST);
+    assert_eq!(
+        test_reports(&left)[0]["down"],
+        json!(["media-keys/play-pause"]),
+        "the pad's controls are up; the media key is still down"
+    );
+    assert_eq!(test_reports(&left)[0]["owner"], "media-keys/play-pause");
+    let ended = wire(&runtime.media_key_event("play-pause", false));
+    assert_eq!(test_reports(&ended)[0]["last"]["effect"], "endCapture");
+    assert!(runtime.take_job().is_none());
+}
+
+#[test]
+fn media_keys_are_unavailable_on_wayland_and_with_no_display() {
+    let mut runtime = runtime("media-linux", |config| {
+        config.media_keys_enabled = true;
+        powerup_app::runtime::set_action(
+            config,
+            "media-keys",
+            "play-pause",
+            powerup_core::action::Action::Approve,
+        );
+    });
+    let media_plugin = |runtime: &Test| {
+        runtime
+            .plugins()
+            .into_iter()
+            .find(|plugin| plugin.id == "media-keys")
+            .unwrap_or_else(|| panic!("media keys"))
+    };
+    assert!(runtime.media_keys_available(), "no Linux session: Windows");
+    assert_eq!(media_plugin(&runtime).state, "on");
+    runtime.set_linux(linux_prefs("x11"), session("x11", "XFCE", false));
+    assert!(runtime.media_keys_available(), "X11 grabs");
+    assert_eq!(media_plugin(&runtime).state, "on");
+    assert_eq!(runtime.shortcut_keys(), ["media-keys/play-pause"]);
+    let linux =
+        serde_json::to_value(runtime.settings(Vec::new()).linux).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(linux["mediaKeys"], "x11Grabs");
+    for (name, session) in [
+        ("Sway", session("wayland", "sway", false)),
+        ("GNOME with the portal", session("wayland", "GNOME", true)),
+        ("no display", powerup_platform_linux::Session::default()),
+    ] {
+        runtime.set_linux(linux_prefs("wayland"), session);
+        assert!(!runtime.media_keys_available(), "{name}");
+        let plugin = media_plugin(&runtime);
+        assert_eq!(plugin.state, "unavailable", "{name}");
+        assert_eq!(
+            plugin.problem.as_deref(),
+            Some("this desktop doesn't let apps take the media keys."),
+            "{name}"
+        );
+        assert!(
+            media_keys(&runtime.shortcut_keys()).is_empty(),
+            "{name}: mapped and on, still nothing is taken"
+        );
+        assert!(
+            runtime.media_key_event("play-pause", true).is_empty(),
+            "{name}"
+        );
+        assert!(
+            runtime.config().media_keys_enabled,
+            "{name}: the saved setting is left as it is"
+        );
+        let linux = serde_json::to_value(runtime.settings(Vec::new()).linux)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(linux["mediaKeys"], "unavailable", "{name}");
+    }
+}
+
+#[test]
+fn keys_another_app_holds_show_in_settings_once() {
+    let mut runtime = runtime("media-taken", |_| {});
+    assert!(runtime.settings(Vec::new()).keys_taken.is_empty());
+    let first = wire(&runtime.set_keys_taken(vec![String::from("media-keys/play-pause")]));
+    assert_eq!(first, [json!({"type": "settingsChanged"})]);
+    assert_eq!(
+        runtime.settings(Vec::new()).keys_taken,
+        ["media-keys/play-pause"]
+    );
+    let json = serde_json::to_value(runtime.settings(Vec::new())).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(json["keysTaken"], json!(["media-keys/play-pause"]));
+    assert!(
+        runtime
+            .set_keys_taken(vec![String::from("media-keys/play-pause")])
+            .is_empty(),
+        "the same set again: nothing, so a key that stays taken can't loop"
+    );
+    assert_eq!(
+        wire(&runtime.set_keys_taken(Vec::new())),
+        [json!({"type": "settingsChanged"})],
+        "freed"
+    );
+}
+
+#[test]
+fn the_media_keys_buttons_tab_follows_its_toggle() {
+    let mut runtime = runtime("media-tab", |_| {});
+    let media = |runtime: &mut Test| {
+        runtime
+            .settings(Vec::new())
+            .profiles
+            .into_iter()
+            .find(|profile| profile.profile.id == "media-keys")
+            .unwrap_or_else(|| panic!("media keys"))
+    };
+    let tab = media(&mut runtime);
+    assert!(tab.off);
+    assert!(!tab.in_use);
+    assert_eq!(tab.source, "builtIn");
+    assert!(tab.mapping.values().all(|action| action.kind == "none"));
+    assert_eq!(
+        tab.picture,
+        powerup_core::picture::built_in_picture("media-keys"),
+        "the core's six-key picture"
+    );
+    assert_eq!(tab.picture.map(|picture| picture.controls.len()), Some(6));
+    turn_media_keys(&mut runtime, true);
+    assert!(!media(&mut runtime).off);
 }

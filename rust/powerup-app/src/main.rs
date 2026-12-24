@@ -8,6 +8,7 @@
 //! window, tray or store is made.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::BTreeSet;
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
@@ -15,7 +16,9 @@ use powerup_app::ipc::{Snapshot, UiCommand, UiEvent, UiSettings, VoiceMode};
 use powerup_app::remote::{
     own_window_check, RemoteJob, RemoteWorker, StdCommandRunner, SystemTypists,
 };
-use powerup_app::runtime::{Platform, Runtime, TranscribeJob};
+use powerup_app::runtime::{
+    Platform, Runtime, TranscribeJob, KEY_HOLD_PREFIX, MEDIA_KEY_HOLD_PREFIX,
+};
 use powerup_app::store::{default_root, Store};
 use powerup_app::voice::find_engine;
 use powerup_core::platform::{ModelStore, ProcessHost, SpeechRecognizer};
@@ -56,7 +59,8 @@ type Meter = powerup_platform_linux::LinuxInputMeter;
 #[cfg(not(target_os = "linux"))]
 type Meter = powerup_platform_windows::WindowsInputMeter;
 
-type Shared = Mutex<Runtime<StdProcesses, Audio, Controllers, Speech, Meter>>;
+type AppRuntime = Runtime<StdProcesses, Audio, Controllers, Speech, Meter>;
+type Shared = Mutex<AppRuntime>;
 
 /// Hook read-back on Windows and Linux (DESIGN v2.58): the real Claude
 /// settings file and the loopback listener. The only place the real-path
@@ -198,14 +202,52 @@ const KEYBOARD_KEYS: [(Code, &str); 12] = [
     (Code::F24, "f24"),
 ];
 
+/// The media-keys profile's keys as global shortcuts, by control id
+/// (DESIGN v2.62 A). Play/Pause is `MediaPlayPause` on Windows
+/// (VK_MEDIA_PLAY_PAUSE); global-hotkey has no X11 keysym for it, so on
+/// Linux it is `MediaPlay` (XF86AudioPlay, the key a keyboard's Play/Pause
+/// sends there).
+const MEDIA_KEYS: [(Code, &str); 6] = [
+    #[cfg(target_os = "linux")]
+    (Code::MediaPlay, "play-pause"),
+    #[cfg(not(target_os = "linux"))]
+    (Code::MediaPlayPause, "play-pause"),
+    (Code::MediaTrackNext, "next-track"),
+    (Code::MediaTrackPrevious, "previous-track"),
+    (Code::AudioVolumeUp, "volume-up"),
+    (Code::AudioVolumeDown, "volume-down"),
+    (Code::AudioVolumeMute, "mute"),
+];
+
+/// A hold owner id from `Runtime::shortcut_keys` as its shortcut.
+fn shortcut_for(id: &str) -> Option<Shortcut> {
+    let (table, control): (&[(Code, &str)], &str) =
+        if let Some(control) = id.strip_prefix(KEY_HOLD_PREFIX) {
+            (&KEYBOARD_KEYS, control)
+        } else {
+            (&MEDIA_KEYS, id.strip_prefix(MEDIA_KEY_HOLD_PREFIX)?)
+        };
+    table
+        .iter()
+        .find(|(_, key)| *key == control)
+        .map(|(code, _)| Shortcut::new(None, *code))
+}
+
 /// The tray's items whose text follows the state.
 struct Tray {
     listen: MenuItem<Wry>,
     speak: CheckMenuItem<Wry>,
 }
 
-/// Whether the F13–F24 shortcuts are registered now.
-struct KeysRegistered(Mutex<bool>);
+/// The global shortcuts held now, and the set last asked for (DESIGN
+/// v2.62 B), as hold owner ids.
+#[derive(Default)]
+struct HeldKeys {
+    registered: BTreeSet<String>,
+    wanted: Option<BTreeSet<String>>,
+}
+
+struct KeysRegistered(Mutex<HeldKeys>);
 
 /// Linux on Wayland: the Global Shortcuts portal is listened to (once a
 /// run: the runtime ignores the keys while they are off).
@@ -236,15 +278,18 @@ fn emit(app: &AppHandle, events: Vec<UiEvent>) {
 /// under the lock, applied after it: menu calls hop to the main thread,
 /// which may be waiting for the lock.
 fn sync_shell(app: &AppHandle) {
-    let Ok((listening, speaking, keys, keys_path)) = app.state::<Shared>().lock().map(|runtime| {
-        let (listening, speaking) = runtime.tray_state();
-        (
-            listening,
-            speaking,
-            runtime.config().keyboard_keys_enabled,
-            runtime.keys_path(),
-        )
-    }) else {
+    let Ok((listening, speaking, keys, keys_path, wanted)) =
+        app.state::<Shared>().lock().map(|runtime| {
+            let (listening, speaking) = runtime.tray_state();
+            (
+                listening,
+                speaking,
+                runtime.config().keyboard_keys_enabled,
+                runtime.keys_path(),
+                runtime.shortcut_keys(),
+            )
+        })
+    else {
         return;
     };
     if let Some(tray) = app.try_state::<Tray>() {
@@ -255,11 +300,11 @@ fn sync_shell(app: &AppHandle) {
         });
         let _ = tray.speak.set_checked(speaking);
     }
-    match keys_path {
-        // X11, and the other systems: the global-shortcut plugin's grabs.
-        None | Some(KeysPath::X11Grabs) => register_keys(app, keys),
-        Some(KeysPath::Portal) if keys => listen_portal_keys(app),
-        Some(_) => {}
+    // X11, and the other systems: the global-shortcut plugin's grabs, the
+    // runtime's set (the F13–F24 keys only off the portal path).
+    register_keys(app, wanted);
+    if keys && keys_path == Some(KeysPath::Portal) {
+        listen_portal_keys(app);
     }
 }
 
@@ -286,53 +331,95 @@ fn listen_portal_keys(app: &AppHandle) {
     });
 }
 
-/// Registers the keyboard profile's keys only while they are on (spec
-/// #103: global shortcuts are off by default). A key another app holds is
-/// skipped, and said once.
-fn register_keys(app: &AppHandle, on: bool) {
-    let Some(registered) = app.try_state::<KeysRegistered>() else {
+/// Holds the runtime's wanted keys and no others (spec #103: global
+/// shortcuts are off by default; DESIGN v2.62 B: a media key only while it
+/// is mapped). Only the difference from what is held is registered or
+/// let go, so one profile turning off leaves the other's keys alone. A key
+/// another app holds is skipped, said once, and reported to the runtime;
+/// it is tried again only when the wanted set changes.
+fn register_keys(app: &AppHandle, wanted: Vec<String>) {
+    let Some(held) = app.try_state::<KeysRegistered>() else {
         return;
     };
-    let Ok(mut now) = registered.0.lock() else {
-        return;
+    let wanted: BTreeSet<String> = wanted.into_iter().filter(|id| takes(id)).collect();
+    let taken: Vec<String> = {
+        let Ok(mut held) = held.0.lock() else {
+            return;
+        };
+        if held.wanted.as_ref() == Some(&wanted) {
+            return;
+        }
+        let shortcuts = app.global_shortcut();
+        let gone: Vec<String> = held.registered.difference(&wanted).cloned().collect();
+        for id in gone {
+            if let Some(shortcut) = shortcut_for(&id) {
+                let _ = shortcuts.unregister(shortcut);
+            }
+            held.registered.remove(&id);
+        }
+        let new: Vec<String> = wanted.difference(&held.registered).cloned().collect();
+        let mut taken = Vec::new();
+        for id in new {
+            match shortcut_for(&id).map(|shortcut| shortcuts.register(shortcut)) {
+                Some(Ok(())) => {
+                    held.registered.insert(id);
+                }
+                _ => taken.push(id),
+            }
+        }
+        held.wanted = Some(wanted);
+        taken
     };
-    if *now == on {
-        return;
-    }
-    *now = on;
-    let shortcuts = app.global_shortcut();
-    if !on {
-        let _ = shortcuts.unregister_all();
-        return;
-    }
-    let taken: Vec<&str> = KEYBOARD_KEYS
-        .iter()
-        .filter(|(code, _)| shortcuts.register(Shortcut::new(None, *code)).is_err())
-        .map(|(_, id)| *id)
-        .collect();
     if !taken.is_empty() {
         eprintln!(
-            "PowerUp couldn't take these keys, another app holds them: {}",
+            "PowerUp couldn't take these keys, another app or the desktop holds them: {}",
             taken.join(", ")
         );
     }
+    let events = match app.state::<Shared>().lock() {
+        Ok(mut runtime) => runtime.set_keys_taken(taken),
+        Err(_) => return,
+    };
+    emit(app, events);
 }
 
-/// A shortcut went down or up: the keyboard profile's key.
+/// Whether this build takes a wanted key. The macOS dev build leaves the
+/// media keys alone: global-hotkey's media-key tap there needs
+/// Accessibility (the macOS app has its own, DESIGN v2.23).
+fn takes(id: &str) -> bool {
+    cfg!(not(target_os = "macos")) || !id.starts_with(MEDIA_KEY_HOLD_PREFIX)
+}
+
+/// A shortcut went down or up: the keyboard profile's key or a media key.
 fn key_pressed(app: &AppHandle, shortcut: &Shortcut, pressed: bool) {
-    let Some((_, control)) = KEYBOARD_KEYS
-        .iter()
-        .find(|(code, _)| *shortcut == Shortcut::new(None, *code))
-    else {
-        return;
+    let find = |table: &[(Code, &'static str)]| {
+        table
+            .iter()
+            .find(|(code, _)| *shortcut == Shortcut::new(None, *code))
+            .map(|(_, control)| *control)
     };
-    key_control(app, control, pressed);
+    if let Some(control) = find(&KEYBOARD_KEYS) {
+        key_control(app, control, pressed);
+    } else if let Some(control) = find(&MEDIA_KEYS) {
+        media_key_control(app, control, pressed);
+    }
 }
 
 /// One key of the keyboard profile, from either source.
 fn key_control(app: &AppHandle, control: &str, pressed: bool) {
+    key_source(app, |runtime| runtime.key_event(control, pressed));
+}
+
+/// One media key (DESIGN v2.62 A).
+fn media_key_control(app: &AppHandle, control: &str, pressed: bool) {
+    key_source(app, |runtime| runtime.media_key_event(control, pressed));
+}
+
+/// A key source's press, run under the lock; its events and its capture
+/// job carried out after.
+fn key_source(app: &AppHandle, press: impl FnOnce(&mut AppRuntime) -> Vec<UiEvent>) {
     let (events, job) = match app.state::<Shared>().lock() {
-        Ok(mut runtime) => (runtime.key_event(control, pressed), runtime.take_job()),
+        Ok(mut runtime) => (press(&mut runtime), runtime.take_job()),
         Err(_) => return,
     };
     emit(app, events);
@@ -608,7 +695,7 @@ fn main() {
                 .build(),
         )
         .manage(runtime)
-        .manage(KeysRegistered(Mutex::new(false)))
+        .manage(KeysRegistered(Mutex::new(HeldKeys::default())))
         .manage(PortalKeys(Mutex::new(false)))
         .invoke_handler(tauri::generate_handler![command, snapshot, settings])
         .on_window_event(|window, event| {
@@ -684,5 +771,54 @@ fn main() {
             }
         }),
         Err(error) => eprintln!("PowerUp couldn't start its window: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use powerup_core::profile::{KEYBOARD_CONTROL_IDS, MEDIA_KEYS_CONTROL_IDS};
+
+    #[test]
+    fn the_shortcut_tables_are_the_profiles_controls_in_order() {
+        let ids = |table: &[(Code, &'static str)]| -> Vec<&'static str> {
+            table.iter().map(|(_, id)| *id).collect()
+        };
+        assert_eq!(ids(&KEYBOARD_KEYS), KEYBOARD_CONTROL_IDS);
+        assert_eq!(ids(&MEDIA_KEYS), MEDIA_KEYS_CONTROL_IDS);
+    }
+
+    #[test]
+    fn every_wanted_id_has_its_shortcut() {
+        for id in KEYBOARD_CONTROL_IDS {
+            assert!(
+                shortcut_for(&format!("{KEY_HOLD_PREFIX}{id}")).is_some(),
+                "{id}"
+            );
+        }
+        for id in MEDIA_KEYS_CONTROL_IDS {
+            assert!(
+                shortcut_for(&format!("{MEDIA_KEY_HOLD_PREFIX}{id}")).is_some(),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            shortcut_for("keyboard/play-pause"),
+            None,
+            "each table's own ids"
+        );
+        assert_eq!(shortcut_for("media-keys/f13"), None);
+        assert_eq!(shortcut_for("cross"), None, "a pad control is no shortcut");
+        assert_eq!(
+            shortcut_for("media-keys/play-pause"),
+            Some(Shortcut::new(
+                None,
+                if cfg!(target_os = "linux") {
+                    Code::MediaPlay
+                } else {
+                    Code::MediaPlayPause
+                }
+            ))
+        );
     }
 }

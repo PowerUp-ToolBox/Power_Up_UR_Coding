@@ -37,7 +37,7 @@ use powerup_core::platform::{
 };
 use powerup_core::profile::{
     built_in_profile, element_for_control, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS,
-    KEYBOARD_PROFILE_ID,
+    KEYBOARD_CONTROL_IDS, KEYBOARD_PROFILE_ID, MEDIA_KEYS_CONTROL_IDS, MEDIA_KEYS_PROFILE_ID,
 };
 use powerup_core::profile_file::{
     load_profiles, pad_profile, pad_profile_reason, PadProfile, ProfileLoad,
@@ -129,6 +129,15 @@ pub fn apply_change(config: &mut AppConfig, change: ConfigChange) {
 /// control ids can never match them (macOS `KeySourceService.holdControl`).
 pub const KEY_HOLD_PREFIX: &str = "keyboard/";
 
+/// The hold owner prefix of the media keys (DESIGN v2.62 A), kept apart
+/// from the keyboard's so each profile's keys are its own.
+pub const MEDIA_KEY_HOLD_PREFIX: &str = "media-keys/";
+
+/// A hold a key owns, not a pad: a pad coming or going never ends it.
+fn is_key_hold(owner: &str) -> bool {
+    owner.starts_with(KEY_HOLD_PREFIX) || owner.starts_with(MEDIA_KEY_HOLD_PREFIX)
+}
+
 /// The notice when two holds cancel a recording (#175).
 pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
 
@@ -152,6 +161,10 @@ pub const REMOTE_DICTATED: &str =
 /// refuses to start them (DESIGN v2.52). The web view puts "Unavailable
 /// here: " in front.
 const ACP_UNAVAILABLE: &str = "the Windows and Linux app runs Claude Code only for now.";
+
+/// Why Settings → Plugins shows the media keys unavailable: Wayland, or no
+/// display (DESIGN v2.62 C).
+const MEDIA_KEYS_UNAVAILABLE: &str = "this desktop doesn't let apps take the media keys.";
 
 /// The mapping a profile's presses resolve to: what is stored, else its
 /// built-in layout (macOS `effectiveMapping`, with the DualSense's
@@ -299,6 +312,7 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
         }
         Setting::HapticsEnabled(on) => config.haptics_enabled = on,
         Setting::KeyboardKeysEnabled(on) => config.keyboard_keys_enabled = on,
+        Setting::MediaKeysEnabled(on) => config.media_keys_enabled = on,
         Setting::LightEnabled(on) => config.light_enabled = on,
         Setting::ControlMode(mode) if CONTROL_MODES.contains(&mode.as_str()) => {
             config.control_mode = mode
@@ -457,6 +471,8 @@ pub struct Runtime<
     profiles_folder_available: bool,
     profiles_folder_due: bool,
     profiles_folder_problem: Option<String>,
+    /// The keys the shell wanted and couldn't take (DESIGN v2.62 B).
+    keys_taken: Vec<String>,
     /// The controller in the Controller slot.
     slot: Option<String>,
     /// The last battery report of each connected controller.
@@ -591,6 +607,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             profiles_folder_available: false,
             profiles_folder_due: false,
             profiles_folder_problem: None,
+            keys_taken: Vec::new(),
             slot: None,
             battery: BTreeMap::new(),
             hold: HoldState::default(),
@@ -657,6 +674,61 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.linux
             .as_ref()
             .map(|(_, session)| powerup_platform_linux::probe(session).keys)
+    }
+
+    /// Whether the media keys can be taken here (DESIGN v2.62 C): with no
+    /// Linux session (Windows) yes, on Linux only with X11 grabs.
+    pub fn media_keys_available(&self) -> bool {
+        self.linux.as_ref().is_none_or(|(_, session)| {
+            powerup_platform_linux::probe(session).media_keys
+                == powerup_platform_linux::MediaKeysPath::X11Grabs
+        })
+    }
+
+    /// The global shortcuts the shell should hold now, as hold owner ids
+    /// (DESIGN v2.62 B): `keyboard/f13`…`keyboard/f24` while the keyboard
+    /// keys are on and the plugin hears them (not the portal), and each
+    /// `media-keys/<id>` whose action isn't None while the media keys are
+    /// on and can be taken. A registered key is taken from every other
+    /// app, so an unmapped media key is never in it.
+    pub fn shortcut_keys(&self) -> Vec<String> {
+        use powerup_platform_linux::KeysPath;
+        let mut keys = Vec::new();
+        if self.config.keyboard_keys_enabled
+            && matches!(self.keys_path(), None | Some(KeysPath::X11Grabs))
+        {
+            keys.extend(
+                KEYBOARD_CONTROL_IDS
+                    .iter()
+                    .map(|id| format!("{KEY_HOLD_PREFIX}{id}")),
+            );
+        }
+        if self.config.media_keys_enabled && self.media_keys_available() {
+            keys.extend(
+                MEDIA_KEYS_CONTROL_IDS
+                    .iter()
+                    .filter(|id| self.media_key_action(id) != Action::None)
+                    .map(|id| format!("{MEDIA_KEY_HOLD_PREFIX}{id}")),
+            );
+        }
+        keys
+    }
+
+    /// The shell's report of the wanted keys it couldn't register (another
+    /// app or the desktop holds them). Settings changes only when the set
+    /// does, so a key that stays taken can't loop through `sync_shell`.
+    pub fn set_keys_taken(&mut self, mut ids: Vec<String>) -> Vec<UiEvent> {
+        ids.sort();
+        ids.dedup();
+        if ids == self.keys_taken {
+            return Vec::new();
+        }
+        self.keys_taken = ids;
+        vec![UiEvent::SettingsChanged]
+    }
+
+    fn media_key_action(&self, control: &str) -> Action {
+        resolve_action_or_default(&self.config.device_mappings, MEDIA_KEYS_PROFILE_ID, control)
     }
 
     fn linux_view(&self) -> Option<crate::ipc::UiLinux> {
@@ -1759,32 +1831,78 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// through the keyboard profile's mapping and the same hold rule, under
     /// an owner id no pad control can match (macOS `KeySourceService`).
     pub fn key_event(&mut self, control: &str, pressed: bool) -> Vec<UiEvent> {
-        let mut out = Vec::new();
         if !self.config.keyboard_keys_enabled {
-            return out;
+            return Vec::new();
         }
         let action =
             resolve_action_or_default(&self.config.device_mappings, KEYBOARD_PROFILE_ID, control);
+        self.key_source_event(
+            KEYBOARD_PROFILE_ID,
+            KEY_HOLD_PREFIX,
+            control,
+            action,
+            pressed,
+        )
+    }
+
+    /// One media key (DESIGN v2.62 A), down or up: the same rule as the
+    /// keyboard's keys, through the media-keys profile's mapping, owned as
+    /// `media-keys/<control>`. Only a mapped key is taken (v2.62 B), so a
+    /// key with no action is ignored here too: it records nothing, in test
+    /// mode as well (v2.57 C on macOS), unless it was already down.
+    pub fn media_key_event(&mut self, control: &str, pressed: bool) -> Vec<UiEvent> {
+        if !self.config.media_keys_enabled
+            || !self.media_keys_available()
+            || !MEDIA_KEYS_CONTROL_IDS.contains(&control)
+        {
+            return Vec::new();
+        }
+        let action = self.media_key_action(control);
+        if action == Action::None {
+            let owner = format!("{MEDIA_KEY_HOLD_PREFIX}{control}");
+            let down = self.hold.owner.as_deref() == Some(owner.as_str())
+                || self
+                    .test_mode
+                    .as_ref()
+                    .is_some_and(|test| test.state.down.contains(&owner));
+            if pressed || !down {
+                return Vec::new();
+            }
+        }
+        self.key_source_event(
+            MEDIA_KEYS_PROFILE_ID,
+            MEDIA_KEY_HOLD_PREFIX,
+            control,
+            action,
+            pressed,
+        )
+    }
+
+    /// A key source's press (the keyboard's or the media keys'): test mode
+    /// reports it, otherwise the hold rule and the action run.
+    fn key_source_event(
+        &mut self,
+        profile_id: &str,
+        prefix: &str,
+        control: &str,
+        action: Action,
+        pressed: bool,
+    ) -> Vec<UiEvent> {
+        let mut out = Vec::new();
         let phase = if pressed {
             ControlPhase::Began
         } else {
             ControlPhase::Ended
         };
-        let owner = format!("{KEY_HOLD_PREFIX}{control}");
-        if self.report_test_press(
-            (KEYBOARD_PROFILE_ID, control),
-            &owner,
-            &action,
-            phase,
-            &mut out,
-        ) {
+        let owner = format!("{prefix}{control}");
+        if self.report_test_press((profile_id, control), &owner, &action, phase, &mut out) {
             return out;
         }
         let toggle_active = self.voice.mode.is_some() && self.hold.owner.is_none();
         let step = self.hold.step(&action, &owner, phase, toggle_active);
         self.hold = step.state;
         if phase == ControlPhase::Began {
-            let name = control_name(KEYBOARD_PROFILE_ID, control);
+            let name = control_name(profile_id, control);
             self.dispatch_press(&name, &action, step.effect, &mut out);
         } else {
             self.run_hold_effect(step.effect, &mut out);
@@ -2054,9 +2172,24 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// was said (HK-031); a key's hold stays.
     fn release_slot_hold(&mut self, out: &mut Vec<UiEvent>) {
         // Test mode: the pad that left has nothing down any more, and a test
-        // hold it owned is gone; a key's stays (DESIGN v2.55).
+        // hold it owned is gone; a key's stays, the keyboard's and the media
+        // keys' (DESIGN v2.55, v2.62 A). The core's release keeps one prefix,
+        // so both are kept here.
         if let Some(test) = self.test_mode.as_mut() {
-            let released = test.state.release_controller(KEY_HOLD_PREFIX);
+            let hold = match test.state.hold.owner.as_deref() {
+                Some(owner) if !is_key_hold(owner) => HoldState::default(),
+                _ => test.state.hold.clone(),
+            };
+            let released = TestModeState {
+                hold,
+                down: test
+                    .state
+                    .down
+                    .iter()
+                    .filter(|id| is_key_hold(id))
+                    .cloned()
+                    .collect(),
+            };
             if released != test.state {
                 test.state = released;
                 out.push(UiEvent::TestMode {
@@ -2064,13 +2197,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 });
             }
         }
-        // A hold the keyboard owns is the keyboard's: a pad coming or going
-        // never ends it (macOS `isKeySourceHold`).
-        let key_hold = self
-            .hold
-            .owner
-            .as_deref()
-            .is_some_and(|owner| owner.starts_with(KEY_HOLD_PREFIX));
+        // A hold a key owns (the keyboard's or the media keys') is the
+        // key's: a pad coming or going never ends it (macOS
+        // `isKeySourceHold`).
+        let key_hold = self.hold.owner.as_deref().is_some_and(is_key_hold);
         if self.slot.is_some() && !key_hold {
             let step = self.hold.release_all();
             self.hold = step.state;
@@ -2225,6 +2355,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             haptics_enabled: config.haptics_enabled,
             light_enabled: config.light_enabled,
             keyboard_keys_enabled: config.keyboard_keys_enabled,
+            media_keys_enabled: config.media_keys_enabled,
             control_mode: config.control_mode.clone(),
             remote_target_kind: config.remote_target_kind.clone(),
             remote_auto_submit: config.remote_auto_submit,
@@ -2304,6 +2435,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .map(|store| store.profiles_dir().to_string_lossy().into_owned()),
             can_show_profiles_folder: self.profiles_folder_available && self.store.is_some(),
             profiles_folder_problem: self.profiles_folder_problem.clone(),
+            keys_taken: self.keys_taken.clone(),
             remote: self.remote_view(),
         }
     }
@@ -2643,8 +2775,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// Settings → Plugins: the core's inventory (DESIGN v2.28) with what
-    /// this app can't run marked unavailable (DESIGN v2.51): media keys,
-    /// the keyboard profile where no keys source works, and every ACP
+    /// this app can't run marked unavailable (DESIGN v2.51): media keys
+    /// where they can't be taken (Wayland or no display, v2.62 C), the
+    /// keyboard profile where no keys source works, and every ACP
     /// harness, because `carry_out` refuses to start them (DESIGN v2.52).
     /// The profiles folder's files and problems are in it (DESIGN v2.60);
     /// its listener (DESIGN v2.58) takes no device registrations yet, so
@@ -2655,13 +2788,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             PluginState,
         };
         let mut unavailable = std::collections::BTreeMap::new();
-        unavailable.insert(
-            plugin_key(
-                PluginKind::Profile,
-                powerup_core::profile::MEDIA_KEYS_PROFILE_ID,
-            ),
-            String::from("the Windows and Linux app doesn't read media keys yet."),
-        );
+        if !self.media_keys_available() {
+            unavailable.insert(
+                plugin_key(PluginKind::Profile, MEDIA_KEYS_PROFILE_ID),
+                String::from(MEDIA_KEYS_UNAVAILABLE),
+            );
+        }
         if self.keys_path() == Some(powerup_platform_linux::KeysPath::Unavailable) {
             unavailable.insert(
                 plugin_key(PluginKind::Profile, KEYBOARD_PROFILE_ID),
@@ -2740,12 +2872,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         };
         let built_ins = GAMEPAD_PROFILE_IDS
             .iter()
-            .chain([&KEYBOARD_PROFILE_ID])
+            .chain([&KEYBOARD_PROFILE_ID, &MEDIA_KEYS_PROFILE_ID])
             .filter_map(|id| built_in_profile(id))
             .map(|profile| crate::ipc::UiProfile {
                 mapping: ui_mapping(effective_mapping(&self.config, &profile.id)),
                 in_use: in_use.as_deref() == Some(profile.id.as_str()),
-                off: profile.id == KEYBOARD_PROFILE_ID && !self.config.keyboard_keys_enabled,
+                off: (profile.id == KEYBOARD_PROFILE_ID && !self.config.keyboard_keys_enabled)
+                    || (profile.id == MEDIA_KEYS_PROFILE_ID && !self.config.media_keys_enabled),
                 picture: built_in_picture(&profile.id),
                 source: "builtIn",
                 reason: reason(&profile.id),
