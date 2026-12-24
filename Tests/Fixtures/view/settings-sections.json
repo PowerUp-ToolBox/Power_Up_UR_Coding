@@ -1,0 +1,54 @@
+{
+  "description": "The settings drawers (DESIGN v2.72 F and G): their ids, titles and intros, in the footer's order, and the two Where Input Goes mode cards, whose titles are the glossary's Built-in and Remote with the canvas's words under them. There is no Buttons drawer (the main window is the button editor) and no General drawer.",
+  "function": "ViewLogic.settingsSections (Tauri: settingsSections) — input {}; expected {sections: [{id, title, intro}], modes: [{value, title, subtitle}]}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
+  "cases": [
+    {
+      "name": "the drawers and the mode cards",
+      "input": {},
+      "expected": {
+        "sections": [
+          {
+            "id": "devices",
+            "title": "Devices",
+            "intro": "PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys and media keys work beside the controller."
+          },
+          {
+            "id": "voice",
+            "title": "Voice",
+            "intro": "How PowerUp hears you and how it reads replies back."
+          },
+          {
+            "id": "input",
+            "title": "Where Input Goes",
+            "intro": "Choose what your presses and your voice drive."
+          },
+          {
+            "id": "feedback",
+            "title": "Feedback",
+            "intro": "How the controller tells you what is happening."
+          },
+          {
+            "id": "plugins",
+            "title": "Plugins",
+            "intro": "Harnesses, device profiles and the local listener that scripts use."
+          }
+        ],
+        "modes": [
+          {
+            "value": "builtin",
+            "title": "Built-in",
+            "subtitle": "PowerUp’s own session: it starts the harness itself in a project folder."
+          },
+          {
+            "value": "remote",
+            "title": "Remote",
+            "subtitle": "Your terminal: PowerUp types into Claude Code where it already runs, so your context stays there."
+          }
+        ]
+      },
+      "reason": "Both windows open the same five drawers with the same words."
+    }
+  ]
+}

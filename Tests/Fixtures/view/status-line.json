@@ -1,0 +1,379 @@
+{
+  "description": "The status header's line, dot and tooltip (DESIGN v2.72 A): \"<controller>[ · <battery>] → <target>\". The controller is the controller chip's name; the battery part is the battery gauge's percent (\"80%\", \", charging\" after it while charging, \"Wired\" for a cable pad with no reading, nothing with no reading) and shows only while connected; the target is the mode chip's label, passed in. The dot is ready, listening, working, speaking or none from the status, and pending while an approval request waits (drawn in the working colour with a ring). The tooltip is the controller chip's help, so an away pin explains itself.",
+  "function": "ViewLogic.statusLine(status:controllerName:isConnected:isDualSense:pinnedAwayNote:battery:target:permissionPending:) (Tauri: statusLine) — input {status, controllerName, isConnected, isDualSense, pinnedAwayNote, battery: {level, charging, wired} or null, target, permissionPending}; expected {line, dot, help}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
+  "cases": [
+    {
+      "name": "ready with a battery",
+      "input": {
+        "status": "idle",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Built-in",
+        "dot": "ready",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "The canvas line: the controller, its battery, where presses go."
+    },
+    {
+      "name": "no controller",
+      "input": {
+        "status": "noController",
+        "controllerName": null,
+        "isConnected": false,
+        "isDualSense": false,
+        "pinnedAwayNote": null,
+        "battery": null,
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "No controller → Built-in",
+        "dot": "none",
+        "help": "No controller connected — pair one in Settings → Devices"
+      },
+      "reason": "An empty slot reads plainly, and the help points at Settings → Devices."
+    },
+    {
+      "name": "no controller ignores a stale battery",
+      "input": {
+        "status": "noController",
+        "controllerName": null,
+        "isConnected": false,
+        "isDualSense": false,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "No controller → Built-in",
+        "dot": "none",
+        "help": "No controller connected — pair one in Settings → Devices"
+      },
+      "reason": "A reading from a pad that left is never shown."
+    },
+    {
+      "name": "a pin that is away",
+      "input": {
+        "status": "noController",
+        "controllerName": null,
+        "isConnected": false,
+        "isDualSense": false,
+        "pinnedAwayNote": "DualSense Wireless Controller isn't connected — choose Automatic in Settings → Devices to use another controller",
+        "battery": null,
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "No controller → Built-in",
+        "dot": "none",
+        "help": "DualSense Wireless Controller isn't connected — choose Automatic in Settings → Devices to use another controller"
+      },
+      "reason": "The tooltip explains the pin instead of the pairing pointer (HK-047)."
+    },
+    {
+      "name": "no reading yet",
+      "input": {
+        "status": "idle",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": null,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller → Built-in",
+        "dot": "ready",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "A connected pad that has not reported shows no battery part, never --%."
+    },
+    {
+      "name": "charging",
+      "input": {
+        "status": "idle",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.42,
+          "charging": true,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 42%, charging → Built-in",
+        "dot": "ready",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "Charging is said in words, as the gauge's bolt shows it."
+    },
+    {
+      "name": "wired with no reading",
+      "input": {
+        "status": "idle",
+        "controllerName": "Xbox Wireless Controller",
+        "isConnected": true,
+        "isDualSense": false,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": null,
+          "charging": false,
+          "wired": true
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "Xbox Wireless Controller · Wired → Built-in",
+        "dot": "ready",
+        "help": "Xbox Wireless Controller"
+      },
+      "reason": "An XInput pad on a cable reads Wired (DESIGN v2.70 D)."
+    },
+    {
+      "name": "no battery input",
+      "input": {
+        "status": "idle",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": null,
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller → Built-in",
+        "dot": "ready",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "A controller with no battery to report has no battery part."
+    },
+    {
+      "name": "listening",
+      "input": {
+        "status": "listening",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Built-in",
+        "dot": "listening",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "Recording is red."
+    },
+    {
+      "name": "thinking",
+      "input": {
+        "status": "thinking",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in · opencode",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Built-in · opencode",
+        "dot": "working",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "Claude working is amber; an ACP agent shows in the mode chip label."
+    },
+    {
+      "name": "speaking",
+      "input": {
+        "status": "speaking",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Built-in",
+        "dot": "speaking",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "Speaking is purple."
+    },
+    {
+      "name": "remote target",
+      "input": {
+        "status": "idle",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Remote · cmux ws 3",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Remote · cmux ws 3",
+        "dot": "ready",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "Remote mode names the target as the mode chip does."
+    },
+    {
+      "name": "an approval waiting",
+      "input": {
+        "status": "thinking",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": true
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Built-in",
+        "dot": "pending",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "A waiting request is its own dot, so it is not the same cue as working."
+    },
+    {
+      "name": "an approval waiting with no controller",
+      "input": {
+        "status": "noController",
+        "controllerName": null,
+        "isConnected": false,
+        "isDualSense": false,
+        "pinnedAwayNote": null,
+        "battery": null,
+        "target": "Built-in",
+        "permissionPending": true
+      },
+      "expected": {
+        "line": "No controller → Built-in",
+        "dot": "pending",
+        "help": "No controller connected — pair one in Settings → Devices"
+      },
+      "reason": "The request still shows on the dot when no controller is in the slot."
+    },
+    {
+      "name": "a pad with no name",
+      "input": {
+        "status": "idle",
+        "controllerName": null,
+        "isConnected": true,
+        "isDualSense": false,
+        "pinnedAwayNote": null,
+        "battery": null,
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "Controller → Built-in",
+        "dot": "ready",
+        "help": "Controller"
+      },
+      "reason": "Some pads report no vendor name."
+    },
+    {
+      "name": "an unknown status",
+      "input": {
+        "status": "somethingNew",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Built-in",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Built-in",
+        "dot": "none",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "A status this rule does not know has no colour."
+    },
+    {
+      "name": "a CJK target",
+      "input": {
+        "status": "idle",
+        "controllerName": "DualSense Wireless Controller",
+        "isConnected": true,
+        "isDualSense": true,
+        "pinnedAwayNote": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        },
+        "target": "Remote · 終端",
+        "permissionPending": false
+      },
+      "expected": {
+        "line": "DualSense Wireless Controller · 80% → Remote · 終端",
+        "dot": "ready",
+        "help": "DualSense Wireless Controller (DualSense)"
+      },
+      "reason": "The target is passed through as written."
+    }
+  ]
+}

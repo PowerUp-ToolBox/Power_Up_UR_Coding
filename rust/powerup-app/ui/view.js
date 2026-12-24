@@ -137,7 +137,7 @@ export const ACP_AGENT_NAMES = {
   custom: 'Custom command',
 };
 
-/** Settings → General → Harness's note while an ACP agent is chosen
+/** Settings → Where Input Goes → Harness's note while an ACP agent is chosen
  * (macOS SettingsView's words). */
 export const ACP_HARNESS_NOTE = "ACP (Agent Client Protocol) drives other coding agents with the same controller and voice. Notes: Model and Model Cycle must use the agent's own model ids (e.g. openai/gpt-5.3-chat-latest, or leave Default), the effort setting doesn't apply, and cost isn't reported. Switching takes effect with your next message.";
 
@@ -151,7 +151,7 @@ function harnessOn(plugins, id) {
   return !row || row.state === 'on';
 }
 
-/** Settings → General → Harness (DESIGN v2.67 G, macOS
+/** Settings → Where Input Goes → Harness (DESIGN v2.67 G, v2.72 G; macOS
  * `ViewLogic.shownHarnessKinds`/`shownACPAgents`): the kind picker's rows
  * (Claude Code while its plugin is on, ACP agent while any agent is on,
  * the chosen kind always), and while ACP is chosen the agent picker's
@@ -233,7 +233,7 @@ export function permissionChip({ controlMode, permissionMode }) {
 export function controllerChip({ controllerName, isConnected, isDualSense, pinnedAwayNote }) {
   const name = controllerName ? controllerName : isConnected ? 'Controller' : 'No controller';
   if (!isConnected) {
-    return { name, help: pinnedAwayNote ?? 'No controller connected — see the pairing steps in the sidebar' };
+    return { name, help: pinnedAwayNote ?? 'No controller connected — pair one in Settings → Devices' };
   }
   return { name, help: isDualSense ? `${name} (DualSense)` : name };
 }
@@ -1515,4 +1515,176 @@ export function shownProfiles(profiles, plugins, pickedId) {
     .filter((plugin) => plugin.kind === 'profile' && plugin.state === 'off')
     .map((plugin) => plugin.id));
   return (profiles ?? []).filter((profile) => !off.has(profile.id) || profile.inUse || profile.id === pickedId);
+}
+
+// MARK: The Device first window (ADR 0019, DESIGN v2.72)
+
+/** The settings drawers, in the footer's order, with each one's intro, and
+ * the Where Input Goes mode cards (DESIGN v2.72 G; macOS
+ * `ViewLogic.settingsSections`, pinned by view/settings-sections.json).
+ * The ids are what Ctrl+, remembers and what the drawer opens. */
+export const SETTINGS_SECTIONS = [
+  { id: 'devices', title: 'Devices', intro: 'PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys and media keys work beside the controller.' },
+  { id: 'voice', title: 'Voice', intro: 'How PowerUp hears you and how it reads replies back.' },
+  { id: 'input', title: 'Where Input Goes', intro: 'Choose what your presses and your voice drive.' },
+  { id: 'feedback', title: 'Feedback', intro: 'How the controller tells you what is happening.' },
+  { id: 'plugins', title: 'Plugins', intro: 'Harnesses, device profiles and the local listener that scripts use.' },
+];
+
+/** The two control mode cards: the glossary's names as titles, the
+ * canvas's words under them (CONTEXT.md, Built-in mode and Remote mode). */
+export const CONTROL_MODE_CARDS = [
+  { value: 'builtin', title: 'Built-in', subtitle: 'PowerUp’s own session: it starts the harness itself in a project folder.' },
+  { value: 'remote', title: 'Remote', subtitle: 'Your terminal: PowerUp types into Claude Code where it already runs, so your context stays there.' },
+];
+
+/** What view/settings-sections.json pins. */
+export function settingsSections() {
+  return { sections: SETTINGS_SECTIONS, modes: CONTROL_MODE_CARDS };
+}
+
+/** The line under the picture: what a click does, or the test mode banner
+ * while test mode is on (a click still selects then; DESIGN v2.72 C). */
+export const PICTURE_HINT = 'Click a button to change what it does.';
+
+export function pictureHint({ testMode }) {
+  return testMode ? TEST_MODE_BANNER : PICTURE_HINT;
+}
+
+const STATUS_DOTS = { idle: 'ready', listening: 'listening', thinking: 'working', speaking: 'speaking' };
+
+/** The battery words a line or a label carries: the percent, "Wired", or
+ * nothing with no reading; ", charging" after a known level. */
+function batteryWords(gauge) {
+  if (gauge.percent === '--%') return null;
+  if (gauge.percent === 'Wired') return { line: 'Wired', name: 'wired' };
+  const charging = gauge.charging ? ', charging' : '';
+  return { line: `${gauge.percent}${charging}`, name: `battery ${gauge.percent}${charging}` };
+}
+
+/** The status header's line, dot and tooltip (DESIGN v2.72 A; macOS
+ * `ViewLogic.statusLine`, pinned by view/status-line.json):
+ * "<controller>[ · <battery>] → <target>", where the controller is the
+ * controller chip's name, the battery is the gauge's words while
+ * connected, and the target is the mode chip's label. The dot follows the
+ * status, and a waiting approval request is its own 'pending' (drawn in
+ * the working colour with a ring, so it isn't colour alone). The tooltip
+ * is the controller chip's, so a pin that is away still explains itself.
+ * `battery` is the gauge's input, {level, charging, wired}, or null. */
+export function statusLine({ status, controllerName, isConnected, isDualSense, pinnedAwayNote, battery, target, permissionPending }) {
+  const chip = controllerChip({ controllerName, isConnected, isDualSense, pinnedAwayNote });
+  const words = isConnected && battery ? batteryWords(batteryGauge(battery)) : null;
+  const dot = permissionPending ? 'pending' : STATUS_DOTS[status] ?? 'none';
+  return { line: `${chip.name}${words ? ` · ${words.line}` : ''} → ${target}`, dot, help: chip.help };
+}
+
+const KEY_PROFILE_IDS = ['keyboard', 'media-keys'];
+
+/** The header's device chips (DESIGN v2.72 A; macOS `ViewLogic.deviceChips`,
+ * pinned by view/device-chips.json). A chip only picks which picture the
+ * editor shows; it never changes the Controller slot. `profiles` is the
+ * shown list (shownProfiles already left out the plugin-off ones), each
+ * {id, displayName, inUse, connected, off, unavailable}: `inUse` is the
+ * slot's controller using it, `connected` any connected controller using
+ * it, `off` the keys' switch off, `unavailable` a desktop that can't
+ * deliver the keys. The keys profiles work beside the slot, so they are
+ * live while on. Only the in-use controller's chip carries the battery,
+ * the whole gauge (`battery` is its input or null). `name` is the chip's
+ * accessible label: the dot's state in words, so it isn't colour alone. */
+export function deviceChips({ profiles, picked, battery }) {
+  const list = profiles ?? [];
+  const shown = shownProfile(list, picked);
+  return list.map((profile) => {
+    const label = PROFILE_TABS[profile.id] ?? profile.displayName;
+    let dot;
+    let status;
+    if (KEY_PROFILE_IDS.includes(profile.id)) {
+      if (profile.unavailable) [dot, status] = ['off', 'Unavailable here'];
+      else if (profile.off) [dot, status] = ['off', 'Off'];
+      else [dot, status] = ['live', 'On'];
+    } else if (profile.inUse) [dot, status] = ['live', 'In use'];
+    else if (profile.connected) [dot, status] = ['idle', 'Connected, not in use'];
+    else [dot, status] = ['off', 'Not connected'];
+    const gauge = profile.inUse && !KEY_PROFILE_IDS.includes(profile.id) && battery ? batteryGauge(battery) : null;
+    const words = gauge ? batteryWords(gauge) : null;
+    return {
+      id: profile.id,
+      label,
+      selected: profile.id === shown?.id,
+      dot,
+      status,
+      battery: gauge,
+      name: `${label}, ${status}${words ? `, ${words.name}` : ''}`,
+    };
+  });
+}
+
+/** The notice above the picture when the shown keys profile can't work
+ * (DESIGN v2.72 C; macOS `ViewLogic.profileOff`, pinned by
+ * view/profile-off.json): the desktop's reason with no button, or that the
+ * keys are off with Turn On, which sets `setting` to true. Null for any
+ * other profile, or keys that are on. */
+export function profileOff({ profileId, off, unavailable }) {
+  if (profileId === 'keyboard') {
+    if (unavailable) return { text: 'This desktop doesn’t let apps hear the F13–F24 keys from the background, so they can’t be used here.', setting: null, button: null };
+    if (off) return { text: 'The pedal and macro keys are off, so these keys do nothing yet.', setting: 'keyboardKeysEnabled', button: 'Turn On' };
+  }
+  if (profileId === 'media-keys') {
+    if (unavailable) return { text: 'This desktop doesn’t let apps take the media keys, so they can’t be used here. They work on X11 and on Windows.', setting: null, button: null };
+    if (off) return { text: 'Media keys are off, so these keys work as usual.', setting: 'mediaKeysEnabled', button: 'Turn On' };
+  }
+  return null;
+}
+
+const BUILT_IN_HELP = {
+  pushToTalk: 'Hold to record, let go to send it to Claude. Pressing the other voice button while holding cancels both.',
+  pushToTalkDraft: 'Hold to dictate into the prompt box. Nothing is sent.',
+  sendDraft: 'Sends what is in the prompt box.',
+  approve: 'Answers Yes when Claude asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.',
+  reject: 'Answers No when Claude asks for approval. With nothing waiting, it sends “No”.',
+  interrupt: 'Stops Claude’s current turn. A request waiting for approval goes with it.',
+  stopSpeaking: 'Stops reading the reply aloud.',
+  replayLastReply: 'Reads the last reply aloud again.',
+  toggleTTS: 'Turns spoken replies on or off.',
+  newSession: 'Starts a new conversation in this project.',
+  cycleModel: 'Switches to the next model in the Model Cycle list.',
+  cycleEffort: 'Switches to the next effort level. Not every harness has one.',
+  cyclePermissionMode: 'Switches to the next permission mode. It never reaches Bypass Permissions.',
+  cycleProject: 'Switches to the next project in the recent list.',
+  cycleFocus: 'Does nothing in Built-in mode: session focus is for Remote mode.',
+  toggleControlMode: 'Switches between Built-in and Remote mode.',
+  showWindow: 'Brings the PowerUp window to the front.',
+  none: 'Pressing it does nothing.',
+};
+
+const REMOTE_HELP = {
+  ...BUILT_IN_HELP,
+  pushToTalk: 'Hold to record, let go to send it to your terminal. Pressing the other voice button while holding cancels both.',
+  pushToTalkDraft: 'Hold to dictate. The words are typed into your terminal and not sent.',
+  sendDraft: 'Sends what is in the prompt box to your terminal.',
+  approve: 'Presses Enter in your terminal, which accepts what Claude Code is asking.',
+  reject: 'Presses Escape in your terminal, which declines or stops the current turn.',
+  interrupt: 'Presses Escape in your terminal, which stops Claude Code’s current turn.',
+  newSession: 'Types /clear into your terminal, which clears its conversation.',
+  cycleModel: 'Types /model with the next model in the Model Cycle list into your terminal.',
+  cycleEffort: 'Types /effort with the next effort level into your terminal.',
+  cyclePermissionMode: 'Presses Shift+Tab in your terminal, which steps Claude Code’s permission mode.',
+  cycleFocus: 'Steps through the Claude Code sessions PowerUp has heard. Only the focused one is read aloud.',
+};
+
+/** The Selected button card's line about what the action does (DESIGN
+ * v2.72 C; macOS `ViewLogic.actionHelp`, pinned by view/action-help.json),
+ * in each control mode's real behaviour (the core session's approve,
+ * reject, interrupt, new session and cycles). Null for Send Prompt (its
+ * prompt block says it) and for a kind it doesn't know. */
+export function actionHelp({ kind, controlMode }) {
+  const table = controlMode === 'remote' ? REMOTE_HELP : BUILT_IN_HELP;
+  return Object.hasOwn(table, kind) ? table[kind] : null;
+}
+
+/** Escape closes a drawer, except while an input method is composing (it
+ * cancels the composition then) or with a modifier held (DESIGN v2.72 F). */
+export function isCloseKey(event) {
+  return event?.key === 'Escape' && !event.isComposing && event.keyCode !== 229
+    && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
 }

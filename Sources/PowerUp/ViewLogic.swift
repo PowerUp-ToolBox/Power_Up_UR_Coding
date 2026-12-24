@@ -155,13 +155,13 @@ enum ViewLogic {
     }
 
     /// Tooltip of the controller chip: while the slot is empty, the
-    /// `pinnedAwayNote` when a pin is what empties it, else the pairing
-    /// pointer; otherwise the chip name (tagged "(DualSense)" for a
+    /// `pinnedAwayNote` when a pin is what empties it, else the pointer to
+    /// Settings → Devices (DESIGN v2.72: the window has no sidebar); otherwise the chip name (tagged "(DualSense)" for a
     /// DualSense).
     static func controllerChipHelp(controllerName: String?, isConnected: Bool, isDualSense: Bool,
                                    pinnedAwayNote: String? = nil) -> String {
         guard isConnected else {
-            return pinnedAwayNote ?? "No controller connected — see the pairing steps in the sidebar"
+            return pinnedAwayNote ?? "No controller connected — pair one in Settings → Devices"
         }
         let name = controllerChipName(controllerName: controllerName, isConnected: isConnected)
         return isDualSense ? "\(name) (DualSense)" : name
@@ -238,7 +238,7 @@ enum ViewLogic {
 
     /// Why the Controller slot is empty when a controller *is* connected: the
     /// slot is pinned to a controller that is away, so every connected one is
-    /// ignored (DESIGN v2.7 §B). The chip help and the sidebar show this
+    /// ignored (DESIGN v2.7 §B). The chip help and the picture column show this
     /// instead of the pairing steps, which would tell a person with a working
     /// controller to pair it again. Nil whenever the pairing steps are right:
     /// the slot is filled, nothing is pinned, or nothing is connected at all.
@@ -401,8 +401,8 @@ enum ViewLogic {
         ids.filter { id in config.isProfileEnabled(id) || keep.contains(id) }
     }
 
-    /// Settings → Buttons' line about the gamepad in the slot (DESIGN v2.61
-    /// F): "Uses: <profile> — <why>"; nil when the slot holds no
+    /// The button editor's line about the gamepad in the slot (DESIGN v2.61
+    /// F, v2.72 C): "Uses: <profile> — <why>"; nil when the slot holds no
     /// GameController pad (empty, or a registered device), so it is hidden.
     static func controllerProfileLine(_ padProfile: PadProfile?, profileName: String) -> String? {
         guard let padProfile else { return nil }
@@ -496,7 +496,7 @@ enum ViewLogic {
     static let pairingLine =
         "Put the controller in pairing mode (DualSense: hold PS and Create until the light bar flashes), then connect it in Bluetooth settings."
 
-    // MARK: - Settings → Buttons picture (DESIGN v2.54)
+    // MARK: - The button editor's picture (DESIGN v2.54, v2.72 C)
 
     /// Whether the Buttons editor shows the picture or the list.
     enum MappingEditorMode: String {
@@ -560,7 +560,7 @@ enum ViewLogic {
         return min(picture.height, picture.height - (fullBottom - drawnBottom))
     }
 
-    // MARK: - Settings → Buttons test mode (DESIGN v2.55)
+    // MARK: - The button editor's test mode (DESIGN v2.55, v2.72 H)
 
     /// The banner over the editor while test mode is on.
     static let testModeBanner = "Test mode — presses show here and nothing is sent."
@@ -602,5 +602,275 @@ enum ViewLogic {
             return down.contains("\(profileID)/\(control)")
         }
         return profileID == activeProfileID && down.contains(control)
+    }
+
+    // MARK: - The Device first window (ADR 0019, DESIGN v2.72)
+
+    /// A settings drawer: its id (what ⌘, remembers), title and intro.
+    struct SettingsSectionText: Equatable {
+        let id: String
+        let title: String
+        let intro: String
+    }
+
+    /// A Where Input Goes mode card: the glossary's name and the canvas's
+    /// words under it.
+    struct ControlModeCard: Equatable {
+        let value: String
+        let title: String
+        let subtitle: String
+    }
+
+    /// The settings drawers, in the footer's order (Tauri: `SETTINGS_SECTIONS`,
+    /// pinned by view/settings-sections.json). No Buttons drawer (the main
+    /// window is the button editor) and no General one.
+    static let settingsSections = [
+        SettingsSectionText(id: "devices", title: "Devices",
+                            intro: "PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys and media keys work beside the controller."),
+        SettingsSectionText(id: "voice", title: "Voice",
+                            intro: "How PowerUp hears you and how it reads replies back."),
+        SettingsSectionText(id: "input", title: "Where Input Goes",
+                            intro: "Choose what your presses and your voice drive."),
+        SettingsSectionText(id: "feedback", title: "Feedback",
+                            intro: "How the controller tells you what is happening."),
+        SettingsSectionText(id: "plugins", title: "Plugins",
+                            intro: "Harnesses, device profiles and the local listener that scripts use."),
+    ]
+
+    /// The two control mode cards (Tauri: `CONTROL_MODE_CARDS`).
+    static let controlModeCards = [
+        ControlModeCard(value: "builtin", title: "Built-in",
+                        subtitle: "PowerUp’s own session: it starts the harness itself in a project folder."),
+        ControlModeCard(value: "remote", title: "Remote",
+                        subtitle: "Your terminal: PowerUp types into Claude Code where it already runs, so your context stays there."),
+    ]
+
+    /// The built-in profiles' tab names, in the editor's order (Tauri:
+    /// `PROFILE_TABS`); moved here from `MappingView.tabs` so the device
+    /// chips and the editor name them alike.
+    static let profileTabs: [(id: String, title: String)] = [
+        (DeviceProfile.dualSenseID, "DualSense"), (DeviceProfile.xboxID, "Xbox"),
+        (DeviceProfile.genericGamepadID, "Other gamepad"), (DeviceProfile.keyboardID, "Keys"),
+        (DeviceProfile.mediaKeysID, "Media Keys"),
+    ]
+
+    /// A profile's tab or chip name: the built-in's tab name, else its own.
+    static func profileTabTitle(id: String, displayName: String) -> String {
+        profileTabs.first { $0.id == id }?.title ?? displayName
+    }
+
+    /// The line under the picture.
+    static let pictureHintText = "Click a button to change what it does."
+
+    /// The line under the picture: what a click does, or the test mode
+    /// banner while test mode is on (Tauri: `pictureHint`, pinned by
+    /// view/picture-hint.json). A click still selects in test mode.
+    static func pictureHint(testMode: Bool) -> String {
+        testMode ? testModeBanner : pictureHintText
+    }
+
+    /// A battery reading as the gauge takes it (`batteryGauge`'s input).
+    struct BatteryReading: Equatable {
+        let level: Double?
+        let charging: Bool
+        let wired: Bool
+    }
+
+    /// The battery words a line or a label carries: the percent, "Wired",
+    /// or nothing with no reading; ", charging" after a known level.
+    private static func batteryWords(_ gauge: BatteryGaugeView) -> (line: String, name: String)? {
+        if gauge.percent == "--%" { return nil }
+        if gauge.percent == "Wired" { return ("Wired", "wired") }
+        let charging = gauge.charging ? ", charging" : ""
+        return ("\(gauge.percent)\(charging)", "battery \(gauge.percent)\(charging)")
+    }
+
+    /// The status header's line, dot and tooltip.
+    struct StatusLine: Equatable {
+        let line: String
+        /// ready, listening, working, speaking, none, or pending while an
+        /// approval request waits (the working colour with a ring).
+        let dot: String
+        let help: String
+    }
+
+    /// The status header (DESIGN v2.72 A; Tauri: `statusLine`, pinned by
+    /// view/status-line.json): "<controller>[ · <battery>] → <target>". The
+    /// controller is the controller chip's name, the battery the gauge's
+    /// words while connected, the target the mode chip's label. `status` is
+    /// the status's name (noController, idle, listening, thinking,
+    /// speaking); the tooltip is the controller chip's help.
+    static func statusLine(status: String, controllerName: String?, isConnected: Bool, isDualSense: Bool,
+                           pinnedAwayNote: String?, battery: BatteryReading?, target: String,
+                           permissionPending: Bool) -> StatusLine {
+        let name = controllerChipName(controllerName: controllerName, isConnected: isConnected)
+        let help = controllerChipHelp(controllerName: controllerName, isConnected: isConnected,
+                                      isDualSense: isDualSense, pinnedAwayNote: pinnedAwayNote)
+        let words = isConnected ? battery.flatMap {
+            batteryWords(batteryGauge(level: $0.level, isCharging: $0.charging, isWired: $0.wired))
+        } : nil
+        let dot: String
+        if permissionPending {
+            dot = "pending"
+        } else {
+            switch status {
+            case "idle": dot = "ready"
+            case "listening": dot = "listening"
+            case "thinking": dot = "working"
+            case "speaking": dot = "speaking"
+            default: dot = "none"
+            }
+        }
+        return StatusLine(line: "\(name)\(words.map { " · \($0.line)" } ?? "") → \(target)", dot: dot, help: help)
+    }
+
+    /// One profile as the device chips read it: `inUse` is the slot's
+    /// controller using it, `connected` any connected controller using it,
+    /// `off` the keys' switch off, `unavailable` a desktop that can't
+    /// deliver the keys.
+    struct DeviceChipInput: Equatable {
+        let id: String
+        let displayName: String
+        let inUse: Bool
+        let connected: Bool
+        let off: Bool
+        let unavailable: Bool
+    }
+
+    /// One header device chip.
+    struct DeviceChip: Equatable {
+        let id: String
+        let label: String
+        let selected: Bool
+        /// live, idle or off.
+        let dot: String
+        /// The dot's state in words.
+        let status: String
+        /// The whole battery gauge, on the in-use controller's chip only.
+        let battery: BatteryGaugeView?
+        /// The accessible label: the label, the state, the battery.
+        let name: String
+    }
+
+    /// The header's device chips (DESIGN v2.72 A; Tauri: `deviceChips`,
+    /// pinned by view/device-chips.json), one per shown profile. The pick
+    /// is selected, else the slot's profile, else the DualSense, else the
+    /// first. A chip only picks the picture; it never changes the slot. The
+    /// keys profiles work beside the slot, so they are live while on.
+    static func deviceChips(_ profiles: [DeviceChipInput], picked: String?,
+                            battery: BatteryReading?) -> [DeviceChip] {
+        let keys = [DeviceProfile.keyboardID, DeviceProfile.mediaKeysID]
+        let shown = profiles.first { $0.id == picked } ?? profiles.first { $0.inUse }
+            ?? profiles.first { $0.id == DeviceProfile.dualSenseID } ?? profiles.first
+        return profiles.map { profile in
+            let label = profileTabTitle(id: profile.id, displayName: profile.displayName)
+            let isKeys = keys.contains(profile.id)
+            let state: (dot: String, status: String)
+            if isKeys {
+                if profile.unavailable {
+                    state = ("off", "Unavailable here")
+                } else if profile.off {
+                    state = ("off", "Off")
+                } else {
+                    state = ("live", "On")
+                }
+            } else if profile.inUse {
+                state = ("live", "In use")
+            } else if profile.connected {
+                state = ("idle", "Connected, not in use")
+            } else {
+                state = ("off", "Not connected")
+            }
+            let gauge = profile.inUse && !isKeys
+                ? battery.map { batteryGauge(level: $0.level, isCharging: $0.charging, isWired: $0.wired) }
+                : nil
+            let words = gauge.flatMap(batteryWords)
+            return DeviceChip(id: profile.id, label: label, selected: profile.id == shown?.id, dot: state.dot,
+                              status: state.status, battery: gauge,
+                              name: "\(label), \(state.status)\(words.map { ", \($0.name)" } ?? "")")
+        }
+    }
+
+    /// The notice above the picture for a keys profile that can't work.
+    struct ProfileOff: Equatable {
+        let text: String
+        /// The config key Turn On sets to true; nil with nothing to turn on.
+        let setting: String?
+        let button: String?
+    }
+
+    /// The notice above the picture (DESIGN v2.72 C; Tauri: `profileOff`,
+    /// pinned by view/profile-off.json): a desktop that can't deliver the
+    /// keys says so with no button (only the Linux app reports one); keys
+    /// that are off say so with Turn On. Nil for any other profile, or keys
+    /// that are on.
+    static func profileOff(profileID: String, off: Bool, unavailable: Bool) -> ProfileOff? {
+        switch profileID {
+        case DeviceProfile.keyboardID:
+            if unavailable {
+                return ProfileOff(text: "This desktop doesn’t let apps hear the F13–F24 keys from the background, so they can’t be used here.",
+                                  setting: nil, button: nil)
+            }
+            if off {
+                return ProfileOff(text: "The pedal and macro keys are off, so these keys do nothing yet.",
+                                  setting: "keyboardKeysEnabled", button: "Turn On")
+            }
+        case DeviceProfile.mediaKeysID:
+            if unavailable {
+                return ProfileOff(text: "This desktop doesn’t let apps take the media keys, so they can’t be used here. They work on X11 and on Windows.",
+                                  setting: nil, button: nil)
+            }
+            if off {
+                return ProfileOff(text: "Media keys are off, so these keys work as usual.",
+                                  setting: "mediaKeysEnabled", button: "Turn On")
+            }
+        default:
+            break
+        }
+        return nil
+    }
+
+    private static let builtInActionHelp: [String: String] = [
+        "pushToTalk": "Hold to record, let go to send it to Claude. Pressing the other voice button while holding cancels both.",
+        "pushToTalkDraft": "Hold to dictate into the prompt box. Nothing is sent.",
+        "sendDraft": "Sends what is in the prompt box.",
+        "approve": "Answers Yes when Claude asks for approval; a destructive request needs a second press. With nothing waiting, it sends “Yes”.",
+        "reject": "Answers No when Claude asks for approval. With nothing waiting, it sends “No”.",
+        "interrupt": "Stops Claude’s current turn. A request waiting for approval goes with it.",
+        "stopSpeaking": "Stops reading the reply aloud.",
+        "replayLastReply": "Reads the last reply aloud again.",
+        "toggleTTS": "Turns spoken replies on or off.",
+        "newSession": "Starts a new conversation in this project.",
+        "cycleModel": "Switches to the next model in the Model Cycle list.",
+        "cycleEffort": "Switches to the next effort level. Not every harness has one.",
+        "cyclePermissionMode": "Switches to the next permission mode. It never reaches Bypass Permissions.",
+        "cycleProject": "Switches to the next project in the recent list.",
+        "cycleFocus": "Does nothing in Built-in mode: session focus is for Remote mode.",
+        "toggleControlMode": "Switches between Built-in and Remote mode.",
+        "showWindow": "Brings the PowerUp window to the front.",
+        "none": "Pressing it does nothing.",
+    ]
+
+    private static let remoteActionHelp: [String: String] = builtInActionHelp.merging([
+        "pushToTalk": "Hold to record, let go to send it to your terminal. Pressing the other voice button while holding cancels both.",
+        "pushToTalkDraft": "Hold to dictate. The words are typed into your terminal and not sent.",
+        "sendDraft": "Sends what is in the prompt box to your terminal.",
+        "approve": "Presses Enter in your terminal, which accepts what Claude Code is asking.",
+        "reject": "Presses Escape in your terminal, which declines or stops the current turn.",
+        "interrupt": "Presses Escape in your terminal, which stops Claude Code’s current turn.",
+        "newSession": "Types /clear into your terminal, which clears its conversation.",
+        "cycleModel": "Types /model with the next model in the Model Cycle list into your terminal.",
+        "cycleEffort": "Types /effort with the next effort level into your terminal.",
+        "cyclePermissionMode": "Presses Shift+Tab in your terminal, which steps Claude Code’s permission mode.",
+        "cycleFocus": "Steps through the Claude Code sessions PowerUp has heard. Only the focused one is read aloud.",
+    ]) { _, remote in remote }
+
+    /// The Selected button card's line about what the action does (DESIGN
+    /// v2.72 C; Tauri: `actionHelp`, pinned by view/action-help.json), in
+    /// each control mode's real behaviour. `kind` is the action's wire name
+    /// (`ActionKind`'s raw value). Nil for Send Prompt (its prompt block
+    /// says it) and for a kind it doesn't know.
+    static func actionHelp(kind: String, controlMode: String) -> String? {
+        (controlMode == "remote" ? remoteActionHelp : builtInActionHelp)[kind]
     }
 }

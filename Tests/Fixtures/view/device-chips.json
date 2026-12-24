@@ -1,0 +1,1065 @@
+{
+  "description": "The header's device chips (DESIGN v2.72 A): one per shown profile, in the editor's order, labelled as the profile tabs were; which one is selected (the pick, else the profile the slot's controller uses, else the DualSense, else the first); the dot (live, idle or off) and its state in words; the battery, the whole battery gauge, on the in-use controller's chip only; and the accessible name, which says the state so the dot is not colour alone. The keys profiles work beside the slot, so they are live while on, off while their switch is off, and off with \"Unavailable here\" on a desktop that cannot deliver them. A chip only picks the picture; it never changes the Controller slot.",
+  "function": "ViewLogic.deviceChips(_:picked:battery:) (Tauri: deviceChips) — input {profiles: [{id, displayName, inUse, connected, off, unavailable}], picked, battery: {level, charging, wired} or null}; expected [{id, label, selected, dot, status, battery, name}], battery the battery gauge's {percent, fraction, tint, help, charging} or null",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
+  "cases": [
+    {
+      "name": "the DualSense in use",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        }
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": true,
+          "dot": "live",
+          "status": "In use",
+          "battery": {
+            "percent": "80%",
+            "fraction": 0.8,
+            "tint": "success",
+            "help": "Controller battery",
+            "charging": false
+          },
+          "name": "DualSense, In use, battery 80%"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "The slot's profile is selected and carries the battery; the keys are off."
+    },
+    {
+      "name": "nothing connected",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": null,
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": true,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "DualSense, Not connected"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "The DualSense is shown first when the slot is empty, and every gamepad chip is off."
+    },
+    {
+      "name": "a pick wins",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": "xbox",
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        }
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "live",
+          "status": "In use",
+          "battery": {
+            "percent": "80%",
+            "fraction": 0.8,
+            "tint": "success",
+            "help": "Controller battery",
+            "charging": false
+          },
+          "name": "DualSense, In use, battery 80%"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": true,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "Picking a chip shows that picture; the battery stays on the in-use chip."
+    },
+    {
+      "name": "a second pad connected",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": null,
+        "battery": {
+          "level": 0.8,
+          "charging": false,
+          "wired": false
+        }
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": true,
+          "dot": "live",
+          "status": "In use",
+          "battery": {
+            "percent": "80%",
+            "fraction": 0.8,
+            "tint": "success",
+            "help": "Controller battery",
+            "charging": false
+          },
+          "name": "DualSense, In use, battery 80%"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "idle",
+          "status": "Connected, not in use",
+          "battery": null,
+          "name": "Xbox, Connected, not in use"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "A connected pad not in the slot is idle, not live."
+    },
+    {
+      "name": "keys on",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          }
+        ],
+        "picked": "keyboard",
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "DualSense, Not connected"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": true,
+          "dot": "live",
+          "status": "On",
+          "battery": null,
+          "name": "Keys, On"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "live",
+          "status": "On",
+          "battery": null,
+          "name": "Media Keys, On"
+        }
+      ],
+      "reason": "The keys work beside the slot, so they are live while on."
+    },
+    {
+      "name": "keys unavailable",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": true
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": true
+          }
+        ],
+        "picked": "media-keys",
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "DualSense, Not connected"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Unavailable here",
+          "battery": null,
+          "name": "Keys, Unavailable here"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": true,
+          "dot": "off",
+          "status": "Unavailable here",
+          "battery": null,
+          "name": "Media Keys, Unavailable here"
+        }
+      ],
+      "reason": "A Wayland desktop without the portal cannot deliver them, whatever the switch says."
+    },
+    {
+      "name": "a pick that is gone",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": "acme-pedal",
+        "battery": {
+          "level": 0.1,
+          "charging": false,
+          "wired": false
+        }
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "DualSense, Not connected"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": true,
+          "dot": "live",
+          "status": "In use",
+          "battery": {
+            "percent": "10%",
+            "fraction": 0.1,
+            "tint": "danger",
+            "help": "Controller battery",
+            "charging": false
+          },
+          "name": "Xbox, In use, battery 10%"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "A pick no longer listed falls back to the slot's profile; a low battery is red."
+    },
+    {
+      "name": "a registered device in use",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "fake-pedal",
+            "displayName": "Fake Pedal",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          }
+        ],
+        "picked": null,
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "DualSense, Not connected"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        },
+        {
+          "id": "fake-pedal",
+          "label": "Fake Pedal",
+          "selected": true,
+          "dot": "live",
+          "status": "In use",
+          "battery": null,
+          "name": "Fake Pedal, In use"
+        }
+      ],
+      "reason": "A registered device's chip uses its own name and has no battery to show."
+    },
+    {
+      "name": "wired with no reading",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": null,
+        "battery": {
+          "level": null,
+          "charging": false,
+          "wired": true
+        }
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": true,
+          "dot": "live",
+          "status": "In use",
+          "battery": {
+            "percent": "Wired",
+            "fraction": null,
+            "tint": "tertiary",
+            "help": "Controller is plugged in by cable",
+            "charging": false
+          },
+          "name": "DualSense, In use, wired"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "A cable pad with no reading says wired in its name."
+    },
+    {
+      "name": "charging",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "xbox",
+            "displayName": "Xbox Wireless Controller",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "generic-gamepad",
+            "displayName": "Generic Gamepad",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "keyboard",
+            "displayName": "Keyboard Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          },
+          {
+            "id": "media-keys",
+            "displayName": "Media Keys",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false
+          }
+        ],
+        "picked": null,
+        "battery": {
+          "level": 0.5,
+          "charging": true,
+          "wired": false
+        }
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": true,
+          "dot": "live",
+          "status": "In use",
+          "battery": {
+            "percent": "50%",
+            "fraction": 0.5,
+            "tint": "success",
+            "help": "Controller is charging",
+            "charging": true
+          },
+          "name": "DualSense, In use, battery 50%, charging"
+        },
+        {
+          "id": "xbox",
+          "label": "Xbox",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Xbox, Not connected"
+        },
+        {
+          "id": "generic-gamepad",
+          "label": "Other gamepad",
+          "selected": false,
+          "dot": "off",
+          "status": "Not connected",
+          "battery": null,
+          "name": "Other gamepad, Not connected"
+        },
+        {
+          "id": "keyboard",
+          "label": "Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Keys, Off"
+        },
+        {
+          "id": "media-keys",
+          "label": "Media Keys",
+          "selected": false,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Media Keys, Off"
+        }
+      ],
+      "reason": "Charging is said in the name as the gauge shows its bolt."
+    },
+    {
+      "name": "no profiles",
+      "input": {
+        "profiles": [],
+        "picked": null,
+        "battery": null
+      },
+      "expected": [],
+      "reason": "No shown profiles is no chips."
+    }
+  ]
+}

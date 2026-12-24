@@ -14,9 +14,9 @@
       },
       "expected": {
         "name": "No controller",
-        "help": "No controller connected — see the pairing steps in the sidebar"
+        "help": "No controller connected — pair one in Settings → Devices"
       },
-      "reason": "The chip never reads as a fault: the pairing steps are where to go."
+      "reason": "The chip never reads as a fault: Settings → Devices is where pairing is (DESIGN v2.72: the main window has no sidebar)."
     },
     {
       "name": "a DualSense",

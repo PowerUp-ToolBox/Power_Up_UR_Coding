@@ -16,6 +16,8 @@ import {
   focusChip, readBackRows, hookStatusLabel, READ_BACK_UNSUPPORTED,
   registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
   harnessRows, ACP_AGENT_NAMES, ACP_HARNESS_NOTE,
+  SETTINGS_SECTIONS, CONTROL_MODE_CARDS, PICTURE_HINT, pictureHint, statusLine, deviceChips, profileOff, actionHelp,
+  isCloseKey, modeChip, controllerChip,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -493,7 +495,7 @@ test('test mode names the action in the menu’s words and says nothing is sent'
 });
 
 
-test('Settings → Remote marks the kinds that don’t work here but keeps the chosen one (DESIGN v2.56)', () => {
+test('Where Input Goes marks the kinds that don’t work here but keeps the chosen one (DESIGN v2.56)', () => {
   const remote = {
     targets: [
       { kind: 'cmux', available: false, note: 'Couldn’t find the cmux CLI' },
@@ -577,7 +579,7 @@ test('the focus chip shows only in remote mode with a focus (DESIGN v2.58)', () 
   assert.equal(fromSnapshot({ status }).status.remoteFocus, 'api');
 });
 
-test('Settings → Remote → Read-back follows the runtime (DESIGN v2.58)', () => {
+test('Where Input Goes → Claude Code Hooks follows the runtime (DESIGN v2.58, v2.72 G)', () => {
   const readBack = {
     supported: true, listening: true, problem: null, port: 48738, hooks: 'notInstalled',
     settingsPath: '/home/me/.claude/settings.json', hookCommand: '"/opt/PowerUp/powerup" hook-relay',
@@ -606,8 +608,8 @@ test('Settings → Remote → Read-back follows the runtime (DESIGN v2.58)', () 
   assert.equal(unknown.notice, null, 'an error hides the last notice');
   assert.equal(hookStatusLabel('somethingNew'), 'Hooks: PowerUp couldn’t check them');
 
-  const taken = rows({ listening: false, problem: 'Port 48738 is already in use — pick a different port in Settings → Remote.' });
-  assert.equal(taken.listener, 'Port 48738 is already in use — pick a different port in Settings → Remote.');
+  const taken = rows({ listening: false, problem: 'Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener.' });
+  assert.equal(taken.listener, 'Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener.');
   assert.equal(taken.listenerProblem, true);
   assert.equal(rows({ listening: false }).listener, 'Listener stopped');
 
@@ -756,4 +758,76 @@ test('General → Harness: the kinds and agents that are on, the chosen ones alw
   assert.deepEqual(harnessRows({ harnessKind: 'claude', acpAgent: 'opencode' }, undefined).kinds.map((row) => row.value), ['claude', 'acp'], 'no inventory yet: everything');
   assert.equal(Object.keys(ACP_AGENT_NAMES).length, 4);
   assert.match(ACP_HARNESS_NOTE, /cost isn't reported/);
+});
+
+// MARK: The Device first window (ADR 0019, DESIGN v2.72)
+
+test('the drawers are the footer\'s five, with no Buttons or General (DESIGN v2.72 F)', () => {
+  assert.deepEqual(SETTINGS_SECTIONS.map((section) => section.id), ['devices', 'voice', 'input', 'feedback', 'plugins']);
+  assert.deepEqual(SETTINGS_SECTIONS.map((section) => section.title), ['Devices', 'Voice', 'Where Input Goes', 'Feedback', 'Plugins']);
+  assert.deepEqual(CONTROL_MODE_CARDS.map((card) => card.title), ['Built-in', 'Remote'], 'the glossary keeps the mode names');
+  for (const section of SETTINGS_SECTIONS) assert.ok(!/\bagent\b/i.test(section.intro), `${section.id}: Harness, not a bare agent`);
+});
+
+test('the picture hint follows test mode', () => {
+  assert.equal(pictureHint({ testMode: false }), PICTURE_HINT);
+  assert.equal(pictureHint({ testMode: true }), 'Test mode — presses show here and nothing is sent.');
+});
+
+test('the status line reads the header chips\' rules, so the two never disagree', () => {
+  const status = { controlMode: 'remote', remoteTargetKind: 'cmux', remoteWorkspace: 'workspace:7', harnessKind: 'claude', acpAgent: 'opencode' };
+  const target = modeChip({
+    controlMode: status.controlMode, harnessKind: status.harnessKind, acpAgent: status.acpAgent,
+    remoteTargetKind: status.remoteTargetKind, cmuxWorkspaceRef: status.remoteWorkspace, appName: null,
+  }).label;
+  const pad = { controllerName: 'DualSense Wireless Controller', isConnected: true, isDualSense: true, pinnedAwayNote: null };
+  const view = statusLine({ status: 'idle', ...pad, battery: { level: 0.35, charging: false }, target, permissionPending: false });
+  assert.equal(view.line, 'DualSense Wireless Controller · 35% → Remote · cmux ws 7');
+  assert.equal(view.help, controllerChip(pad).help);
+  assert.equal(statusLine({ status: 'idle', ...pad, battery: { level: 0.35, charging: false }, target, permissionPending: true }).dot, 'pending');
+  const empty = statusLine({ status: 'noController', controllerName: null, isConnected: false, isDualSense: false, pinnedAwayNote: null, battery: null, target: '中文', permissionPending: false });
+  assert.equal(empty.line, 'No controller → 中文');
+});
+
+test('device chips leave the slot alone and say each state in words', () => {
+  const profiles = [
+    { id: 'dualsense', displayName: 'DualSense', inUse: true, connected: true, off: false, unavailable: false },
+    { id: 'keyboard', displayName: 'Keyboard Keys', inUse: false, connected: false, off: true, unavailable: false },
+  ];
+  const chips = deviceChips({ profiles, picked: 'keyboard', battery: { level: 0.9, charging: false } });
+  assert.deepEqual(chips.map((chip) => chip.selected), [false, true], 'the pick selects the keys picture');
+  assert.equal(chips[0].battery.percent, '90%', 'the in-use chip keeps the battery whatever is picked');
+  assert.equal(chips[1].battery, null);
+  assert.equal(chips[1].name, 'Keys, Off');
+  assert.deepEqual(deviceChips({ profiles: undefined, picked: null, battery: null }), []);
+});
+
+test('the profile notice is only for the keys profiles', () => {
+  assert.equal(profileOff({ profileId: 'keyboard', off: true, unavailable: false }).setting, 'keyboardKeysEnabled');
+  assert.equal(profileOff({ profileId: 'media-keys', off: true, unavailable: false }).button, 'Turn On');
+  assert.equal(profileOff({ profileId: 'media-keys', off: true, unavailable: true }).button, null);
+  assert.equal(profileOff({ profileId: 'generic-gamepad', off: true, unavailable: false }), null);
+});
+
+test('every action kind has its help in both modes, Send Prompt excepted (DESIGN v2.72 C)', () => {
+  for (const [, rows] of ACTION_GROUPS) {
+    for (const [kind] of rows) {
+      for (const controlMode of ['builtin', 'remote']) {
+        const help = actionHelp({ kind, controlMode });
+        if (kind === 'sendPrompt') assert.equal(help, null);
+        else assert.ok(typeof help === 'string' && help.endsWith('.'), `${kind} in ${controlMode}`);
+        if (help) assert.ok(!help.includes('Takes effect right away'), 'no generic line');
+      }
+    }
+  }
+  assert.equal(actionHelp({ kind: 'toString', controlMode: 'builtin' }), null, 'only its own keys');
+});
+
+test('Escape closes a drawer, never mid-composition (DESIGN v2.72 F)', () => {
+  assert.equal(isCloseKey({ key: 'Escape' }), true);
+  assert.equal(isCloseKey({ key: 'Escape', isComposing: true }), false);
+  assert.equal(isCloseKey({ key: 'Escape', keyCode: 229 }), false);
+  assert.equal(isCloseKey({ key: 'Escape', metaKey: true }), false);
+  assert.equal(isCloseKey({ key: 'Enter' }), false);
+  assert.equal(isCloseKey(null), false);
 });
