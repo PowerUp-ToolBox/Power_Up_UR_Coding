@@ -498,7 +498,7 @@ fn install_lists_its_settings_file_and_remove_takes_it_off() {
     assert!(host.registers(&first));
 
     host.uninstall().unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(host.recorded_settings(), [first.clone()]);
+    assert_eq!(host.recorded_settings(), std::slice::from_ref(&first));
     host.uninstall_from(&first)
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(host.recorded_settings(), Vec::<PathBuf>::new());

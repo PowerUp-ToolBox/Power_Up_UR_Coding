@@ -1254,7 +1254,7 @@ fn back_to_the_default_shows_the_old_place_and_remove_old_clears_only_it() {
 
     let events = command(&mut runtime, json!({"type": "removeOldHooks"}));
     let done = hooks_removed_from(&old);
-    assert_eq!(entries(&events, "system"), [done.clone()]);
+    assert_eq!(entries(&events, "system"), [done.as_str()]);
     let host = sandbox.hooks();
     assert!(!registers(&host, &old));
     assert_eq!(
