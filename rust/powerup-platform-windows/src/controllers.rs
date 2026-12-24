@@ -51,8 +51,8 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use powerup_core::platform::gamepad::{
-        dualsense_output_report, dualsense_pressed, is_dualsense, xinput_pressed, ControlTracker,
-        Transport, DUALSENSE_CALIBRATION_FEATURE,
+        dualsense_output_report, dualsense_pressed, is_dualsense, xinput_pressed, BatteryTracker,
+        ControlTracker, Transport, DUALSENSE_CALIBRATION_FEATURE,
     };
     use powerup_core::platform::{ConnectedDevice, ControllerEvent, ControllerHost};
     use powerup_core::profile::{DUALSENSE_PROFILE_ID, XBOX_PROFILE_ID};
@@ -153,6 +153,9 @@ mod imp {
         device: ConnectedDevice,
         link: Link,
         tracker: ControlTracker,
+        /// A DualSense's battery as last reported (HID only; XInput
+        /// reports none yet).
+        battery: BatteryTracker,
         light: [f64; 3],
         rumble: f64,
         rumble_until: Option<Instant>,
@@ -258,6 +261,7 @@ mod imp {
                     device,
                     link,
                     tracker: ControlTracker::default(),
+                    battery: BatteryTracker::default(),
                     light: [0.0; 3],
                     rumble: 0.0,
                     rumble_until: None,
@@ -409,6 +413,15 @@ mod imp {
                                 device: pad.device.id.clone(),
                                 control: control.to_owned(),
                                 pressed,
+                            });
+                        }
+                        // Only a change (DESIGN v2.64 B): reports come
+                        // hundreds of times a second.
+                        if let Some((level, charging)) = pad.battery.update(&report) {
+                            events.push(ControllerEvent::Battery {
+                                device: pad.device.id.clone(),
+                                level,
+                                charging,
                             });
                         }
                     }

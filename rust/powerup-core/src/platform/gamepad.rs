@@ -141,6 +141,54 @@ pub fn dualsense_pressed(report: &[u8]) -> Option<Vec<&'static str>> {
     Some(dualsense_buttons([buttons[0], buttons[1], buttons[2]]))
 }
 
+/// The battery a DualSense input report carries (DESIGN v2.64 B): the
+/// level 0 to 1 and whether it is charging, or `None` for a report with no
+/// status byte or a charge state that is an error.
+///
+/// The status byte is at offset 52 of the input report's body, as
+/// `hid-playstation` reads it: index 53 of USB report `0x01` (64 bytes)
+/// and index 54 of Bluetooth report `0x31` (one more header byte). The
+/// short Bluetooth report has none. Its low nibble is the level in tenths
+/// (`min(n * 10 + 5, 100)` percent) and its high nibble the charge state:
+/// 0 discharging, 1 charging, 2 full (100%, not charging). Anything else
+/// (voltage, temperature or charging errors) is no reading.
+pub fn dualsense_battery(report: &[u8]) -> Option<(f64, bool)> {
+    let index = match (report.first(), report.len()) {
+        (Some(0x01), length) if length >= 64 => 53,
+        (Some(0x31), length) if length >= 55 => 54,
+        _ => return None,
+    };
+    let status = *report.get(index)?;
+    let tenths = f64::from((status & 0x0F) * 10 + 5).min(100.0);
+    match status >> 4 {
+        0 => Some((tenths / 100.0, false)),
+        1 => Some((tenths / 100.0, true)),
+        2 => Some((1.0, false)),
+        _ => None,
+    }
+}
+
+/// The battery reported last for one pad, so a report that changes it is
+/// passed on and the hundreds a second that repeat it are not (DESIGN
+/// v2.64 B). A report with no reading keeps the last one.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BatteryTracker {
+    last: Option<(f64, bool)>,
+}
+
+impl BatteryTracker {
+    /// The pad's battery from this report, only when it differs from the
+    /// last one reported.
+    pub fn update(&mut self, report: &[u8]) -> Option<(f64, bool)> {
+        let now = dualsense_battery(report)?;
+        if self.last == Some(now) {
+            return None;
+        }
+        self.last = Some(now);
+        Some(now)
+    }
+}
+
 /// A channel 0 to 1 as a byte; NaN is off.
 fn channel(value: f64) -> u8 {
     if value.is_nan() {
@@ -459,5 +507,67 @@ mod tests {
             Transport::from_input_report_length(78),
             Transport::Bluetooth
         );
+    }
+
+    fn usb_status(status: u8) -> Vec<u8> {
+        let mut report = usb([0x08, 0, 0]);
+        report[53] = status;
+        report
+    }
+
+    #[test]
+    fn the_battery_is_read_from_the_status_byte() {
+        assert_eq!(dualsense_battery(&usb_status(0x00)), Some((0.05, false)));
+        assert_eq!(dualsense_battery(&usb_status(0x05)), Some((0.55, false)));
+        assert_eq!(dualsense_battery(&usb_status(0x09)), Some((0.95, false)));
+        assert_eq!(
+            dualsense_battery(&usb_status(0x0A)),
+            Some((1.0, false)),
+            "ten tenths and over read as full"
+        );
+        assert_eq!(dualsense_battery(&usb_status(0x0F)), Some((1.0, false)));
+        assert_eq!(dualsense_battery(&usb_status(0x13)), Some((0.35, true)));
+        assert_eq!(
+            dualsense_battery(&usb_status(0x23)),
+            Some((1.0, false)),
+            "full is 100% and not charging, whatever the level nibble says"
+        );
+        for error in [0xA0, 0xB5, 0xF2, 0x30] {
+            assert_eq!(dualsense_battery(&usb_status(error)), None, "{error:#x}");
+        }
+    }
+
+    #[test]
+    fn the_battery_byte_sits_one_further_on_bluetooth() {
+        let mut full = vec![0u8; 78];
+        full[0] = 0x31;
+        full[53] = 0x22;
+        full[54] = 0x17;
+        assert_eq!(dualsense_battery(&full), Some((0.75, true)));
+        let mut short = vec![0u8; 10];
+        short[0] = 0x01;
+        assert_eq!(
+            dualsense_battery(&short),
+            None,
+            "the short report has no status"
+        );
+        assert_eq!(dualsense_battery(&full[..54]), None, "a cut report");
+        assert_eq!(dualsense_battery(&[0x02; 64]), None, "not an input report");
+        assert_eq!(dualsense_battery(&[]), None);
+    }
+
+    #[test]
+    fn the_battery_tracker_passes_on_changes_only() {
+        let mut tracker = BatteryTracker::default();
+        assert_eq!(tracker.update(&usb_status(0x05)), Some((0.55, false)));
+        assert_eq!(tracker.update(&usb_status(0x05)), None, "a repeat");
+        assert_eq!(tracker.update(&usb_status(0xA0)), None, "no reading");
+        assert_eq!(
+            tracker.update(&usb_status(0x05)),
+            None,
+            "no reading keeps the last one"
+        );
+        assert_eq!(tracker.update(&usb_status(0x15)), Some((0.55, true)));
+        assert_eq!(tracker.update(&usb_status(0x04)), Some((0.45, false)));
     }
 }
