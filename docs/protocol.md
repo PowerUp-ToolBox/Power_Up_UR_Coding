@@ -24,8 +24,8 @@ misbehaving. See Versioning rules below.
 ## Transport
 
 - **WebSocket**, endpoint `ws://127.0.0.1:<port>/ws`. The port is the one in
-  **Settings → Remote** (default `48738`) — the same listener that receives
-  Claude Code hook posts on `POST /event`.
+  **Settings → Plugins → Local Listener** (default `48738`) — the same
+  listener that receives Claude Code hook posts on `POST /event`.
 - The server binds **127.0.0.1 only**. Nothing off-machine can connect.
 - **Windows and Linux.** The Windows and Linux app runs the same listener,
   with the same policy, and its hook relay (`powerup hook-relay`) posts to
@@ -46,7 +46,7 @@ misbehaving. See Versioning rules below.
 - Upgrade requests carrying an **`Origin` header are refused (403)** — see
   Security below. Native clients don't send one.
 
-Try it from a terminal (token is in **Settings → Remote → Read-back**):
+Try it from a terminal (token is in **Settings → Plugins → Local Listener**):
 
 ```sh
 websocat ws://127.0.0.1:48738/ws

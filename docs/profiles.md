@@ -22,11 +22,12 @@ reads them at start-up and again when you press **Rescan** in
 **Settings → Plugins**, where **Show Folder** opens the folder, on every
 OS. Files are read in name order.
 
-In the Windows and Linux app each file profile also gets its own tab in
-**Settings → Buttons**, showing its `defaultMapping` until you change it.
-**Reset to Defaults** brings the file's layout back. On macOS a file
-profile gets a tab while a controller uses it. A file attaches to a
-gamepad when its `match` holds and its controls name their `element`s; see
+In the Windows and Linux app each file profile also gets its own device chip
+at the top of the main window, whose picture or list shows its
+`defaultMapping` until you change it. **Reset to Defaults** brings the
+file's layout back. On macOS a file profile gets a chip while a controller
+uses it. A file attaches to a gamepad when its `match` holds and its
+controls name their `element`s; see
 [Which profile a controller uses](#which-profile-a-controller-uses).
 
 If a file doesn't load, PowerUp skips it and lists it by name in
@@ -64,7 +65,7 @@ also skipped:
 | `id` | yes | 1–64 lowercase letters, digits and dashes, starting and ending with a letter or digit. Your mappings are stored under it. |
 | `displayName` | yes | The name PowerUp shows. |
 | `controls` | yes | At least one control: `id` (no spaces or `/`, unique in the file), `kind` (`button`, `axis` or `key`), `displayName`, and `symbolName` (an SF Symbol name on macOS). A button may also name its `element`; see below. |
-| `defaultMapping` | no | Control id to action, in the same shape `config.json` uses. It is used until you change the mapping in Settings. Every key must be one of the file's controls. An action this PowerUp doesn't know drops only that one binding. |
+| `defaultMapping` | no | Control id to action, in the same shape `config.json` uses. It is used until you change the mapping in the main window's button editor. Every key must be one of the file's controls. An action this PowerUp doesn't know drops only that one binding. |
 | `match` | no | How to recognise the hardware. Every rule you give must hold. See the rules table below. |
 | `report` | no | Reserved for a raw HID report layout. It is kept and ignored by this version. |
 
@@ -118,7 +119,7 @@ names that button in its `element` key:
 | `touchpad` | The DualSense touchpad click. |
 
 - Only a `button` can name an element, and each element only once.
-- A control without an element is still listed in Settings → Buttons, but
+- A control without an element is still listed in the button editor, but
   no gamepad button reaches it.
 - An element name this PowerUp doesn't know is skipped, so a file written
   for a newer version still loads.
@@ -129,16 +130,17 @@ names that button in its `element` key:
 
 When a gamepad connects, PowerUp picks its profile in this order:
 
-1. **The profile you picked by hand** for that controller, in **Settings →
-   Buttons → Profile for this controller**. Automatic is the default.
+1. **The profile you picked by hand** for that controller, with **Profile
+   for this controller** under its picture in the main window. Automatic
+   is the default.
 2. **The best-matching profile file**: of the files whose `match` holds and
    that have at least one element binding, the one with the most rules,
    and of equals the first in name order.
 3. **The built-in profile** for the kind of controller: DualSense, Xbox
    controller, or another gamepad.
 
-Settings → Buttons says which profile the controller in use has and why,
-for example "Uses: Acme Pad — Matched acme-pad.json by name "8BitDo*"",
+The line under the picture says which profile the controller in use has and
+why, for example "Uses: Acme Pad — Matched acme-pad.json by name "8BitDo*"",
 "Picked by hand" or "Built in for this kind of controller".
 
 - **Files without element bindings never attach to a gamepad**, so a
@@ -197,11 +199,12 @@ plugin, it reads the token and port from `POWERUP_TOKEN` and
 **Settings → Plugins** lists every profile and harness PowerUp knows: the
 built-in ones, the files in your profiles folder and the devices scripts
 registered. Each row says where it came from. Turn a profile off and it
-leaves the pickers (the Controller menu, the mapping window's tabs). A
-controller that is in use keeps working. On a Mac, a registered device's
-row also has its **May start the microphone** switch; on Windows and Linux
-that switch is in **Settings → Devices → Registered Devices**. Harnesses work the same way:
-turning one off removes it from the harness choice in Settings → General.
+leaves the pickers (the Controller menu, the device chips). A controller
+that is in use keeps working. On a Mac, a registered device's row also has
+its **May start the microphone** switch; on Windows and Linux that switch is
+in **Settings → Devices → Registered Devices**. Harnesses work the same way:
+turning one off removes it from the harness choice in Settings → Where Input
+Goes → Harness.
 
 ## The schema
 

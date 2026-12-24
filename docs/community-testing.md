@@ -10,10 +10,10 @@ tracking issue for your pad or open a
 and say "checklist report" in the title.
 
 Before you start: quit any game or app that uses the controller, pair the
-pad (the **Pair your controller** card in PowerUp's sidebar has the steps,
-with a picker for your kind of pad), and open PowerUp. Copy the list into
-your report and tick what worked. Write down anything that didn't, and
-how it went wrong.
+pad (with no controller connected, PowerUp shows the pairing steps above the
+picture, and **Settings → Devices → Controller** has them with a picker for
+your kind of pad), and open PowerUp. Copy the list into your report and tick
+what worked. Write down anything that didn't, and how it went wrong.
 
 Always include:
 
@@ -26,12 +26,11 @@ Always include:
 
 PowerUp should treat the pad as an **Xbox Controller** (profile `xbox`).
 
-- [ ] The sidebar names the pad, with no "DualSense" badge.
-- [ ] **Settings → Buttons** opens on **Xbox**, marked "In use", and lists
-      A, B, X, Y, the D-pad, LB, RB, LT, RT, both stick clicks, View, Menu
-      and the Xbox button, with Xbox glyphs (no ✕ ○ □ △).
-- [ ] The sidebar's **Controls** card and **All Buttons…** sheet show the
-      same names and glyphs.
+- [ ] The status line at the top of the window names the pad.
+- [ ] The main window shows the **Xbox** picture, its device chip marked
+      "In use", and lists A, B, X, Y, the D-pad, LB, RB, LT, RT, both stick
+      clicks, View, Menu and the Xbox button, with Xbox glyphs (no ✕ ○ □ △).
+- [ ] **Show as list** shows the same names and glyphs.
 - [ ] Hold **RT**, say "hello", release: the words are sent to Claude.
 - [ ] Hold **LT**, say "hello", release: the words land in the prompt box,
       not sent. **LB** sends the prompt box.
@@ -41,9 +40,10 @@ PowerUp should treat the pad as an **Xbox Controller** (profile `xbox`).
       pad buzzes twice (skip if your pad has no rumble).
 - [ ] Each D-pad direction sends its prompt (see
       [Buttons & controls](controls.md#xbox-controller)).
-- [ ] Remap **Y** to something else in **Settings → Buttons**. It works, and
-      the **DualSense** tab is unchanged.
-- [ ] **Reset to Defaults** on the Xbox tab brings back the Xbox layout.
+- [ ] Remap **Y** to something else on the picture. It works, and the
+      **DualSense** chip's layout is unchanged.
+- [ ] **Reset to Defaults** with the Xbox chip picked brings back the Xbox
+      layout.
 - [ ] The **Xbox button** does nothing in PowerUp by default. If you map an
       action to it, write down whether it fires or macOS takes it first.
 - [ ] Unplug or switch off the pad mid-hold of RT: the recording ends and
@@ -55,10 +55,10 @@ Any pad that is neither a DualSense nor an Xbox pad (8BitDo, Nintendo
 Switch Pro, MFi pads, …) should be a **Gamepad** (profile
 `generic-gamepad`) with numbered buttons.
 
-- [ ] The sidebar names the pad, with no "DualSense" badge.
-- [ ] **Settings → Buttons** opens on **Other gamepad**, marked "In use",
-      and lists Buttons 1–6, the D-pad, both triggers, both stick clicks,
-      Select, Start and Home.
+- [ ] The status line at the top of the window names the pad.
+- [ ] The main window shows the **Other gamepad** picture, its device chip
+      marked "In use", and lists Buttons 1–6, the D-pad, both triggers, both
+      stick clicks, Select, Start and Home.
 - [ ] Write down which physical button is **Button 1** (bottom), **2**
       (right), **3** (left) and **4** (top) on your pad. On a Nintendo
       layout the letters are swapped, and that's expected.
@@ -66,12 +66,12 @@ Switch Pro, MFi pads, …) should be a **Gamepad** (profile
 - [ ] Hold the **left trigger**, speak, release: the words land in the
       prompt box. **Button 5** (left shoulder) sends it.
 - [ ] **Button 1** approves a permission prompt and **Button 2** interrupts.
-- [ ] Remapping a button works and leaves the DualSense and Xbox tabs
+- [ ] Remapping a button works and leaves the DualSense and Xbox layouts
       unchanged; **Reset to Defaults** restores the layout.
 - [ ] **Home** does nothing by default; if you map it, note whether it
       fires.
-- [ ] Note any button that never reaches PowerUp (press it with
-      **Settings → Buttons** open and watch nothing happen when mapped).
+- [ ] Note any button that never reaches PowerUp (turn on **Test
+      buttons** and watch nothing light when you press it).
 
 ## DualSense
 
@@ -101,8 +101,8 @@ Include in your report:
 
 Then:
 
-- [ ] **Settings → Buttons** opens on the tab the rule above names, marked
-      "In use", and the window's status names the pad.
+- [ ] The main window shows the picture the rule above names, its device
+      chip marked "In use", and the status line names the pad.
 - [ ] Run the checklist for your kind of pad above (Xbox, Other gamepads
       or DualSense) with the Windows/Linux window: hold the talk trigger,
       approve, interrupt, the D-pad prompts, remapping and Reset to
@@ -125,14 +125,14 @@ Then:
 ### Settings → Devices checks
 
 Settings → Devices has an input level meter, a Play Test Sound button and
-a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
+a Pair a Controller row (DESIGN v2.53). On Windows or Linux:
 
 - [ ] Speak: the bar under **Input** moves, and a louder voice fills more
       of it. Pick another microphone: the bar follows it.
 - [ ] The system's microphone-in-use indicator shows while Settings →
-      Devices is open, and goes away when you switch tabs, close Settings
-      or close the window to the tray.
-- [ ] Hold the talk trigger while the tab is open: dictation works, and
+      Devices is open, and goes away when you open another drawer, close
+      the drawer or close the window to the tray.
+- [ ] Hold the talk trigger while the drawer is open: dictation works, and
       the bar comes back after it.
 - [ ] **Play Test Sound** speaks "This is how PowerUp sounds on this
       speaker." through the Output speaker (the default one on System
@@ -141,14 +141,14 @@ a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
       default (a USB headset or Bluetooth speaker): Play Test Sound and the
       next reply play on it. On Linux, check that a screen reader (Orca)
       still speaks where it did.
-- [ ] Unplug that speaker (or turn it off) and open Settings → Devices:
-      the line "Your chosen speaker isn't connected …" shows under Output,
-      and the test sound plays on the default. Plug it back in, switch to
-      another Settings tab and back (or wait about 30 seconds: PowerUp
-      lists the speakers again then), and press Play Test Sound again: it
-      plays on the headset. The transcript file has one "disconnected"
-      note and one "is back" note.
-- [ ] Linux: with Settings closed, unplug the picked speaker and let a
+- [ ] Unplug that speaker (or turn it off) and open Settings → Devices: the
+      line "Your chosen speaker isn't connected …" shows under Output, and
+      the test sound plays on the default. Plug it back in, close Settings →
+      Devices and open it again (or wait about 30 seconds: PowerUp lists the
+      speakers again then), and press Play Test Sound again: it plays on the
+      headset. The transcript file has one "disconnected" note and one "is
+      back" note.
+- [ ] Linux: with the drawer closed, unplug the picked speaker and let a
       reply come straight away: it plays on the default speaker, not
       silently (write down PulseAudio or PipeWire).
 - [ ] Linux: pick a speaker, then quit PowerUp from the tray. No
@@ -164,30 +164,31 @@ a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
       blueman installed, the button is off and the row points at
       `bluetoothctl`.
 
-### Settings → Buttons picture checks
+### Button picture checks
 
-Settings → Buttons opens on a picture of the pad (DESIGN v2.54). On
+The main window shows a picture of the pad (DESIGN v2.54, v2.72). On
 Windows or Linux:
 
-- [ ] Each tab (DualSense, Xbox, Other gamepad, Keys) shows a picture with
-      every control, and nothing is cut off or overlapping. Keys shows
-      F13–F24.
-- [ ] Click ✕ (or A): it lights up and its action menu shows beside the
-      picture. Change the action, then press the button on the pad: the new
-      action runs.
+- [ ] Each device chip (DualSense, Xbox, Other gamepad, Keys) shows a
+      picture with every control, and nothing is cut off or overlapping.
+      Keys shows F13–F24. Picking a chip doesn't change the controller in
+      use.
+- [ ] Click ✕ (or A): it lights up and the **Selected button** card names
+      it, with its **What it does** menu. Change the action, then press the
+      button on the pad: the new action runs.
 - [ ] Tab to a control and press Enter or Space: it is selected the same
       way (write down whether you're on WebView2 or WebKitGTK).
 - [ ] Set a control to **Send Prompt…**: the box fills with "Continue".
-      Clear the box: the warning shows and **Send now** is off. Pick a
-      starter from **Start from…**: the box fills in. With a project folder
+      Clear the box: the warning shows and **Send now** is off. Pick one
+      of the starters under the box: it fills in. With a project folder
       chosen, **Send now** sends it.
 - [ ] **Show as list** lists every control with its menu; **Show picture**
       goes back. A screen reader (Narrator, Orca) reads each control's name
       and action on the picture.
 
-### Settings → Buttons test mode checks
+### Test mode checks
 
-**Test buttons** in Settings → Buttons shows what each press would do
+**Test buttons** in the Selected button card shows what each press would do
 without doing it (DESIGN v2.55). On Windows or Linux, with a pad connected
 and a project folder chosen:
 
@@ -200,11 +201,12 @@ and a project folder chosen:
       Approve (Yes)", "Would run Send Prompt: …") and nothing appears in
       the Activity feed or on the Last reply card. **Send now** is off
       while test mode is on.
-- [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Keys tab lights
-      that key.
-- [ ] Turn test mode off, or switch to another tab, close Settings,
-      minimize the window or close it to the tray: test mode is off, and
-      pressing ✕ approves for real again.
+- [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Keys picture
+      lights that key.
+- [ ] Turn test mode off, or open a Settings drawer, switch to another
+      app, minimize the window or close it to the tray: test mode is off,
+      and pressing ✕ approves for real again. Opening the **What it does**
+      menu doesn't end it (write down WebView2 or WebKitGTK).
 - [ ] Hold R2 to record, then try to turn on **Test buttons**: it stays off
       and says "Finish the recording first."
 
@@ -213,19 +215,20 @@ and a project folder chosen:
 Settings → Devices → Media Keys (DESIGN v2.62) works on Windows and on
 Linux X11. Turn it on, and play music in any player.
 
-- [ ] Buttons → Media Keys shows six keys, all at None. Give Play/Pause
+- [ ] The Media Keys chip shows six keys, all at None. Give Play/Pause
       **Approve** and press it: it approves, and the music doesn't pause.
 - [ ] Volume Up, left at None, still changes the volume and records
       nothing in the Activity feed.
-- [ ] With Buttons → Media Keys → Test buttons on, Volume Up left at
-      None doesn't light (unlike on a Mac) and still changes the volume.
+- [ ] With the Media Keys chip picked and **Test buttons** on, Volume Up
+      left at None doesn't light (unlike on a Mac) and still changes the
+      volume.
 - [ ] While you hold a mapped media key or an F13 pedal to talk, change
-      another media key's action in Buttons: PowerUp keeps answering.
+      another media key's action on the picture: PowerUp keeps answering.
 - [ ] On GNOME or KDE on X11, if the desktop keeps a key, Settings →
       Devices → Media Keys names it; on Xfce a mapped key fires. Write down
       the desktop.
 - [ ] On Wayland (Sway, GNOME, KDE): the switch is off with the reason,
-      Buttons → Media Keys says "Unavailable", and Plugins shows why.
+      the Media Keys chip says "Unavailable here", and Plugins shows why.
 
 ### Remote Control checks
 
@@ -234,9 +237,9 @@ session you run yourself (DESIGN v2.56). Start `claude` in a terminal
 first, and test only in a session you don't mind changing. For cmux, use
 a throwaway workspace and close it afterwards.
 
-- [ ] Settings → Remote: set **Control mode** to **Remote Control**. The
-      mode chip says "Remote · …", and each target kind says whether it
-      works on your system.
+- [ ] Settings → Where Input Goes: pick the **Remote** card under
+      **Control Mode**. The status line ends "→ Remote · …", and each
+      target kind says whether it works on your system.
 - [ ] **Whatever is in front**: click into the terminal, then press ✕ (or
       A) on the pad: Enter is pressed there. ○ presses Escape, and Cycle
       Permission Mode presses Shift+Tab (Claude Code's mode line changes).
@@ -251,8 +254,8 @@ a throwaway workspace and close it afterwards.
       sentence (or press L1 with text in the box): nothing is typed into
       PowerUp, and an amber Activity line says to click into your
       terminal first. Do it again with the project-folder picker open in front
-      (Settings → General, Choose…): nothing is typed into the picker
-      either.
+      (the project chip, or Settings → Where Input Goes → Project, Choose…):
+      nothing is typed into the picker either.
 - [ ] Windows: **A window or program** with `WindowsTerminal` brings it
       forward and types. A terminal run as administrator gives an error
       that says why, unless PowerUp runs as administrator too.
@@ -264,9 +267,10 @@ a throwaway workspace and close it afterwards.
       unavailable.
 - [ ] Sway: both typing kinds are marked unavailable with the desktop's
       message, and **Use cmux** switches to cmux.
-- [ ] cmux (only if a cmux build runs on your system): Settings → Remote
-      lists the workspaces; a prompt sent from PowerUp lands in the chosen
-      one. Without cmux, the cmux kind says it couldn't find the cmux CLI.
+- [ ] cmux (only if a cmux build runs on your system): Settings → Where
+      Input Goes lists the workspaces; a prompt sent from PowerUp lands in
+      the chosen one. Without cmux, the cmux kind says it couldn't find the
+      cmux CLI.
 
 ### Activity panel checks
 
@@ -281,8 +285,8 @@ a throwaway workspace and close it afterwards.
 - [ ] Press L1 (Send Prompt Box) with words in the prompt box: the line
       says what was sent. Press it with the box empty: "the prompt box is
       empty" (in Remote Control: "pressed Enter in …").
-- [ ] The mic button, Ctrl+D and Settings → Buttons' **Test buttons** add
-      no lines. More than 20 presses keep the newest 20.
+- [ ] The mic button, Ctrl+D and **Test buttons** add no lines. More than 20
+      presses keep the newest 20.
 - [ ] In Remote Control, a press names the target ("cmux ws 3",
       "WindowsTerminal" or "frontmost"); a press that can't be delivered
       adds a "Remote Control · …" line in amber, naming the target the
@@ -294,8 +298,9 @@ a throwaway workspace and close it afterwards.
 
 ### Main window checks
 
-The window draws no chat (DESIGN v2.59): it shows the status, the Last
-reply card, the Activity feed and the prompt box.
+The window draws no chat (DESIGN v2.59, v2.72): it shows the status
+header, the device picture with the Selected button card, the Last reply
+card, the Activity feed and the prompt bar.
 
 - [ ] Send a prompt that takes a while. The card says **Replying…** and
       its text grows, with **Replay** off. When Claude is done it says
@@ -303,13 +308,13 @@ reply card, the Activity feed and the prompt box.
 - [ ] Click **Replay**: the reply is read again. While it speaks the
       button says **Stop**; click it and the voice stops. Neither adds an
       Activity line.
-- [ ] Turn off Speak Replies (the tray or Settings): the card says
-      "Spoken replies are off. Replay still reads it aloud.", and Replay
-      still reads it.
+- [ ] Turn off Speak Replies (the tray, Quick switches or Settings → Voice):
+      the card says "Spoken replies are off. Replay still reads it aloud.",
+      and Replay still reads it.
 - [ ] **New Session**: the card keeps the last reply, and Replay reads it.
-- [ ] Switch to Remote Control and back (Settings → Remote, or Toggle
-      Control Mode): each switch empties the card, and in Remote Control
-      it says the reply shows here once the hooks are installed.
+- [ ] Switch to Remote Control and back (Settings → Where Input Goes, or
+      Toggle Control Mode): each switch empties the card, and in Remote
+      Control it says the reply shows here once the hooks are installed.
 - [ ] A reply with `**bold**`, `` `code` `` and a link draws them; a
       long reply scrolls inside the card, and the Activity feed still
       has room on a small window.
@@ -322,7 +327,8 @@ reply card, the Activity feed and the prompt box.
 - [ ] Linux without `xdg-open` and `gio` on the `PATH` (a minimal box):
       clicking a link shows "Couldn't open the link: …" over the prompt box.
 - [ ] A DualSense over USB, then over Bluetooth (on Linux, with the udev
-      rule): the controller chip shows a battery percent within a moment,
+      rule): the status line and the pad's device chip show a battery
+      percent within a moment,
       a bolt while it charges, amber under 35% and red under 15%. Unplug
       it and plug it back in: the gauge never shows the old reading.
 - [ ] Windows, an Xbox pad (DESIGN v2.70): over USB the chip shows
@@ -343,6 +349,63 @@ reply card, the Activity feed and the prompt box.
       terminal fills the card with "From the Claude Code session in your
       terminal."
 
+### Device first window checks
+
+The window is built around the device, and Settings opens as a drawer on
+the right of it (DESIGN v2.72 K, ADR 0019). Run these on Windows 11, on one
+X11 and one Wayland desktop and, for the macOS lines, on macOS 14 and 26
+with the app launched as a bundle. Write down which system each answer is
+from.
+
+- [ ] Sizes. Windows and Linux: the window opens at 1100×680 and fits a
+      1366×768 screen with the taskbar; shrunk to 560×420 it is one column
+      with no sideways scrolling, and with a banner showing the page still
+      scrolls to everything. macOS: 1180×760 and 980×640; at 980 wide with
+      a registered device in the slot (six device chips) the chips wrap
+      under the status line and nothing is cut off.
+- [ ] The colours and the key states look like the design: a key with no
+      action has a dashed outline, and the focus ring has a gap between it
+      and the control.
+- [ ] Menus and pickers stay readable on the dark window: the macOS
+      pickers, WebView2's selects, and WebKitGTK's (also with a light GTK
+      theme).
+- [ ] Each footer entry under **Settings** (Devices, Voice, Where Input
+      Goes, Feedback, Plugins) opens its drawer, and so do ⌘, (macOS) and
+      Ctrl+, (Windows and Linux), on the last drawer you used. Escape, a
+      click on the dark area and **Done** close it. Escape while a Japanese
+      or Chinese input method is composing, or with an open panel, doesn't.
+      Tab stays inside the drawer and focus goes back to what opened it.
+      VoiceOver, Narrator and Orca announce a dialog. With reduced motion
+      on, the drawer doesn't slide.
+- [ ] macOS (do this on macOS 26): close the main window, then choose
+      **Settings…** in the app menu and press ⌘,: each reopens the window
+      with the drawer. The pad's Show Window reopens it with no drawer. Try
+      it once after the window was shown, and once on a launch that never
+      showed it. Type a listener port or a model cycle, press Escape (or
+      Done, the dark area, another drawer), open it again: the value was
+      kept.
+- [ ] An approval request while a drawer is open shows its banner at the
+      top of the drawer; Allow and Deny work with the mouse and with ✕/○.
+- [ ] With a real DualSense, the outline of its picture follows the light
+      bar, and stays grey with the light bar off or on a Mac that can't
+      drive it.
+- [ ] Test mode ends when you switch to the terminal, open a drawer,
+      minimise the window or hide it to the tray, but not when you open the
+      **What it does** menu (WebKitGTK, WebView2).
+- [ ] Every function once: Send, Enter and ⌘↩ (Ctrl+Enter), dictation;
+      Replay and Stop; Interrupt and New Session in the prompt bar; the
+      project chip opens the folder picker in one click; picking a device
+      chip leaves the controller in use alone; **Turn On** above the Keys
+      and Media Keys pictures; Send now (off in test mode); the input meter
+      runs only while Devices is open; opening Where Input Goes checks the
+      remote target again; the hooks and settings folder rows; Copy beside
+      the token.
+- [ ] Chinese, Japanese and Korean text shows in the right glyphs on
+      Windows and Linux. macOS: the status header sits in the title bar's
+      row, the window buttons clear the status dot and line up with the
+      header, dragging an empty part of the header moves the window, full
+      screen works, and the View menu has no Show Tab Bar.
+
 ### Profiles folder checks
 
 Your own profile files live in `%APPDATA%\PowerUp\Profiles` on Windows and
@@ -356,11 +419,11 @@ Your own profile files live in `%APPDATA%\PowerUp\Profiles` on Windows and
 - [ ] Drop a file with broken JSON in the folder and press **Rescan**: a
       row named after the file says "Didn't load: …" and its switch is off.
 - [ ] Drop a valid profile (the example in profiles.md) and press
-      **Rescan**: it gets a row "Profiles folder · <file>" and a tab in
-      Settings → Buttons with its `defaultMapping`. Change one control:
-      the others keep the file's actions. **Reset to Defaults** brings the
-      file's layout back.
-- [ ] Turn the file's profile off in Plugins: its Buttons tab goes.
+      **Rescan**: it gets a row "Profiles folder · <file>" and a device
+      chip in the main window with its `defaultMapping`. Change one
+      control: the others keep the file's actions. **Reset to Defaults**
+      brings the file's layout back.
+- [ ] Turn the file's profile off in Plugins: its device chip goes.
 - [ ] A file whose id is `xbox` is listed as not loaded, and the built-in
       Xbox profile stays on.
 
@@ -375,9 +438,9 @@ and `productID` 3302 there, or a `namePattern` of `Xbox Controller` for an
 Xbox pad.
 
 - [ ] Write a file with your pad's ids in `match` and `"element": "south"`
-      on a control mapped to Approve, then press **Rescan**: Settings →
-      Buttons says "Uses: <your file's name> — Matched <file> by vendor ID
-      …", and the bottom face button approves.
+      on a control mapped to Approve, then press **Rescan**: the line under
+      the picture says "Uses: <your file's name> — Matched <file> by vendor
+      ID …", and the bottom face button approves.
 - [ ] Pick **Other gamepad** in **Profile for this controller**: the line
       says "Picked by hand". Unplug the pad and plug it back in: the pick
       stays. Pick **Automatic**: the file applies again.
@@ -392,18 +455,21 @@ Read-back edits your Claude Code settings file, so look at it before and
 after (DESIGN v2.58). Test with a Claude Code session in a folder you
 don't mind changing, set as PowerUp's project folder.
 
-- [ ] Windows: extract the zip first. Settings → Remote → Read-back: the
-      dot is green, "Listener running on 127.0.0.1:48738".
-- [ ] **Install Claude Code Hooks**: the line says "Hooks installed", and
-      `%USERPROFILE%\.claude\settings.json` (Linux: `~/.claude/settings.json`)
-      has PowerUp's five `hook-relay` entries beside anything that was
-      there. A `settings.json.powerup-backup-1` holds the old file.
+- [ ] Windows: extract the zip first. Settings → Plugins → Local
+      Listener: the dot is green, "Listener running on 127.0.0.1:48738".
+      Settings → Where Input Goes → Claude Code Hooks (with the Remote
+      card picked) shows the same line, with **Local Listener ›** to get
+      back to it.
+- [ ] **Install Claude Code Hooks** (Where Input Goes): the line says "Hooks
+      installed", and `%USERPROFILE%\.claude\settings.json` (Linux:
+      `~/.claude/settings.json`) has PowerUp's five `hook-relay` entries
+      beside anything that was there. A `settings.json.powerup-backup-1`
+      holds the old file.
 - [ ] Start a new Claude Code session in the project folder, in Remote
-      Control mode, with a pad connected. Send a prompt: the light bar
-      goes amber and the pill says Claude is working. When Claude replies,
+      Control mode, with a pad connected. Send a prompt: the light bar goes
+      amber and the status word says Claude is working. When Claude replies,
       the reply is spoken and shown on the Last reply card, the bar goes
-      back, and the Activity feed says "Claude Code · <folder> →
-      finished".
+      back, and the Activity feed says "Claude Code · <folder> → finished".
 - [ ] Windows: do that once in Windows Terminal with Git Bash and once with
       `cmd` as the shell, if you can choose it. Say which shell your
       Claude Code ran the hook with, if you know.
@@ -411,9 +477,9 @@ don't mind changing, set as PowerUp's project folder.
       example `PowerUp (1)`), install again, and check a turn still lights
       the bar.
 - [ ] A session in another folder doesn't light the bar and isn't spoken.
-- [ ] Change **Port** to another number: the dot comes back green on the
-      new port, the line still says "Hooks installed", and
-      `settings.json` is unchanged (no new backup).
+- [ ] Change **Port** (Plugins → Local Listener) to another number: the dot
+      comes back green on the new port, the line still says "Hooks
+      installed", and `settings.json` is unchanged (no new backup).
 - [ ] Linux, AppImage: move the AppImage. Settings says "out of date".
       Install again: it says "Hooks installed", and the old path is gone
       from `settings.json`.
@@ -434,10 +500,10 @@ These check that Claude Code really reads its hooks from
 v2.71 I). Do them on Windows, Linux and, if you can, the Mac. Use an empty
 folder made for the test, for example `~/.claude-powerup-test`.
 
-- [ ] Settings → Remote → Read-back: **Claude Code settings folder** says
-      "Default (…)". **Choose…** shows dot-folders (on Linux, type the
-      path and click **Use This Folder** if the dialog hides them). Pick
-      the test folder: the note under the buttons names
+- [ ] Settings → Where Input Goes → Claude Code Hooks: **Claude Code
+      settings folder** says "Default (…)". **Choose…** shows dot-folders
+      (on Linux, type the path and click **Use This Folder** if the dialog
+      hides them). Pick the test folder: the note under the buttons names
       `<folder>/settings.json`, and no file changes yet.
 - [ ] **Install Claude Code Hooks**: `<folder>/settings.json` has
       PowerUp's entries, and your home `.claude/settings.json` is
@@ -447,10 +513,10 @@ folder made for the test, for example `~/.claude-powerup-test`.
       prompt: the light goes amber and the reply is spoken. Say whether it
       did, and on which system.
 - [ ] Linux: start PowerUp from a terminal where `CLAUDE_CONFIG_DIR` is
-      set to another folder. Read-back shows "Your terminal's
+      set to another folder. Claude Code Hooks shows "Your terminal's
       CLAUDE_CONFIG_DIR is …"; **Use It** picks it.
 - [ ] **Use Default**. If the test folder still has PowerUp's hooks,
-      Read-back says "Hooks are still in … (out of date there)".
+      Claude Code Hooks says "Hooks are still in … (out of date there)".
       **Remove From Old Folder**: only PowerUp's entries leave that file, a
       `settings.json.powerup-backup-N` is beside it, and the line goes
       away.
@@ -462,12 +528,12 @@ folder made for the test, for example `~/.claude-powerup-test`.
 A script can present itself as a controller (DESIGN v2.63). Run the fake
 pedal on Windows 11 and on Ubuntu (deb and AppImage), with PowerUp
 running: `python3 docs/examples/fake-pedal.py <token> [port]`. Copy the
-token from Settings → Remote → Read-back.
+token from Settings → Plugins → Local Listener.
 
 - [ ] The script prints a `welcome`, a `status`, a `session` and a
       `deviceState` with `"light":"#000000"`. Settings → Devices →
       Registered Devices lists Fake Pedal, and the Controller menu has it.
-      The status pill doesn't change: Automatic never picks it.
+      The status line doesn't change: Automatic never picks it.
 - [ ] Pick **Fake Pedal** in the Controller menu. The script prints a
       `deviceState` with the idle light (`#00ff33`).
 - [ ] Press Enter in the script (the pedal goes down), then Enter again.
@@ -493,10 +559,11 @@ with opencode and Node.js installed and logged in. The tests only ever
 run a scripted mock agent, so these are the only checks with real
 agents.
 
-- [ ] Settings → General → Harness → **ACP agent**, Agent **opencode**.
-      Send a prompt: the reply streams, the mode chip says "Built-in ·
-      opencode", and the header shows the model and, after the turn,
-      tokens instead of dollars.
+- [ ] Settings → Where Input Goes → Harness (with the Built-in card
+      picked) → **ACP agent**, Agent **opencode**. Send a prompt: the reply
+      streams, the status line ends "→ Built-in · opencode", and the
+      session strip shows the model and, after the turn, tokens instead of
+      dollars.
 - [ ] Agent **Claude Code (ACP bridge)** (npx). Ask for a file edit: the
       banner shows what it wants. Allow it once from the banner, and the
       next one with ✕ on the controller. Ask for `git reset --hard`: the

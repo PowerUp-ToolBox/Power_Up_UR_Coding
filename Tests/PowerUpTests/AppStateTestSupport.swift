@@ -93,7 +93,7 @@ final class AppStateTestEnvironment {
                       audioDevices: AudioDeviceStore? = nil,
                       transcriptStore: TranscriptStore? = nil,
                       clock: (any RemoteTurnClock)? = nil) -> AppState {
-        AppState(configStore: configStore ?? makeConfigStore(),
+        let app = AppState(configStore: configStore ?? makeConfigStore(),
                  controller: controller,
                  keySource: keySource ?? KeySourceService(tap: FakeKeyTap(), access: FakeInputMonitoringAccess(granted: false)),
                  mediaKeySource: mediaKeySource ?? KeySourceService(
@@ -114,6 +114,11 @@ final class AppStateTestEnvironment {
                  transcriptStore: transcriptStore,
                  clock: clock ?? ManualRemoteTurnClock(),
                  sideEffects: [])
+        // No window in a test: never fall back to firing the real app
+        // menu's Settings… item (DESIGN v2.72 F.6). A test that counts
+        // reopens injects its own.
+        app.reopenMainWindow = {}
+        return app
     }
 
     /// Parks the storage overrides in `TestSandbox.quarantine` (never back on

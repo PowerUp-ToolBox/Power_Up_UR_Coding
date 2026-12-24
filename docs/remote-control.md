@@ -20,9 +20,10 @@ etc.) all work the same way.
 
 ## Setting up Remote Control
 
-1. **Choose a target:** Open **Settings → Remote** and pick where PowerUp
-   should send input. There are three target kinds, and the top of the tab
-   always reminds you which two need a permission:
+1. **Choose a target:** Open **Settings → Where Input Goes**, pick the
+   **Remote** card under **Control Mode**, and pick where PowerUp should
+   send input under **Send To**. There are three target kinds, and the
+   **Target Kind** picker always says which two need a permission:
 
    - **cmux (no permission needed)** — the default, and the easiest option.
      PowerUp drives cmux over its own local control socket (the `cmux` CLI),
@@ -50,15 +51,17 @@ etc.) all work the same way.
      waits for you to press Enter yourself.
 
    If you pick an injection target (Terminal/specific app or Frontmost) and
-   Accessibility isn't granted yet, PowerUp doesn't wait for a failed send to
-   tell you: the **Accessibility** section in Settings → Remote shows an
-   "Access needed" state with a one-click **Switch to cmux** button (flips the
-   target back to cmux, no permission required), and the same warning appears
-   right in the **main window's top info bar** the moment you're in Remote mode
-   on an injection target without access — *"Remote typing needs Accessibility
-   — use cmux or grant access in Settings → Remote."* Grant access with the
-   **Grant Access** button, or open **System Settings → Privacy & Security →
-   Accessibility** and add PowerUp to the list manually.
+   Accessibility isn't granted yet, PowerUp doesn't wait for a failed send
+   to tell you: the **Accessibility** group in Settings → Where Input Goes
+   shows an "Access needed" state with a one-click **Switch to cmux** button
+   (flips the target back to cmux, no permission required), and the same
+   warning appears as a banner under the **main window's status header** the
+   moment you're in Remote mode on an injection target without access —
+   *"Remote typing needs Accessibility — use cmux or grant access in
+   Settings → Where Input Goes"*, with an **Open Where Input Goes** button.
+   Grant access with the **Grant Access** button, or open **System Settings
+   → Privacy & Security → Accessibility** and add PowerUp to the list
+   manually.
 
 2. **Install Claude Code hooks** (required for voice read-back): PowerUp needs
    to hear when Claude replies, so it installs a small hook into your
@@ -66,8 +69,8 @@ etc.) all work the same way.
    `settings.json` of the folder you choose, see
    [Another Claude Code settings folder](#another-claude-code-settings-folder))
    that sends replies to a local listener. Click
-   **Install Claude Code hooks** in the **Read-back** section of **Settings →
-   Remote**. This will:
+   **Install Claude Code Hooks** in the **Claude Code Hooks** group of
+   **Settings → Where Input Goes**. This will:
    - Create a numbered backup of your `settings.json` (e.g.
      `settings.json.powerup-backup-1`) in case you need to undo it.
    - Add hook definitions for the `Stop`, `UserPromptSubmit`,
@@ -77,23 +80,27 @@ etc.) all work the same way.
      chosen project folder (or a folder inside it) and ignores the rest; with
      no folder chosen it hears every session.
    - **Automatically start a local listener** on your machine (port 48738 by
-     default, token-authenticated) that receives those hooks and feeds replies
-     back to PowerUp for text-to-speech and the Last reply card.
+     default, token-authenticated) that receives those hooks and feeds
+     replies back to PowerUp for text-to-speech and the Last reply card. Its
+     port and token are in **Settings → Plugins → Local Listener** (the
+     **Local Listener ›** link beside its state line takes you there).
    - The listener is only accessible from your machine (`127.0.0.1`), and all
      requests are validated with an auth token generated and stored in your
      config.
-   - You can **uninstall the hooks** from the same tab at any time — it will
+   - You can **uninstall the hooks** from the same group at any time — it will
      remove only entries it added and preserve your other hook definitions
      verbatim.
    - A `settings.json` PowerUp can't read as UTF-8 JSON (a syntax error, or
      a file saved as UTF-16) is never touched: install and uninstall stop
      with a message instead.
 
-3. **Toggle mode**: Use the **Control Mode** picker in **Settings → Remote**
-   (Built-in / Remote), or map the **Toggle Built-in / Remote** action to a
-   controller button in **Settings → Buttons**. A mode chip in the top info bar
-   shows you which mode is active: "Built-in" or "Remote · cmux ws 11" (or app
-   name / frontmost).
+3. **Toggle mode**: Pick the **Built-in** or **Remote** card under
+   **Control Mode** in **Settings → Where Input Goes**, or map the **Toggle
+   Built-in / Remote** action to a controller button on the picture in the
+   main window. The end of the status line at the top of the window shows
+   which mode is active: "→ Built-in" or "→ Remote · cmux ws 11" (or app
+   name / frontmost), and **Presses go to** in Quick switches says the
+   same; click it to open Where Input Goes.
 
 ## How Remote Control works
 
@@ -138,8 +145,8 @@ etc.) all work the same way.
 - If the listener detects a reply from a session PowerUp is also running
   locally (unlikely, but possible), it filters it out to avoid echo.
 - **Check where a press went in the Activity feed.** The Activity feed
-  in the main window names the target of every press, the way the mode
-  chip does:
+  in the main window names the target of every press, the way the status
+  line does:
   `D-Pad Up · Send prompt → sent "Continue" to cmux ws 11`, or
   `Circle (○) · Interrupt → pressed Esc in cmux ws 11`, with the focused
   session after it when you've picked one. A delivery that fails later
@@ -157,9 +164,10 @@ connection"). To let PowerUp drive a cmux session:
 1. In cmux: **Settings → Automation → Socket control mode** → choose **Password**
    (recommended) or **Automation**. For Password mode, set a password.
 2. **Quit and reopen cmux** — this setting only takes effect on restart.
-3. In PowerUp: **Settings → Remote**, Target = **cmux**, and (Password mode) type
-   the same password into "cmux socket password". Click **Test connection** — it
-   should flip to "cmux is available" and list your workspaces.
+3. In PowerUp: **Settings → Where Input Goes**, Target Kind = **cmux**, and
+   (Password mode) type the same password into "cmux socket password". Click
+   **Test connection** — it should flip to "cmux is available" and list your
+   workspaces.
 
 If PowerUp instead says "cmux isn’t running", the cmux app is closed (its control
 socket doesn't exist yet): open cmux and click **Test connection** again. No
@@ -170,10 +178,10 @@ targets use keystroke injection instead and require Accessibility.)
 
 ## Accessibility & stable signing (persistent permissions)
 
-**If you only use cmux remote targets, you can ignore Accessibility entirely** —
-cmux drives the session over its own socket, so PowerUp never needs it. The
-"Access needed" note in Settings → Remote only applies to the *Frontmost App* and
-*Specific App* injection targets.
+**If you only use cmux remote targets, you can ignore Accessibility
+entirely** — cmux drives the session over its own socket, so PowerUp never
+needs it. The "Access needed" note in Settings → Where Input Goes only
+applies to the *Frontmost App* and *Specific App* injection targets.
 
 If you *do* want those app-injection targets, macOS needs an Accessibility grant —
 but there's a catch for a locally-built app: the default build is **ad-hoc signed**,
@@ -197,10 +205,10 @@ If you start Claude Code with `CLAUDE_CONFIG_DIR` set, it reads its
 settings, and its hooks, from that folder instead of `~/.claude`. PowerUp
 can't tell which folder your terminal uses: an app started from the Dock,
 Finder, the Start menu or a desktop launcher doesn't see your terminal's
-environment. So you tell it once, in **Settings → Remote → Read-back**
-(that Claude Code takes its hooks from `<CLAUDE_CONFIG_DIR>/settings.json`
-on every system is still being checked; see
-[community testing](community-testing.md)):
+environment. So you tell it once, in **Settings → Where Input Goes → Claude
+Code Hooks** (that Claude Code takes its hooks from
+`<CLAUDE_CONFIG_DIR>/settings.json` on every system is still being checked;
+see [community testing](community-testing.md)):
 
 - **Claude Code settings folder** shows the folder Install uses.
   "Default (~/.claude)" means Claude Code's home folder (on Windows
@@ -246,10 +254,10 @@ hint), the built-in session reads that folder instead.
 
 ## Windows and Linux
 
-The Windows and Linux app has Remote Control too. Open **Settings →
-Remote**, set **Control mode** to **Remote Control**, and pick a target
-kind. Each kind says under it whether it works on your system, and why
-not when it doesn't.
+The Windows and Linux app has Remote Control too. Open **Settings → Where
+Input Goes**, pick the **Remote** card under **Control Mode**, and pick a
+target kind under **Send To**. Each kind says under it whether it works on
+your system, and why not when it doesn't.
 
 | Target kind | Windows | Linux on X11 | GNOME or KDE on Wayland | Sway and other wlroots desktops |
 |---|---|---|---|---|
@@ -268,7 +276,8 @@ not when it doesn't.
   your terminal first, then press again. **A window or program** leaves
   PowerUp's own windows out of its search too.
 - **cmux** needs the `cmux` command on your PATH. PowerUp checks for it
-  when you open Settings → Remote (**Check cmux again** checks once more).
+  each time you open Settings → Where Input Goes (**Check cmux again**
+  checks once more).
   The cmux app itself is made for macOS; a port or the cmux TUI may work
   on Windows and Linux, but nobody has confirmed that its commands match
   yet. A `cmux.cmd` or `cmux.bat` is refused, because Windows would read
@@ -291,9 +300,11 @@ and session focus come back from Claude Code's hooks, as on the Mac.
 Without the hooks your words, dictation and buttons still reach the
 session; you just read the replies there.
 
-1. Open **Settings → Remote → Read-back**. The dot should be green with
-   "Listener running on 127.0.0.1:48738". PowerUp listens only on your own
-   computer, so the Windows firewall never asks.
+1. Open **Settings → Where Input Goes** with the **Remote** card picked.
+   In **Claude Code Hooks** the dot should be green with "Listener running
+   on 127.0.0.1:48738" (**Local Listener ›** opens its port and token in
+   Settings → Plugins). PowerUp listens only on your own computer, so the
+   Windows firewall never asks.
 2. Click **Install Claude Code Hooks**. This is the only thing in PowerUp
    that edits Claude Code's settings file, `settings.json` in the
    **Claude Code settings folder** shown just above the button. By
@@ -318,7 +329,7 @@ never waits for it. If PowerUp isn't running, the hook does nothing and
 says nothing. That is on purpose: a hook must never get in Claude's way.
 The relay reads its port and token from `hook-relay.json`, in
 `%LOCALAPPDATA%\PowerUp` on Windows and `~/.local/share/PowerUp` on Linux.
-Settings → Remote → Read-back shows the token with a Copy button, for
+Settings → Plugins → Local Listener shows the token with a Copy button, for
 scripts that use the [PowerUp protocol](protocol.md); there is no Copy curl
 Test there.
 
@@ -335,7 +346,8 @@ Things to know:
     would change those characters. Move PowerUp somewhere without them.
 - **Only the remote session's folder counts.** As on the Mac, PowerUp keeps
   only sessions in your project folder or a folder inside it.
-- **Using `CLAUDE_CONFIG_DIR`?** Choose the same folder in Read-back, as
+- **Using `CLAUDE_CONFIG_DIR`?** Choose the same folder in Claude Code
+  Hooks, as
   [Another Claude Code settings folder](#another-claude-code-settings-folder)
   explains. PowerUp never reads the variable on its own.
 - **WSL sessions aren't heard.** Their hooks live in the Linux home inside
@@ -350,17 +362,17 @@ If something goes wrong there:
 
 - **The dot is red.** The line next to it says why. "Port 48738 is already
   in use" means another program, or another user's PowerUp on Linux, holds
-  the port: pick another **Port** in Read-back. Hooks already installed
-  follow the new port; the settings file isn't touched. On Windows
-  PowerUp holds its port exclusively, so no other program can share it
-  while PowerUp listens. A port Windows keeps for itself (the ranges
-  Hyper-V, WSL or Docker reserve) also reads "already in use"; pick
-  another **Port** there too.
+  the port: pick another **Port** in Settings → Plugins → Local Listener.
+  Hooks already installed follow the new port; the settings file isn't
+  touched. On Windows PowerUp holds its port exclusively, so no other
+  program can share it while PowerUp listens. A port Windows keeps for
+  itself (the ranges Hyper-V, WSL or Docker reserve) also reads "already in
+  use"; pick another **Port** there too.
 - **Settings says "out of date".** You moved PowerUp, or an older install
   is missing an event. Click **Install Claude Code Hooks** again.
-- **The light never goes amber.** Check that Control mode is Remote
-  Control, that the session runs in your project folder, and that you
-  started it after installing the hooks.
+- **The light never goes amber.** Check that Control Mode is Remote,
+  that the session runs in your project folder, and that you started it
+  after installing the hooks.
 
 - **Not sure where a press went?** Look at the **Activity** feed under the
   Last reply card: each press says what it typed and into which target, and
@@ -373,7 +385,8 @@ If something goes wrong there:
 - **Nothing types on Wayland.** Accept your desktop's dialog the first
   time. If you said no, the next press asks again.
 - **The target kind you want says "unavailable here".** On Sway, use cmux,
-  or turn on the virtual keyboard in Settings → Remote → On This Desktop.
+  or turn on the virtual keyboard in Settings → Where Input Goes → On This
+  Desktop.
 
 ## Troubleshooting Remote Control
 
@@ -384,10 +397,10 @@ closes mid-turn. Three layers of recovery:
 
 1. **Right now:** press **Interrupt** (○) or **Reject** — both hard-reset the
    turn state. Toggling Built-in/Remote does too.
-2. If the status line in **Settings → Remote → Read-back** says *"out of date
-   — reinstall"*, click **Install Claude Code hooks**: older installs are
-   missing the `SessionEnd` hook, which is exactly what clears the state when
-   a session dies without replying.
+2. If the hooks line in **Settings → Where Input Goes → Claude Code Hooks**
+   says *"out of date — reinstall"*, click **Install Claude Code Hooks**:
+   older installs are missing the `SessionEnd` hook, which is exactly what
+   clears the state when a session dies without replying.
 3. As a last resort, a turn with no hook activity for 15 minutes expires on
    its own, counted from its last sign of life (a tool call or a "Claude
    needs your attention" notification counts). (Long-running turns can legitimately exceed this — the light may
@@ -408,20 +421,21 @@ to get the heartbeat event added. When a session that never replied goes away, t
 "Claude session ended before replying." and the Activity feed shows
 "session ended".
 
-**Text isn't appearing in the target app (keystroke injection).** This requires
-Accessibility permission — open **Settings → Remote → Accessibility** and make
-sure "Grant Access" worked. Or check **System Settings → Privacy & Security →
-Accessibility** manually; PowerUp should be in the list. After you add it,
-switch back to PowerUp and try again.
+**Text isn't appearing in the target app (keystroke injection).** This
+requires Accessibility permission — open **Settings → Where Input Goes →
+Accessibility** and make sure "Grant Access" worked. Or check **System
+Settings → Privacy & Security → Accessibility** manually; PowerUp should be
+in the list. After you add it, switch back to PowerUp and try again.
 
 **You're sending text but not hearing voice replies.** Check:
-1. Look at the status dot in **Settings → Remote → Read-back** — does it say
+1. Look at the listener's state in **Settings → Plugins → Local Listener**
+   (also shown in Where Input Goes → Claude Code Hooks) — does it say
    "Listener running"? If not, the listener isn't bound; click **Install
    Claude Code Hooks** again to restart it. If Settings says the port is
-   already in use, another program holds it: PowerUp tries again three
-   times (after 2, 4 and 6 seconds) and then stays stopped, so pick a
-   different port in **Settings → Remote**; PowerUp points the installed
-   hook script at the new port itself.
+   already in use, another program holds it: PowerUp tries again three times
+   (after 2, 4 and 6 seconds) and then stays stopped, so pick a different
+   port in **Settings → Plugins → Local Listener**; PowerUp points the
+   installed hook script at the new port itself.
 2. Are the hooks actually installed? The status line next to the buttons
    should say "Hooks installed". If it says "Hooks not installed", click
    **Install Claude Code Hooks**; if it says "out of date — reinstall", the
@@ -432,13 +446,13 @@ switch back to PowerUp and try again.
    remote traffic should interfere, but a strict localhost firewall could.
 
 **Test the listener directly** (for debugging): the **Token** row in
-**Settings → Remote → Read-back** shows the token (with a Copy button), and
-**Copy curl Test** puts a ready-made test command on the clipboard. It looks
-like this:
+**Settings → Plugins → Local Listener** shows the token (with a Copy
+button), and **Copy curl Test** puts a ready-made test command on the
+clipboard. It looks like this:
 
 ```sh
 curl -s -X POST \
-  -H "X-PowerUp-Token: <token from Settings → Remote → Read-back>" \
+  -H "X-PowerUp-Token: <token from Settings → Plugins → Local Listener>" \
   --data '{"hook_event_name":"Stop","last_assistant_message":"hello"}' \
   http://127.0.0.1:48738/event
 ```

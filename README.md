@@ -11,8 +11,11 @@ Prefer to check your words before they go out? Hold the other trigger and
 dictate into the prompt box instead, then edit and send when you're happy.
 The controller's light bar and haptics mirror what your Claude session is
 doing, so you always know at a glance whether it's idle, listening, thinking,
-or speaking. PowerUp's window is not a chat: it shows the status, where your
-input goes, Claude's last reply, what each button did, and a small prompt box.
+or speaking. PowerUp's window is not a chat. It is built around your device:
+the status and where your input goes at the top, a picture of the controller
+you click to change a button, Claude's last reply, what each button did, a
+small prompt box, and Settings drawers that open from the bottom of the
+window.
 
 On macOS it is a native SwiftUI app (no Xcode project required to build it —
 just Swift Package Manager); on Windows and Linux it is a Tauri app built on
@@ -74,7 +77,8 @@ loop with Claude:
 
 Everything else — approve (✕), interrupt (○), quick prompts on the D-pad,
 cycling model/effort/permission mode on the sticks and touchpad — builds on
-that loop, and every button is remappable in **Settings → Buttons**. The full
+that loop, and every button is remappable: click it on the controller's
+picture in the main window. The full
 default mapping table is in **[Buttons & controls](docs/controls.md)**.
 
 No controller handy? The same loop runs from the keyboard: **⌘D** dictates

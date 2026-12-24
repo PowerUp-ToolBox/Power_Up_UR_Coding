@@ -10,7 +10,11 @@ struct PowerUpApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("PowerUp") {
+        // A WindowGroup with an id, not a Window scene (which would quit the
+        // app when closed): Settings… reopens it with `openWindow(id:)`
+        // (DESIGN v2.72 F.6). The title bar is hidden; the status header
+        // leaves room for the traffic lights.
+        WindowGroup("PowerUp", id: "main") {
             MainView()
                 .frame(minWidth: 980, minHeight: 640)
                 .environmentObjects(appState)
@@ -19,8 +23,16 @@ struct PowerUpApp: App {
                     appState.startSessionIfNeeded()
                 }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
         .commands {
+            // There is no Settings scene: Settings… opens the drawer in the
+            // main window, reopening the window first when it was closed.
+            CommandGroup(replacing: .appSettings) {
+                SettingsMenuItem()
+                    .environmentObject(appState)
+            }
+
             CommandGroup(replacing: .newItem) {
                 Button("New Claude Session") {
                     appState.newSession()
@@ -59,15 +71,10 @@ struct PowerUpApp: App {
                 .disabled(!appState.canAcceptInput && !appState.isPTTActive)
             }
         }
-
-        Settings {
-            SettingsView()
-                .environmentObjects(appState)
-        }
     }
 }
 
-private extension View {
+extension View {
     /// Injects `AppState` plus every service it owns, so any view can observe the
     /// one object it actually cares about instead of the whole app state.
     @MainActor
