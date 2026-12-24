@@ -198,6 +198,15 @@ and it exits quietly when PowerUp isn't running. Installed into Claude
 Code's settings file only by Install Claude Code Hooks.
 _Avoid_: hook script (on Windows and Linux), webhook, callback
 
+**Claude Code settings folder**:
+The folder whose `settings.json` Install Claude Code Hooks writes into:
+Claude Code's home folder (`~/.claude`, on Windows `%USERPROFILE%\.claude`)
+unless the person chose another in Settings → Remote → Read-back (the
+`claudeConfigDir` setting). `CLAUDE_CONFIG_DIR` is only ever a hint for it,
+never read as the choice. Moving it reports hooks left in the old folder
+as out of date there; it never moves them.
+_Avoid_: config dir, Claude home (when a chosen folder is meant)
+
 **Core**:
 The logic of PowerUp written once, as a library every OS app compiles in:
 intents, mappings, slots, harness adapters, sessions, configuration, the
