@@ -107,10 +107,32 @@ _Avoid_: capture mode, capture-only mode, dry run, preview mode
 **Activity feed**:
 The in-memory list of the last 20 presses, each with its control, its
 action, what it did and where it went (the harness or the remote target),
-and in remote mode the statuses Claude Code's hooks report. It is never
-stored or sent. The transcript is the conversation; the feed is what the
-buttons did.
+in remote mode the statuses Claude Code's hooks report, and the errors
+made while no press was open (a session error, a microphone that failed).
+It is never stored or sent. The transcript is the conversation, kept on
+disk; the feed is what the buttons did and what went wrong. The main
+window shows it, always open.
 _Avoid_: log, history (the transcript is the history), event list
+
+**Last reply card**:
+The main window's card that shows exactly what Replay Last Reply would
+speak: the newest built-in reply, or the focused remote session's Stop
+reply. While a built-in turn streams it shows the live text, titled
+"Replying…". Its button is Replay, or Stop while PowerUp speaks.
+_Avoid_: chat, reply view, reply bubble
+
+**Prompt box**:
+The main window's small field (one to three lines) where typed and
+dictated words wait to be sent: Dictate to Prompt Box puts words in it and
+Send Prompt Box sends it. It is not a chat: nothing it sends is drawn.
+_Avoid_: composer, chat box, input bar
+
+**Transcript**:
+Every note of a project's conversation (what was sent, replies, tool
+lines, system notes and errors), kept in memory and in a per-project file
+on disk; on macOS each new entry is also sent to protocol clients. The
+main window doesn't draw it (ADR 0015).
+_Avoid_: chat, scrollback, conversation view
 
 **Built-in mode**:
 The control mode in which PowerUp runs the harness itself. The same name on

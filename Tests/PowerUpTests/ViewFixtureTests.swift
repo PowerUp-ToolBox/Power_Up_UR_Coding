@@ -142,4 +142,32 @@ final class ViewFixtureTests: XCTestCase {
                                            actionName: input.actionName)
         }
     }
+
+    func testLastReplyCardTable() throws {
+        struct Input: Decodable {
+            let controlMode: String; let reply: String?; let live: String
+            let working: Bool; let speaking: Bool; let ttsEnabled: Bool
+        }
+        struct Replay: Decodable, Equatable { let label: String; let intent: String; let enabled: Bool; let help: String }
+        struct Expected: Decodable, Equatable {
+            let title: String; let body: String?; let replying: Bool
+            let empty: String?; let caption: String?; let replay: Replay
+        }
+        try play("last-reply-card.json", Input.self, Expected.self) { input in
+            let card = ViewLogic.lastReplyCard(controlMode: input.controlMode, reply: input.reply, live: input.live,
+                                               working: input.working, speaking: input.speaking,
+                                               ttsEnabled: input.ttsEnabled)
+            // The Swift button carries the Intent itself; the table names it.
+            let intent: String
+            switch card.replay.intent {
+            case .replayLastReply: intent = "replayLastReply"
+            case .stopSpeaking: intent = "stopSpeaking"
+            default: intent = "other"
+            }
+            return Expected(title: card.title, body: card.body, replying: card.replying, empty: card.empty,
+                            caption: card.caption,
+                            replay: Replay(label: card.replay.label, intent: intent, enabled: card.replay.enabled,
+                                           help: card.replay.help))
+        }
+    }
 }

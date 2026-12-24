@@ -1,12 +1,12 @@
-// The window (#171, DESIGN v2.37): renders the state from view.js and
-// sends commands over Tauri IPC. Text is only ever set as textContent, so
-// a reply can never become markup. No socket, no fetch: the CSP allows
-// IPC only.
+// The window (#171, DESIGN v2.37; v2.59 for the main pane): renders the
+// state from view.js and sends commands over Tauri IPC. Text is only ever
+// set as textContent, so a reply can never become markup. No socket, no
+// fetch: the CSP allows IPC only. The window draws no transcript: the Last
+// reply card, the activity feed and the prompt box.
 import {
-  emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, headerChips,
+  emptyState, fromSnapshot, reduce, statusLabel, headerChips,
   canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
-  mergeDictation, emptyTranscriptPrompt, shortcutFor, inlineMarkdown, toolParts, timeString,
-  activityRows,
+  mergeDictation, shortcutFor, inlineMarkdown, activityRows, lastReplyCard, replyCardInput,
 } from './view.js';
 import { initSettings, openSettings, refreshSettings, showDownload, showInputLevel, showTestMode } from './settings.js';
 
@@ -43,60 +43,34 @@ function markdown(text) {
   });
 }
 
-const NOTE_ICONS = { system: 'ⓘ', error: '⚠' };
+/** The Last reply card (DESIGN v2.59 B): what Replay would speak, or the
+ * live text while a turn streams, and its Replay/Stop button. Hidden while
+ * the project bar stands in for it (built-in mode with no folder). */
+let drawnReply = null;
 
-/** One transcript entry, drawn as its kind (macOS `TranscriptBubble`). */
-function bubble(entry) {
-  const kind = bubbleKind(entry.kind);
-  const item = element('li', `entry ${kind}`);
-  item.dataset.id = entry.id;
-  if (kind === 'tool') {
-    const { name, detail } = toolParts(entry.text);
-    const row = element('div', 'tool-row');
-    row.append(element('span', 'tool-icon', '⚙'), element('span', 'tool-name', name));
-    if (detail !== null) {
-      const shown = element('span', 'tool-detail', detail);
-      shown.title = detail;
-      row.append(shown);
-    }
-    item.append(row);
-    return item;
+function renderReply() {
+  const card = lastReplyCard(replyCardInput(state));
+  const builtInWithoutFolder = !state.status?.projectDir && state.status?.controlMode !== 'remote';
+  $('reply').hidden = builtInWithoutFolder;
+  $('reply').classList.toggle('replying', card.replying);
+  $('reply-title').textContent = card.title;
+  const body = $('reply-body');
+  body.hidden = card.body === null;
+  // Redrawn only when the text changes, so a long reply keeps its scroll.
+  if (card.body !== drawnReply) {
+    drawnReply = card.body;
+    body.replaceChildren(...(card.body === null ? [] : markdown(card.body)));
+    if (card.replying) body.scrollTop = body.scrollHeight;
   }
-  if (kind === 'system' || kind === 'error') {
-    const note = element('div', 'note');
-    note.append(element('span', 'note-icon', NOTE_ICONS[kind]), element('span', '', entry.text));
-    item.append(note);
-    return item;
-  }
-  const column = element('div', 'column');
-  const body = element('div', 'bubble');
-  if (kind === 'assistant') body.append(...markdown(entry.text));
-  else body.textContent = entry.text;
-  column.append(body);
-  if (entry.date) {
-    const time = element('time', 'time', timeString(entry.date));
-    time.dateTime = new Date(entry.date * 1000).toISOString();
-    column.append(time);
-  }
-  if (kind === 'assistant') item.append(element('span', 'avatar', '✦'));
-  item.append(column);
-  return item;
-}
-
-function renderEntries() {
-  const list = $('entries');
-  const shown = list.children.length;
-  const fits = shown <= state.entries.length
-    && [...list.children].every((child, index) => child.dataset.id === state.entries[index].id);
-  if (!fits) list.replaceChildren();
-  for (const entry of state.entries.slice(fits ? shown : 0)) list.append(bubble(entry));
-  $('empty').hidden = state.entries.length > 0 || state.live !== '';
-}
-
-function renderLive() {
-  const live = $('live');
-  live.hidden = state.live === '';
-  $('live-text').replaceChildren(...markdown(state.live));
+  $('reply-empty').hidden = card.empty === null;
+  $('reply-empty').textContent = card.empty ?? '';
+  $('reply-caption').hidden = card.caption === null;
+  $('reply-caption').textContent = card.caption ?? '';
+  const action = $('reply-action');
+  action.textContent = card.replay.label;
+  action.title = card.replay.help;
+  action.disabled = !card.replay.enabled;
+  action.dataset.intent = card.replay.intent;
 }
 
 function renderStatus() {
@@ -165,15 +139,11 @@ function renderActivity() {
 }
 
 function render() {
-  const transcript = $('transcript');
-  const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
-  renderEntries();
-  renderLive();
+  renderReply();
   renderStatus();
   renderPermission();
   renderVoice();
   renderActivity();
-  if (atBottom) transcript.scrollTop = transcript.scrollHeight;
 }
 
 let noticeTimer = null;
@@ -216,6 +186,11 @@ function wire() {
     else if (shortcut === 'sendDraft') submitPrompt();
     else if (shortcut === 'openSettings') openSettings();
   });
+  // The same intents as the pad's Replay and Stop Speaking.
+  $('reply-action').addEventListener('click', () => {
+    const name = $('reply-action').dataset.intent;
+    if (name === 'replayLastReply' || name === 'stopSpeaking') intent(name);
+  });
   $('interrupt').addEventListener('click', () => intent('interrupt'));
   $('new-session').addEventListener('click', () => intent('newSession'));
   $('permission-allow').addEventListener('click', () => send({ type: 'answerPermission', allow: true }));
@@ -235,7 +210,6 @@ function wire() {
 }
 
 async function start() {
-  $('empty-prompt').textContent = emptyTranscriptPrompt();
   wire();
   initSettings(tauri, send);
   await tauri.event.listen('ui-event', ({ payload }) => {

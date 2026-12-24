@@ -84,16 +84,23 @@ stale), PowerUp automatically retries once as a fresh session.
 
 ## Transcript history
 
-The transcript survives relaunch: entries are saved per project (as JSON Lines
-under `~/Library/Application Support/PowerUp/transcripts/`), and when PowerUp
-starts — or you switch project folders — the recent history of that project is
-restored into the window, marked with "Earlier conversation restored". Since
-sessions resume via `--resume`, that means you see the conversation you're
-resuming, not an empty window.
+The transcript (what you sent, replies, tool lines, notes and errors) is still
+saved per project, as JSON Lines under
+`~/Library/Application Support/PowerUp/transcripts/` (on Windows and Linux,
+in the app's data folder; see [Windows and Linux](windows-linux.md)). When
+PowerUp starts — or you switch project folders — the recent history of that
+project is loaded again, marked with "Earlier conversation restored".
 
-History is a local convenience: about the last 200 entries are restored, files
+The main window no longer draws it (ADR 0015): it shows only the
+[Last reply card](controls.md#the-last-reply-card) and the Activity feed. On a
+Mac, each new entry is still sent to the local protocol clients you allowed
+in; the restored history is not, and the Windows and Linux app sends
+protocol clients no transcript. Since sessions resume via `--resume`, Claude
+still remembers the conversation you're resuming.
+
+History is a local convenience: about the last 200 entries are loaded, files
 are trimmed to the newest 2,000 entries automatically, and deleting the
-`transcripts` folder (or any file in it) simply clears the scrollback — see
+`transcripts` folder (or any file in it) simply clears it — see
 [Privacy](privacy.md) for the full data story.
 
 ## Cost display

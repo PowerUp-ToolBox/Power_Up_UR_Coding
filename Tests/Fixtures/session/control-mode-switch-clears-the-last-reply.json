@@ -1,0 +1,58 @@
+{
+  "formatVersion": 1,
+  "name": "control-mode-switch-clears-the-last-reply",
+  "description": "A built-in turn's reply is kept for Replay until the person switches to remote mode, which blanks it. A terminal's Stop reply is then kept, and switching back to built-in mode blanks it too. A switch with no reply kept changes nothing.",
+  "reason": "The last reply belongs to the session it came from. Kept across a switch, the Last reply card would show PowerUp's own reply under the caption for the terminal session (or the reverse), the remote card would never say that it needs PowerUp's hooks, and Replay would speak a session the buttons no longer drive.",
+  "source": "DESIGN.md v2.59 B (the card shows what Replay speaks; a control-mode switch blanks it); SessionMachine::sync_control_mode",
+  "verifiedBy": ["swift", "rust"],
+  "config": {
+    "harnessKind": "claude",
+    "controlMode": "builtin",
+    "project": true
+  },
+  "script": [
+    { "call": "startSessionIfNeeded", "reason": "App launch." },
+    {
+      "harnessEvent": { "type": "sessionReady", "sessionID": "session-1", "model": "claude-sonnet-4-5" },
+      "reason": "The CLI's system/init."
+    },
+    { "call": "sendUserText", "text": "Run the tests.", "reason": "A built-in turn." },
+    {
+      "harnessEvent": { "type": "turnCompleted", "resultText": "Done, tests pass.", "costUSD": 0.01, "isError": false, "detail": "success" },
+      "reason": "PowerUp's own session replies.",
+      "expect": { "lastAssistantReply": "Done, tests pass." }
+    },
+    {
+      "intent": "toggleControlMode",
+      "reason": "Built-in → remote: the built-in reply is not the terminal's.",
+      "expect": { "lastAssistantReply": "" }
+    },
+    {
+      "hookEvent": { "type": "stop", "sessionID": "session-term", "cwd": "$project", "text": "Pushed the branch." },
+      "reason": "The terminal session replies.",
+      "expect": { "lastAssistantReply": "Pushed the branch." }
+    },
+    {
+      "intent": "toggleControlMode",
+      "reason": "Remote → built-in: the terminal's reply is not PowerUp's.",
+      "expect": { "lastAssistantReply": "" }
+    },
+    {
+      "intent": "toggleControlMode",
+      "reason": "Built-in → remote with nothing kept: there is no reply to blank, so none is sent."
+    }
+  ],
+  "expect": {
+    "lastAssistantReply": "",
+    "transcript": [
+      { "kind": "system", "text": "Session started (claude-sonnet-4-5)" },
+      { "kind": "user", "text": "Run the tests." },
+      { "kind": "system", "text": "Remote control mode — buttons and voice now drive your existing Claude session." },
+      { "kind": "assistant", "text": "Pushed the branch." },
+      { "kind": "system", "text": "Built-in session mode — PowerUp runs its own Claude session again." },
+      { "kind": "system", "text": "Remote control mode — buttons and voice now drive your existing Claude session." }
+    ],
+    "injectorCalls": [],
+    "errorShown": false
+  }
+}

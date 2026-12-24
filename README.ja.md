@@ -10,7 +10,9 @@ PowerUp は PS5 の DualSense コントローラーを
 られます。送信前に文面を確認したい？ もう一方のトリガーを押しながらプロンプト
 欄へ音声入力し、編集して、納得できたら送信すればOK。コントローラーのライトバー
 とハプティクスが Claude セッションの状態を映すので、いま待機中か、聞き取り中か、
-思考中か、読み上げ中かはひと目で分かります。
+思考中か、読み上げ中かはひと目で分かります。PowerUp のウィンドウはチャット画面では
+ありません。状態、入力の送り先、Claude の最新の返答、各ボタンが何をしたか、そして
+小さなプロンプト欄を表示します。
 
 macOS では SwiftUI 製のネイティブアプリです（ビルドに Xcode プロジェクトは
 不要——Swift Package Manager だけで完結します）。Windows と Linux では、同じ
@@ -27,7 +29,7 @@ Rust コアの上に作った Tauri アプリです。
 | Windows 10 / 11 | Releases ページの `PowerUp-<version>-windows-x64.zip` | [はじめに（Windows）](docs/getting-started-windows.md) |
 | Linux（X11 / Wayland） | Releases ページの `.deb` または `.AppImage` | [はじめに（Linux）](docs/getting-started-linux.md) |
 
-Windows と Linux では、会話、音声入力、読み上げ、コントローラーが使え、
+Windows と Linux では、プロンプト欄、最新の返答カード、音声入力、読み上げ、コントローラーが使え、
 リモートコントロールでほかのアプリに入力し、Claude Code のフックで状態を
 読み返せます（hook read-back）。違いはすべて
 [対応表](docs/parity.md)にまとめています。

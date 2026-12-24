@@ -1,0 +1,407 @@
+{
+  "description": "The main window's Last reply card (DESIGN v2.59, ADR 0015, #267): what it shows, its empty text, its caption and its Replay/Stop button. Input is {controlMode, reply, live, working, speaking, ttsEnabled}: reply is what Replay Last Reply would speak (macOS AppState.lastAssistantReply, Tauri Runtime::last_reply), live the streamed text, working and speaking the status pill's thinking and speaking. Expected is {title, body, replying, empty, caption, replay: {label, intent, enabled, help}}.",
+  "function": "ViewLogic.lastReplyCard(controlMode:reply:live:working:speaking:ttsEnabled:) (Tauri: lastReplyCard) — input {controlMode, reply, live, working, speaking, ttsEnabled}, expected {title, body, replying, empty, caption, replay}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testLastReplyCardTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two cards saying the same thing. The Swift runner compares the button's intent by its name.",
+  "cases": [
+    {
+      "name": "built-in, idle, no reply yet",
+      "input": {
+        "controlMode": "builtin",
+        "reply": null,
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "Claude's replies show here, and are read aloud.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "A fresh window says where replies will show and that they are spoken; Replay has nothing to read."
+    },
+    {
+      "name": "built-in, working, nothing streamed yet",
+      "input": {
+        "controlMode": "builtin",
+        "reply": null,
+        "live": "",
+        "working": true,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "Claude is working — the reply shows here when it's done.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "While a first turn runs and no text has streamed, the card says the reply is coming rather than looking idle."
+    },
+    {
+      "name": "built-in, streaming live text",
+      "input": {
+        "controlMode": "builtin",
+        "reply": null,
+        "live": "Looking at the **tests**",
+        "working": true,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Replying…",
+        "body": "Looking at the **tests**",
+        "replying": true,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Replay works once this reply is done"
+        }
+      },
+      "reason": "The streamed text shows as it arrives, titled Replying…, and Replay is off: it would read the previous reply, not this one."
+    },
+    {
+      "name": "built-in, a finished reply",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "All 12 tests pass.",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "All 12 tests pass.",
+        "replying": false,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": true,
+          "help": "Read the last reply aloud again"
+        }
+      },
+      "reason": "The card shows exactly what Replay Last Reply would speak, and its button replays it."
+    },
+    {
+      "name": "a new turn keeps the previous reply until text streams",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "All 12 tests pass.",
+        "live": "",
+        "working": true,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "All 12 tests pass.",
+        "replying": false,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": true,
+          "help": "Read the last reply aloud again"
+        }
+      },
+      "reason": "Until the new turn streams anything the card keeps what Replay would speak, so it never blinks empty."
+    },
+    {
+      "name": "streaming while a previous reply is kept",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "All 12 tests pass.",
+        "live": "Now fixing",
+        "working": true,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Replying…",
+        "body": "Now fixing",
+        "replying": true,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Replay works once this reply is done"
+        }
+      },
+      "reason": "Live text wins over the kept reply while working, and Replay waits for the turn to end."
+    },
+    {
+      "name": "speaking shows Stop",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "All 12 tests pass.",
+        "live": "",
+        "working": false,
+        "speaking": true,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "All 12 tests pass.",
+        "replying": false,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Stop",
+          "intent": "stopSpeaking",
+          "enabled": true,
+          "help": "Stop reading aloud"
+        }
+      },
+      "reason": "While PowerUp reads aloud the button stops it, through the same Stop Speaking intent as the pad."
+    },
+    {
+      "name": "live text while speaking is not shown",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "All 12 tests pass.",
+        "live": "stale",
+        "working": false,
+        "speaking": true,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "All 12 tests pass.",
+        "replying": false,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Stop",
+          "intent": "stopSpeaking",
+          "enabled": true,
+          "help": "Stop reading aloud"
+        }
+      },
+      "reason": "The card follows the status pill: only thinking shows live text (macOS used claude.state before; this is the same rule on both apps)."
+    },
+    {
+      "name": "spoken replies off",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "Done.",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": false
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "Done.",
+        "replying": false,
+        "empty": null,
+        "caption": "Spoken replies are off. Replay still reads it aloud.",
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": true,
+          "help": "Read the last reply aloud again"
+        }
+      },
+      "reason": "With Speech off a reply is not read aloud on its own, but Replay is not gated by that setting, so the caption says both."
+    },
+    {
+      "name": "remote, no reply yet",
+      "input": {
+        "controlMode": "remote",
+        "reply": null,
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "In remote mode the card fills from the Stop hook, so it says that the hooks are needed."
+    },
+    {
+      "name": "remote, a focused session's reply",
+      "input": {
+        "controlMode": "remote",
+        "reply": "Pushed the branch.",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "Pushed the branch.",
+        "replying": false,
+        "empty": null,
+        "caption": "From the Claude Code session in your terminal.",
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": true,
+          "help": "Read the last reply aloud again"
+        }
+      },
+      "reason": "A remote reply says where it came from, since PowerUp did not run that session."
+    },
+    {
+      "name": "remote with spoken replies off",
+      "input": {
+        "controlMode": "remote",
+        "reply": "Pushed the branch.",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": false
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "Pushed the branch.",
+        "replying": false,
+        "empty": null,
+        "caption": "Spoken replies are off. Replay still reads it aloud.",
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": true,
+          "help": "Read the last reply aloud again"
+        }
+      },
+      "reason": "The Speech-off caption wins over the terminal caption: it changes what happens next."
+    },
+    {
+      "name": "a whitespace reply is none",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "  \n\t",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "Claude's replies show here, and are read aloud.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "Replay refuses a blank reply, so the card shows none and the button is off."
+    },
+    {
+      "name": "whitespace live text falls back to the reply",
+      "input": {
+        "controlMode": "builtin",
+        "reply": "Done.",
+        "live": "  \n",
+        "working": true,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": "Done.",
+        "replying": false,
+        "empty": null,
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": true,
+          "help": "Read the last reply aloud again"
+        }
+      },
+      "reason": "A stream that has sent only whitespace is not a reply yet; the kept reply stays."
+    },
+    {
+      "name": "remote right after a switch from built-in",
+      "input": {
+        "controlMode": "remote",
+        "reply": "",
+        "live": "",
+        "working": false,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "A control-mode switch blanks the last reply (the core's SetLastReply(\"\"), DESIGN v2.59 B), so a built-in reply never shows under the terminal caption and the hooks sentence shows instead."
+    },
+    {
+      "name": "remote ignores working with no body",
+      "input": {
+        "controlMode": "remote",
+        "reply": null,
+        "live": "",
+        "working": true,
+        "speaking": false,
+        "ttsEnabled": true
+      },
+      "expected": {
+        "title": "Last reply",
+        "body": null,
+        "replying": false,
+        "empty": "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks.",
+        "caption": null,
+        "replay": {
+          "label": "Replay",
+          "intent": "replayLastReply",
+          "enabled": false,
+          "help": "Nothing to replay yet"
+        }
+      },
+      "reason": "Remote mode has no live text; the hooks sentence stays while a remote turn runs."
+    }
+  ]
+}

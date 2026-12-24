@@ -277,6 +277,61 @@ fn a_remote_press_names_the_target_and_a_failed_job_is_its_own_line() {
         "Remote Control · cmux ws 11 → Couldn't find the cmux CLI."
     );
     assert_eq!(activity_events(&events)[0]["entries"][0]["kind"], "failure");
+    assert_eq!(
+        lines(&runtime).len(),
+        3,
+        "the job's Error note makes no second failure line (DESIGN v2.59 F)"
+    );
+}
+
+/// DESIGN v2.59 F: the window draws no transcript, so an Error note made
+/// while no press is open is its own failure line, naming where input goes.
+#[test]
+fn an_error_outside_a_press_is_a_failure_line() {
+    let mut runtime = runtime("error-note", |_| {});
+    let missing = format!("/powerup-no-such-folder-{}", std::process::id());
+    let events = command(
+        &mut runtime,
+        json!({"type": "adoptProject", "path": missing.clone()}),
+    );
+    let expected = format!("Claude Code · {missing} isn't a folder PowerUp can open.");
+    assert_eq!(lines(&runtime), std::slice::from_ref(&expected));
+    let feed = activity_events(&events);
+    assert_eq!(feed.len(), 1, "{events:?}");
+    assert_eq!(feed[0]["entries"][0]["kind"], "failure");
+    assert_eq!(feed[0]["entries"][0]["line"], expected.as_str());
+
+    let mut runtime = remote("error-note-remote");
+    command(
+        &mut runtime,
+        json!({"type": "adoptProject", "path": missing.clone()}),
+    );
+    assert_eq!(
+        lines(&runtime),
+        [format!(
+            "cmux ws 11 · {missing} isn't a folder PowerUp can open."
+        )],
+        "remote mode names the remote target, not the harness"
+    );
+}
+
+/// An error inside a press is that press's result, not a second line; an
+/// error at launch (here: the ACP agent can't start) is a line of its own.
+#[test]
+fn a_press_error_is_its_result_and_a_launch_error_its_own_line() {
+    let mut runtime = runtime("error-press", |config| {
+        config.harness_kind = String::from("acp");
+    });
+    let launched = lines(&runtime);
+    assert_eq!(launched.len(), 1, "{launched:?}");
+    assert!(launched[0].starts_with("opencode (ACP) · "), "{launched:?}");
+    tap(&mut runtime, "dpadUp");
+    let after = lines(&runtime);
+    assert_eq!(after.len(), 2, "{after:?}");
+    assert!(
+        after[0].starts_with("D-Pad Up · Send prompt → "),
+        "{after:?}"
+    );
 }
 
 #[test]

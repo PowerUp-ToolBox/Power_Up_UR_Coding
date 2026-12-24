@@ -852,6 +852,98 @@ fn the_focus_chip_names_the_focused_session() {
     assert_eq!(chip["remoteFocus"], "project");
 }
 
+/// DESIGN v2.59: a focused remote session's Stop reply reaches the Last
+/// reply card (a `lastReply` event and the snapshot); an unfocused one's
+/// stays out of it, as it stays out of Replay.
+#[test]
+fn only_the_focused_sessions_stop_reaches_the_last_reply_card() {
+    let sandbox = Sandbox::new("card");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    ready(&mut runtime, &sockets);
+    let project = sandbox.project();
+    let inside = Path::new(&project).join("api");
+    std::fs::create_dir_all(&inside).unwrap_or_else(|e| panic!("{e}"));
+    let api = inside.to_string_lossy().into_owned();
+    post(
+        &mut runtime,
+        &sockets,
+        TOKEN,
+        hook("UserPromptSubmit", &project, json!({"prompt": "x"})),
+    );
+    post(
+        &mut runtime,
+        &sockets,
+        TOKEN,
+        hook(
+            "UserPromptSubmit",
+            &api,
+            json!({"prompt": "y", "session_id": "term-2"}),
+        ),
+    );
+    connect_pad(&mut runtime);
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "dualsense", "control": "options",
+               "action": {"kind": "cycleFocus"}}),
+    );
+    for pressed in [true, false] {
+        runtime
+            .controllers
+            .events
+            .push_back(ControllerEvent::Control {
+                device: PAD.to_owned(),
+                control: String::from("options"),
+                pressed,
+            });
+        runtime.poll();
+    }
+    let focus = runtime.status().remote_focus;
+    let (focused, unfocused) = match focus.as_deref() {
+        Some("api") => (("term-2", api.clone()), ("term-1", project.clone())),
+        Some(_) => (("term-1", project.clone()), ("term-2", api.clone())),
+        None => panic!("no focus was set"),
+    };
+
+    let (_, events) = post(
+        &mut runtime,
+        &sockets,
+        TOKEN,
+        hook(
+            "Stop",
+            &unfocused.1,
+            json!({"last_assistant_message": "Not mine.", "session_id": unfocused.0}),
+        ),
+    );
+    assert!(
+        events.iter().all(|event| event["type"] != "lastReply"),
+        "an unfocused reply stays out of the card: {events:?}"
+    );
+    assert_eq!(runtime.last_reply(), "");
+
+    let (_, events) = post(
+        &mut runtime,
+        &sockets,
+        TOKEN,
+        hook(
+            "Stop",
+            &focused.1,
+            json!({"last_assistant_message": "Pushed the branch.", "session_id": focused.0}),
+        ),
+    );
+    let card: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "lastReply")
+        .collect();
+    assert_eq!(
+        card,
+        [&json!({"type": "lastReply", "text": "Pushed the branch."})],
+        "{events:?}"
+    );
+    let snapshot = serde_json::to_value(runtime.snapshot()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(snapshot["lastReply"], "Pushed the branch.");
+}
+
 #[test]
 fn the_loopback_listener_delivers_a_real_post() {
     let sandbox = Sandbox::new("loopback");

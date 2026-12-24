@@ -122,9 +122,17 @@ final class AppState: ObservableObject {
 
     // MARK: - Published state
 
+    /// The conversation, kept (at most `maxTranscriptEntries`), saved per
+    /// project by `TranscriptStore` and sent to protocol clients as it grows.
+    /// The window doesn't draw it (DESIGN v2.59, ADR 0015).
     @Published private(set) var transcript: [TranscriptEntry] = []
     @Published private(set) var status: AppStatus = .noController
+    /// What Replay Last Reply speaks, and what the window's Last reply card
+    /// shows (DESIGN v2.59): the newest built-in reply, or the focused remote
+    /// session's Stop reply. Only the session replaces it.
     @Published private(set) var lastAssistantReply: String?
+    /// The built-in turn's reply as it streams; the Last reply card shows it
+    /// while Claude is working.
     @Published private(set) var liveAssistantText: String = ""
     @Published private(set) var isPTTActive: Bool = false
 
@@ -140,9 +148,10 @@ final class AppState: ObservableObject {
     /// it directly.
     @Published private(set) var remoteTurnActive: Bool = false
 
-    /// Text of the main window's prompt box. It lives here rather than in the
-    /// view so dictation (`.pushToTalkDraft`) and the keyboard write to the same
-    /// place, and so a controller button can send it (`.sendDraft`).
+    /// Text of the main window's prompt box (a field of one to three lines,
+    /// DESIGN v2.59). It lives here rather than in the view so dictation
+    /// (`.pushToTalkDraft`) and the keyboard write to the same place, and so a
+    /// controller button can send it (`.sendDraft`).
     @Published var draftText: String = ""
 
     /// The activity feed (DESIGN v2.57): what the last presses did and where
@@ -1630,7 +1639,10 @@ final class AppState: ObservableObject {
            let entry = CoreBridge.activityDeliveryFailed(target: target, message: trimmed) {
             recordActivity(entry)
         }
-        appendEntry(.error, trimmed.isEmpty ? "Couldn't reach the remote session." : trimmed)
+        // The delivery failure is already its line (or the press's result),
+        // so the note makes no second one.
+        appendEntry(.error, trimmed.isEmpty ? "Couldn't reach the remote session." : trimmed,
+                    errorLine: false)
         errorHaptic()
         updateStatus()
     }
@@ -1791,7 +1803,7 @@ final class AppState: ObservableObject {
                 appendEntry(kind, text)
             case .showProjectTranscript(let projectDir, let restoreHistory):
                 // Transcript history is per project: switch the store over and
-                // swap the window's scrollback for the new project's history.
+                // swap the kept list for the new project's history.
                 transcriptStore.setProject(projectDir)
                 if restoreHistory {
                     transcript = []
@@ -1871,12 +1883,21 @@ final class AppState: ObservableObject {
 
     // MARK: - Transcript
 
-    private func appendEntry(_ kind: TranscriptEntry.Kind, _ text: String) {
+    /// Appends one note to the transcript. An Error note made while no press
+    /// is open is also its own failure line in the activity feed (DESIGN
+    /// v2.59 F), since the window draws no transcript; `errorLine: false` is
+    /// for a remote delivery failure, which records its own line.
+    private func appendEntry(_ kind: TranscriptEntry.Kind, _ text: String, errorLine: Bool = true) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         // The one place a press's notes are gathered (execute's
         // appendTranscript arm comes through here).
         gatherActivity(.noted(kind, trimmed))
+        if kind == .error, errorLine, activitySteps == nil,
+           let line = CoreBridge.activityErrorNote(target: activityTarget(), remoteMode: isRemoteMode,
+                                                   message: trimmed) {
+            recordActivity(line)
+        }
         let entry = TranscriptEntry(kind: kind, text: trimmed)
         transcript.append(entry)
         transcriptStore.append(entry)
@@ -1887,7 +1908,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Replaces the window's scrollback with the stored history of the current
+    /// Replaces the kept transcript with the stored history of the current
     /// project (newest entries, oldest first), topped with a marker so it's
     /// obvious where the earlier conversation ends. The marker is deliberately
     /// NOT persisted — it's set directly instead of going through

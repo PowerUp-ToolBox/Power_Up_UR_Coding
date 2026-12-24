@@ -121,7 +121,7 @@ Turn on **Test buttons** (under the tabs in Settings → Buttons) to see what
 each control does before you rely on it. While it's on:
 
 - **Nothing is sent.** Presses don't reach Claude, nothing records, the pad
-  doesn't rumble and nothing is added to the conversation. **Send now**
+  doesn't rumble and nothing is added to the transcript file. **Send now**
   is off too.
 - The control you hold lights up, in the picture and in the list. Hold R2
   and then L2 and both light, as they would mid-recording.
@@ -142,9 +142,9 @@ it's on; only button presses are tested.
 
 ### Seeing what a press did
 
-The **Activity** card in the sidebar, under Controls (on Windows and
-Linux, the **Activity** panel above the prompt box), lists the last 20
-presses, newest first, each as *control · action → what happened*:
+The **Activity** feed in the main window, under the Last reply card and
+always open (on every system), lists the last 20 presses, newest first,
+each as *control · action → what happened*:
 
 - `R2 Trigger · Talk → sent "Run the tests" to Claude Code`
 - `L2 Trigger · Dictate → put "fix the flaky test" in the prompt box`
@@ -157,8 +157,27 @@ presses, newest first, each as *control · action → what happened*:
   nothing to send
 
 A hold's line appears when its recording ends. The mic button, the
-keyboard shortcuts and test mode add no lines. The feed is kept only
-while PowerUp runs (see [Privacy](privacy.md#the-activity-feed)).
+keyboard shortcuts and test mode add no lines. An error that no press
+caused (a refused send from the prompt box, a Claude turn that ended with
+an error, a microphone that failed) is a line of its own, in amber, such
+as `Claude Code · No Claude session is running. …`; in Remote Control
+mode it names the remote target instead. The feed is kept only while
+PowerUp runs (see [Privacy](privacy.md#the-activity-feed)).
+
+### The Last reply card
+
+Above the feed, the **Last reply** card shows exactly what **Replay Last
+Reply** would read aloud: Claude's newest reply in built-in mode, or the
+focused session's reply in Remote Control mode. While Claude is still
+writing, it shows the text so far, titled **Replying…**. Its button is
+**Replay** (the same as a Replay Last Reply press), or **Stop** while
+PowerUp is speaking (the same as Stop Speaking). Like every on-screen
+button it adds no Activity line. The card keeps the last reply after New
+Session and a project switch, because Replay does. Switching the control
+mode (built-in ↔ Remote Control) empties it, and Replay with it: that reply
+came from the session you just left. After a relaunch it is empty until the
+next reply. Earlier replies and tool lines aren't shown:
+they are in the [transcript file](configuration.md#transcript-history).
 
 The **All Buttons…** button under the
 Controls card (left sidebar) opens a full cheat-sheet sheet listing every
@@ -179,8 +198,8 @@ what's where.
 
 ## The three core controls
 
-Once your controller is paired, three buttons cover the whole conversational
-loop with Claude:
+Once your controller is paired, three buttons cover the whole voice loop
+with Claude:
 
 - **L2 — dictate to the prompt box.** Hold, speak, release; your words land
   in the prompt box for review. Nothing is sent yet.
@@ -412,7 +431,7 @@ keyboard:
   restarts.
 - **Cycle Project** *(unmapped by default — assign it in Settings → Buttons)*
   — steps through your recent project folders. **Each folder is its own
-  conversation**: its transcript history swaps in and its own session resumes,
+  conversation**: its transcript file swaps in and its own session resumes,
   so you can bounce between several pieces of work from the pad. Folders join
   the recent list whenever you pick them with the folder picker (kept in
   Settings → General → Project, up to 8).
@@ -420,8 +439,10 @@ keyboard:
   several Claude sessions are running (cmux workspaces, background agents),
   every reply is spoken by default. Focus steps through **All → each active
   session → All**; with a focus set, only that session is read aloud, buzzes,
-  and drives the amber light — everything else still logs (folder-prefixed)
-  in the transcript. The focused folder shows as an amber chip in the top bar.
+  drives the amber light and fills the Last reply card — everything else
+  still logs (folder-prefixed) in the transcript file, and its "finished"
+  shows in the Activity feed. The focused folder shows as an amber chip in
+  the top bar.
 - **Cycle Permission Mode** — advances through `acceptEdits → plan →
   default → acceptEdits…` and applies live. `bypassPermissions` is
   deliberately left out of this cycle — a stray button press should never
@@ -429,14 +450,14 @@ keyboard:
   in Settings → General if you want it.
 
 Each cycle announces what changed as a spoken phrase (e.g. "Effort: high")
-when TTS is on, and always logs a note in the transcript. The current
+when TTS is on, and always logs a note in the transcript file. The current
 model, effort, and permission mode are also shown live as capsule chips in
 the **top info bar** — the strip across the top of the window, above the
-transcript, that also shows the controller's name/battery and the session
-status pill — so a controller-driven change is visible at a glance and
-updates the instant it happens. If the CLI rejects a change, PowerUp reverts
-the setting and shows an error in the transcript rather than leaving the app
-and the session out of sync.
+Last reply card, that also shows the controller's name/battery and the
+session status pill — so a controller-driven change is visible at a glance
+and updates the instant it happens. If the CLI rejects a change, PowerUp
+reverts the setting and shows the error in the Activity feed rather than
+leaving the app and the session out of sync.
 
 ## Interrupting Claude
 
