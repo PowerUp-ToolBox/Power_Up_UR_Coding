@@ -110,8 +110,10 @@ Six things have to be decided:
   keyboard hints card) and toolbar go. The pairing steps move into
   Settings → Devices and the picture's notice; the summary is replaced by
   the key styling and the list mode. ⇧⌘D is then in the mic's help and
-  the Voice menu, ⌘↩ in the prompt field's placeholder, and ⌘N only in
-  the File menu (the New Session button could carry it in its help).
+  the Voice menu, ⌘↩ in the prompt field's placeholder, and ⌘N in the
+  File menu and the New Session button's help ("Start a fresh Claude
+  session with an empty context (⌘N)"). On Windows and Linux the New
+  Session button's title says "(Ctrl+N)".
 - On Windows and Linux the window reads Settings whenever it changes, not
   only while the overlay is open. The runtime keeps the microphone list
   instead of listing it for every read (DESIGN v2.72 H).
