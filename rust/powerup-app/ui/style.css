@@ -392,7 +392,7 @@ button.chip-choose:hover { background: var(--pu-warn-bg); color: var(--pu-text-s
 .picture-frame { display: flex; justify-content: center; }
 .picture { display: block; width: 100%; max-width: 582px; height: auto; max-height: 390px; overflow: visible; }
 /* Opaque, so the shell drawn over the grips hides their tops. */
-.picture-body { fill: var(--pu-device-body); stroke: var(--pu-control-border); stroke-width: 1.5; transition: stroke 0.15s; }
+.picture-body { fill: var(--pu-device-body); stroke: var(--pu-control-border); stroke-width: 1.5; }
 /* The light bar's colour, only while the slot's DualSense shows one. */
 .picture-col[data-live=ready] .picture-body { stroke: var(--pu-ready); }
 .picture-col[data-live=listening] .picture-body { stroke: var(--pu-listening); }
@@ -679,7 +679,7 @@ button.footer-entry[aria-current=page] { background: var(--pu-text); color: var(
   border-left: 1px solid var(--pu-card-border);
   animation: drawer-in 160ms ease-out;
 }
-@keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes drawer-in { from { transform: translateX(32px); } to { transform: none; } }
 .drawer-head { flex: none; padding: 20px 24px 14px; border-bottom: 1px solid var(--pu-divider); }
 .drawer-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .drawer-words { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

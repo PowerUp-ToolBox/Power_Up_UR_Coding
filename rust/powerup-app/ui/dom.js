@@ -134,26 +134,34 @@ export function byKey(root, key) {
 
 /** What a focused element blocks a redraw for (DESIGN v2.72 F.3): a text
  * or number box being typed in, a prompt box, or a select (a redraw would
- * close its popup). */
-const BLOCKS_REDRAW = 'input[type=text], input[type=number], input[type=search], textarea[data-key], select';
+ * close its popup), and a slider being dragged. */
+const BLOCKS_REDRAW = 'input[type=text], input[type=number], input[type=search], textarea[data-key], select, input[type=range]';
+
+/** A select or slider that has just reported its change: its popup is
+ * closed and its drag is over, so the redraw that change asks for may run
+ * while it keeps the focus (the rows that depend on it show at once). */
+const RELEASES_ON_CHANGE = 'select, input[type=range]';
 
 /**
  * A render root (DESIGN v2.72 F.3): `draw()` rebuilds what the root
  * shows. A redraw is skipped while a focused element inside the root is
- * one that blocks it; the skipped redraw runs on the next `focusout` from
+ * one that blocks it (unless it is a select or slider whose change asked
+ * for this redraw); the skipped redraw runs on the next `focusout` from
  * the root. Focus goes back to the element with the same `data-key`
  * inside this root only, and the root's scroll is kept.
  */
 export function renderRoot(root, draw, scroller = root) {
   let stale = false;
+  let released = null;
   const redraw = () => {
     const active = document.activeElement;
     const focused = active && active !== document.body && root.contains(active) ? active : null;
-    if (focused?.matches(BLOCKS_REDRAW)) {
+    if (focused?.matches(BLOCKS_REDRAW) && focused !== released) {
       stale = true;
       return false;
     }
     stale = false;
+    released = null;
     const key = focused?.dataset?.key ?? null;
     const top = scroller.scrollTop;
     draw();
@@ -161,6 +169,12 @@ export function renderRoot(root, draw, scroller = root) {
     if (key) byKey(root, key)?.focus({ preventScroll: true });
     return true;
   };
+  root.addEventListener('change', (event) => {
+    if (event.target?.matches?.(RELEASES_ON_CHANGE)) released = event.target;
+  });
+  root.addEventListener('focusin', (event) => {
+    if (event.target !== released) released = null;
+  });
   root.addEventListener('focusout', () => {
     if (!stale) return;
     // After the focus has moved, so the new focus is known.
