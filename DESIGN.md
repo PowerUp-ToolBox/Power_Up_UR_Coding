@@ -2014,7 +2014,9 @@ before. Pinned by `StatusDerivationTests`.
   25D5087f, macOS 14 SDK build) — the monitor runs first, so that path is
   never reached. Clicking the menu items still works normally. ⌘↩ through
   the monitor mirrors the composer's gate (`canAcceptInput`).
-- **Opening Settings (normative)**: `AppState.openSettingsWindow()` is the
+- **Opening Settings (normative)** (**superseded by v2.72 F.6**: no
+  Settings scene; Settings is a drawer in the main window and the menu item
+  is only the route back to a closed main window): `AppState.openSettingsWindow()` is the
   ONLY route — the gear button and the monitor's ⌘, both call it. It fires
   the app menu's own "Settings…" item (found by its "," key equivalent)
   via `sendAction(action, to: item.target, from: item)`. Probe-verified on
@@ -2031,7 +2033,9 @@ before. Pinned by `StatusDerivationTests`.
   parameter so the *idle* tooltip can say "dictate into the remote session"
   in remote mode (`isRemoteDraft` only exists once a capture runs).
 - **Sidebar (MainView.swift)**: a small `KeyboardHintsCard` (⌘D, ⇧⌘D, ⌘↩,
-  ⌘N) under the Controls card, always visible.
+  ⌘N) under the Controls card, always visible. (**Superseded by v2.72 A.5**:
+  no sidebar; the chords are in the prompt field's placeholder, the mic's
+  help and the menus.)
 - Copy: `PTTIndicator` help/accessibility now describes click-to-dictate
   (and "click again to stop" while active); `EmptyTranscriptCard` and
   `PairingHintCard` mention the mic button and ⌘D so a controller-less
@@ -8004,6 +8008,9 @@ The Windows and Linux hand checks are in `docs/community-testing.md`
 
 # v2.59 addendum — The main window without the chat: last-reply card, prompt box, activity (#267)
 
+(**v2.72 / ADR 0019 place these parts in the Device first window**; what
+they show and do is kept.)
+
 Issue #267, ADR 0015; no spec step. It closes decision #258. It builds on
 v2.57 (the activity feed) and v2.58 (hook read-back in the Tauri app, so a
 remote Stop reaches the card on every OS). It supersedes the MainView
@@ -10403,3 +10410,608 @@ place it only sends `SettingsChanged`. macOS: `AppState.setClaudeSettingsFolder(
    and on GNOME and KDE.
 3. Start PowerUp from a terminal that sets `CLAUDE_CONFIG_DIR` on Linux:
    the hint shows, and Use It picks it.
+
+# v2.72 addendum — The Device first window (ADR 0019, #294, #295)
+
+Issues #294 (Windows and Linux) and #295 (macOS), ADR 0019; no spec step.
+It builds on ADR 0015 and v2.59 (the main window), v2.54–v2.55 (the
+picture and test mode), v2.58 (read-back), v2.61 (the pad profile) and
+v2.64 (the battery gauge). **The change:** both main windows are built
+around the device, with the button editor always on screen, and Settings
+opens as a drawer inside the main window. macOS has no Settings scene.
+Settings → Remote and → General become one section, **Where Input Goes**;
+the listener moves to **Plugins → Local Listener**; Buttons is no longer a
+section. No config key, core picture data, session behaviour or protocol
+message changes. The IPC gains one field (H.3). Six view tables are new
+and one changes (J). No dependency is new.
+
+**It supersedes**, where they place things (their content, order and
+rules are kept unless this addendum says otherwise):
+
+- the base "Modules: MainUI / SettingsUI" text: the look sentence, the
+  `TabView`, and Buttons embedding `MappingView`;
+- v1.3 B (the main window's look; v1.3 C's stale-chip rule is kept);
+- ADR 0015 Decision 1 and v2.59 A (the order of the main window), B.6's
+  place for the card (its 200-character cap is kept), G and I.1;
+- v2.6 C "Opening Settings" (the Settings scene, `openSettingsWindow()`
+  and its menu-item `sendAction`) and "KeyboardHintsCard always visible".
+  The v2.6 C keyboard delivery rule (an NSEvent local monitor performs
+  every chord; menu shortcuts are display only) is **kept** and extended
+  in F;
+- v2.7 §B and v2.29 A (the tab placement; their content order is kept as
+  drawer groups);
+- v2.37 E, v2.39 C, v2.40 C and v2.51 B (the Tauri overlay, the ⚙ button
+  and its tabs);
+- v2.41 B's placement (its menus and Reset to Defaults are kept in the
+  Selected button card);
+- v2.53 A's placement and lifecycle (the meter now runs in the Devices
+  drawer, H.1);
+- v2.54 A/B's placement, the "HStack" line and the profile tab row (now
+  the device chips). "Plain shapes only: no product art" and each
+  control's own Button with its accessibility label are kept;
+- v2.55 C/D's test strip placement and v2.55 E's off triggers (H.4 adds to
+  them; v2.55's meaning is kept);
+- v2.56 F (the cmux workspace list is refreshed on each opening of Where
+  Input Goes);
+- v2.58 E (Tauri reads Settings at start and on every change, H.3; the
+  read-back rows are split between Where Input Goes and Plugins, G);
+- v2.60 E (the Profiles folder header moves into Plugins → Profiles);
+- v2.61 F (the pad-profile line sits under the picture);
+- v2.62 D and v2.63 E (their rows move into Devices; their order is kept);
+- v2.64 A's placement (the controller chip's gauge moves to the status
+  line and the device chip; `batteryGauge` itself is kept);
+- v2.65 E and v2.66 E (kept inside the Devices drawer);
+- v2.67 G (the harness rows move into Where Input Goes → Harness);
+- v2.71 E (the folder rows move into Where Input Goes → Claude Code Hooks).
+
+**v2.42 C (the font stack) is kept.**
+
+**A. The window** (both apps; ADR 0019 Decision 1).
+
+Top to bottom:
+
+1. **Status header.**
+   - The status dot (10px), the pinned `statusLabel` word (`role=status`,
+     `aria-live=polite` on Tauri; an accessibility label on macOS), and
+     one line from `statusLine` (J). The line is the controller chip's
+     name, then " · " and the battery words while the slot's controller
+     is connected and reports any, then " → " and the mode chip's label.
+     The tooltip (Tauri `title`, macOS `.help`) is the controller chip's
+     help, so the pinned-away note and the pairing pointer stay reachable.
+     The mode chip's help is the tooltip of the target part.
+   - The dot is the status's colour; while an approval request waits it
+     is `pending`: the working colour with a 2px ring in `text` around it
+     (a cue that is not colour alone). No controller is `none`, drawn as a
+     hollow ring in dot-idle.
+   - **Device chips** from `deviceChips` (J): one per shown profile (the
+     list the editor showed as tabs: Tauri `shownProfiles`, macOS
+     `shownMappingProfiles` plus the registered profile in the slot), in
+     that order. They are a `radiogroup` (Tauri `role=radiogroup` with
+     `role=radio`, `aria-checked`, roving tabindex and arrow keys; macOS a
+     row of buttons with `.isSelected` and the chip's `name` as the
+     accessibility label). A chip picks only the picture the editor shows;
+     it never changes the Controller slot. The chip's dot is `live`
+     (ready colour), `idle` (dot-idle, filled) or `off` (a hollow ring in
+     control-border). Only the in-use controller's chip shows a battery:
+     the whole battery gauge (fill, tint, bolt, "Wired", help) as v2.64
+     draws it, 22×10.
+   - Tauri computes `connected` from `UiControllerChoice.profile` (H.3):
+     a profile is connected when a connected choice names it. macOS
+     computes it from `ControllerService`'s connected controllers'
+     resolved profiles. `unavailable` is Linux's "can't be used here"
+     state for the keys profiles (`linuxKeys` / `linuxMediaKeys`), always
+     false on macOS and Windows.
+2. **Session strip.** The `headerChips` entries other than `mode` and
+   `controller`, in their pinned order and with their pinned ids: project,
+   focus, model, effort, permission, cost. `headerChips` is unchanged.
+   Hidden when it has no entries. The **project chip** opens the folder
+   picker in one click (Tauri `tauri.dialog.open({directory: true})`,
+   macOS the existing `NSOpenPanel` of `ProjectPickerButton`). With no
+   project it is always shown, amber, reading "Choose Project Folder…" (in
+   both modes, as macOS's toolbar button is today).
+3. **Banners**, full width, in the warning style (warn background, warn
+   border, warn text); a destructive request has a listening-red border.
+   The permission banner keeps its ids (`#permission`,
+   `#permission-title`, `#permission-detail`, `#permission-allow`,
+   `#permission-deny`), roles and pinned text. macOS's
+   `RemoteAXWarningBanner` takes the same style and gains an "Open Where
+   Input Goes" button. While a drawer is open the permission banner moves
+   into it (F.4).
+4. **Two columns** in a centred area at most 1180 wide that scrolls:
+   the **picture column** (C) at `flex: 0 1 582px`, at least 300 wide, and
+   the **aside** at `flex: 1 1 300px`, at most 380 wide, with a 28 gap. The
+   aside holds, in order: the Selected button card (C), Quick switches
+   (D), the Last reply card (pinned ids and text; the Tauri
+   `#project-bar` or macOS `NoProjectCard` takes its place when there is
+   no project, as today) and the activity feed card (pinned
+   `activityRows`). Below 958 wide (macOS points; Tauri CSS px) the aside
+   stacks under the picture column in the same order.
+5. **Prompt bar**, full width and always visible: Tauri `#notice`,
+   `#voice-banner`, `#mic`, `#prompt`, `#interrupt`, `#new-session` and
+   `#send`, ids kept. macOS: the transcript banner, the mic, the one-to-
+   three-line field, Interrupt and New Session (moved from the toolbar)
+   and Send. The keyboard hints card is gone; its chords are in the
+   field's placeholder ("Type or dictate — ⌘↩ sends") and the mic's help
+   ("⌘D dictates, ⇧⌘D talks"), and in the menus.
+6. **Footer nav**: a visible label "Settings", then the five entries of
+   `SETTINGS_SECTIONS` / `ViewLogic.settingsSections` (J) in order:
+   Devices, Voice, Where Input Goes, Feedback, Plugins. Tauri
+   `nav#more-settings` with `aria-label="Settings"`; macOS an `HStack` of
+   plain buttons with the label. The open section's entry is marked
+   (`aria-current="page"`, macOS `.isSelected`).
+7. **Toast**: Tauri's `#notice` is drawn as a bottom-centre toast and keeps
+   its 2.5 s timer. macOS gets no new toast.
+
+**Sizes.**
+
+- Tauri: default 1100×680 (it fits a 1366×768 screen with a taskbar and a
+  title bar), minimum 560×420. One window; the CSP and capabilities don't
+  change.
+- macOS: `WindowGroup("PowerUp", id: "main")` (not a `Window` scene, which
+  quits the app when closed), default 1180×760, minimum 980×640,
+  `.windowStyle(.hiddenTitleBar)` with `Theme.window` under
+  `.ignoresSafeArea()`. The toolbar and the sidebar are removed. The header
+  leaves 78pt on the left for the traffic lights.
+
+**B. Tokens.** System fonts only: Tauri the v2.42 C stack at 14px, mono
+`ui-monospace, "Cascadia Mono", Menlo, monospace` at 12px; macOS
+`.system(...)`. No network font. Tauri CSS `--pu-<name>`; Swift `Theme`
+members. The first commit in each app aliases the old names to the new
+values (CSS variables; `Theme` members; `SettingsPalette` forwards to
+`Theme` and is then deleted). `Theme.markdown` (pinned by
+`reply-markdown.json`) and `Theme.symbol(for:)` are kept.
+
+| Token | Value | Swift `Theme` | Use |
+|---|---|---|---|
+| window | `#111316` | `window` | window, header, footer, prompt bar, inputs |
+| drawer | `#16181D` | `drawer` | drawer panel |
+| card | `#1B1E23` | `card` | cards, rows, wells |
+| divider | `#23262C` | `divider` | header and footer rules (decorative) |
+| device-body | `#23272E` | `deviceBody` | picture body |
+| hover | `#262A31` | `hover` | hover; key with no action |
+| card-border | `#2C3037` | `cardBorder` | card borders, separators (decorative), meter track |
+| key-mapped | `#2E333B` | `keyMapped` | key with an action; glyph chip |
+| control-border | `#6B717A` | `controlBorder` | inputs, selects, secondary buttons, toggle-off track, body stroke, off dot |
+| key-border | `#7A808A` | `keyBorder` | key border, battery outline, radio ring |
+| dot-idle | `#80868B` | `dotIdle` | idle dot, no-controller dot |
+| text | `#F2F2F2` | `text` | primary text |
+| text-strong | `#FFFFFF` | `textStrong` | knob, text on accent |
+| text-pill | `#E6E8EB` | `textPill` | starter pills, list action text |
+| text-muted | `#C4C8CE` | `textMuted` | footer nav, idle chip text, mono |
+| text-2 | `#A3A8B0` | `textSecondary` | hints, labels, captions |
+| accent | `#2F6FEB` | `accent` | primary button, toggle on, selected or held key, radio, slider |
+| accent-text | `#7FA6FF` | `accentText` | links, Reset, lit key border, focus ring |
+| accent-wash | `#1E2A44` | `accentWash` | selected pill, chip or card |
+| warn bg / border / text | `#2A2113` / `#9A7428` / `#F7C978` | `warnBackground` / `warnBorder` / `warnText` | warnings, banners, empty prompt |
+| positive | `#7FE0A8` | `positiveText` | In use, Allowed, Reachable |
+| ready | `#34C778` | `statusReady` | idle status, battery ≥ 25%, meter |
+| listening | `#F06A6A` | `statusListening` (`danger` aliases it) | listening, low battery, destructive |
+| working | `#F0A35E` | `statusWorking` | thinking, approval pending, test-mode owner |
+| speaking | `#9B83F0` | `statusSpeaking` | speaking |
+| scrim | `rgba(0,0,0,.55)` | `scrim` | drawer scrim |
+
+Radii 18 / 16 / 15 / 14 / 13 / 12 / 10 / 8 / 6 / 3 (chip / pill / starter
+/ card / toggle / group / banner / control / glyph / gauge). Type: 22/600
+drawer title, 20/600 control name, 14 body, 13 controls, 12 captions,
+12/600 uppercase +0.04em group titles. Buttons are 36 high (small 32),
+the action select 42. Disabled is 0.45 opacity.
+
+**Contrast** (WCAG 2.x relative luminance; computed, not eyeballed). Every
+text colour is at least 4.5:1 on every surface it sits on: text-2 is
+7.78 / 7.43 / 6.99 / 6.27 on window / drawer / card / device-body, and
+6.03 on hover; accent-text 7.80 / 7.44 / 7.00 / 6.28; warn text 10.25 on
+warn bg; white on accent 4.57; text on accent-wash 12.76; text on
+key-mapped 11.35; the status colours at least 4.92 on device-body. Every
+non-text indicator is at least 3:1 against what it sits on:
+
+| Indicator | On window / drawer / card / body |
+|---|---|
+| control-border `#6B717A` (was `#3A3F47`: 1.76 / 1.68 / 1.58 / 1.41) | 3.78 / 3.61 / 3.40 / 3.05 |
+| key-border `#7A808A` (was `#4A505A`: 1.85 on body) | 4.68 / 4.47 / 4.20 / 3.77 |
+| dot-idle `#80868B` | 5.05 / 4.82 / 4.54 / 4.07 |
+| accent `#2F6FEB` (toggle on, radio, selected key fill) | 4.07 / 3.89 / 3.66 / 3.28 |
+| warn border `#9A7428` (was `#6B4E16`: 2.17 on card) | 4.34 / 4.15 / 3.90 / 3.50; 3.70 on warn bg |
+| focus ring accent-text `#7FA6FF` | 7.80 / 7.44 / 7.00 / 6.28 |
+
+- **Focus ring:** 2px accent-text with a 2px offset (Tauri
+  `outline: 2px solid var(--pu-accent-text); outline-offset: 2px`;
+  macOS an overlay stroke inset by −2pt), so the gap shows the surface
+  behind the control and the ring never sits on an accent fill (it was
+  1.92:1 there).
+- **Keys:** the key-mapped fill is not the cue (1.18:1 on the body); the
+  key's border is (3.77:1). A key with no action has a **dashed** border
+  (Tauri `stroke-dasharray: 4 3`; macOS `StrokeStyle(dash: [4, 3])`) and
+  text-2 label text, so "has an action" never depends on colour.
+- **Dots:** the off dot is a hollow ring, the idle dot filled, and every
+  chip's accessible name says its state in words (`deviceChips` `name`).
+
+**Key states** (the picture, both apps):
+
+| State | Fill | Border | Label |
+|---|---|---|---|
+| Selected | accent | accent-text, 1 | text-strong |
+| Held (test mode) | accent at 45% | accent-text, 2.5 | text-strong |
+| Hold owner (test mode) | as its other state | working, 3 | as its other state |
+| Has an action | key-mapped | key-border, 1 | text |
+| No action | hover | key-border, 1, dashed | text-2 |
+
+The transition is 150 ms, none under reduced motion.
+
+**C. The picture column and the Selected button card.**
+
+1. **One notice** above the picture, the first that applies to the shown
+   profile: `profileOff` (J) with its **Turn On** button when it has one
+   (Tauri `updateSettings` with the returned `setting` set to true; macOS
+   the config toggle); otherwise the pinned-away note; otherwise the
+   pairing hint (`showsPairing` / `pairingHint`, the macOS sidebar's
+   pairing steps). macOS also shows, for the keys profiles, the existing
+   Input Monitoring or Accessibility state line with its button when the
+   permission is missing (they are otherwise only in Devices).
+2. **The picture**, drawn from the core `picture` data (unchanged), aspect
+   fit up to 582×390 (macOS keeps `pictureHeight`); the body in
+   device-body with a control-border stroke. The stroke takes the status
+   colour only when the shown profile is the slot's DualSense, `lightEnabled`
+   is on, and (macOS) `ControllerService.lightBarWorksOnThisMac`; the
+   colour is the light bar's own (`Theme.color(for:)` on macOS; on Tauri
+   the status token the light bar mirrors), never a colour the pad isn't
+   showing. Tauri sets `#picture-col[data-live]` and CSS colours the
+   stroke with no redraw. A profile with no picture shows list mode.
+3. **The hint line**: `pictureHint` (J) — `PICTURE_HINT`, or the pinned
+   `TEST_MODE_BANNER` in test mode — with **Show as list / Show picture**
+   beside it (`data-key="mapping-mode"`, the pinned `mappingEditor`).
+4. **List mode** shows every control of the shown profile as a grid of
+   rows (glyph chip and `actionName`); a row selects the control. It
+   replaces macOS's `AllButtonsSheet` and the sidebar's `ControlsCard`.
+5. **The pad-profile line and Profile menu** (`padProfileLine` /
+   `padProfileRows`, v2.61 F), with the "In use" label and the menu's
+   help, shown only when the slot gamepad's profile is the one on screen.
+6. **The Selected button card** (aside, first):
+   - "Selected button" and the control's name (20/600);
+   - "What it does": the grouped action select (the 19 pinned kinds and
+     their labels, `ACTION_GROUPS` / the macOS menu), 42 high;
+   - for Send Prompt: the prompt box (`prompt:<id>`), the
+     `PROMPT_STARTERS` as pills, and **Send now** (`send:<id>`) with the
+     pinned `promptEditor` warning and help, disabled in test mode with
+     `TEST_MODE_SEND_HELP`;
+   - the `actionHelp` line (J) for the control's action in the current
+     control mode;
+   - the test row: "Test buttons" (`data-key="test-mode"`) and the ids
+     `#test-strip`, `#test-caption`, `#test-line` (pinned `testPressLine`);
+   - **Reset to Defaults** as a text button in accent-text, and the caption
+     "Edits apply immediately and save automatically." (Tauri; macOS has
+     none today and adds none).
+   - With no control selected: "Click a button on the picture, or pick
+     one from the list." in text-2, and the test row.
+
+**D. Quick switches** (aside, second): "Speak Claude's replies"
+(`ttsEnabled`), "Light bar" (`lightEnabled`; on macOS disabled with its
+existing reason when the light bar can't work) and "Haptic feedback"
+(`hapticsEnabled`); then "Presses go to" over the mode chip's label and a
+›, which opens Where Input Goes. These are the same settings as in the
+Voice and Feedback drawers: both copies write the same key, and each
+render root finds its own copy (F.3).
+
+**E. Drawers: look.** A scrim (`scrim`) over the whole window and a panel
+on the right, `min(640px, 100%)` wide, in `drawer`, full height, with a
+head (the section title at 22/600, its intro in text-2, and **Done** at
+the top right) and a body that scrolls. Groups have uppercase titles and
+rows in a card. It slides in from the right over 160 ms, with no motion
+under reduced motion (Tauri `prefers-reduced-motion`; macOS
+`accessibilityReduceMotion`). The footer stays under the scrim.
+
+**F. Drawers: behaviour.**
+
+1. **Open** from a footer entry, from ⌘, (macOS) or Ctrl+, (Tauri), from
+   Quick switches' "Presses go to", from the Accessibility banner's button
+   and from the pointers the app draws ("Local Listener ›"). ⌘, and Ctrl+,
+   open the last section used, Devices the first time. Opening the section
+   already open, or ⌘, / Ctrl+, while a drawer is open, moves focus to the
+   drawer title and changes nothing else (no toggle). Opening sets test
+   mode off (H.4).
+2. **Close** with Done, a click on the scrim, or Escape (F.5). Focus goes
+   back to the control that opened it (Tauri: the opener element if it is
+   still in the document, else `#prompt`; macOS: the footer entry).
+3. **Tauri render roots.** The editor (the picture column and the aside's
+   Selected button card and Quick switches) and the drawer body are two
+   render roots, `#editor-root` and `#drawer-body`. Each is redrawn on its
+   own, and each has its own no-redraw rule: a root is not redrawn while a
+   focused element inside it is a text or number `input`, a
+   `textarea[data-key]` or a `select`. A skipped root redraws on the next
+   `focusout` from it. Each root's focus restore looks up `[data-key]`
+   inside that root only. `markTestPresses` works inside `#editor-root`
+   only. The same `data-key` may appear once per root.
+4. **Approval while a drawer is open.** The drawer is a modal dialog
+   (Tauri `role=dialog`, `aria-modal="true"`, `aria-labelledby=
+   "drawer-title"`, and everything outside it `inert`; macOS the panel has
+   `.accessibilityAddTraits(.isModal)` and the content behind it is
+   `.accessibilityHidden(true)` and `.disabled(true)`). So an approval
+   request is shown **inside the drawer head**, under the title row:
+   - Tauri moves the `#permission` node into `#drawer-head` while a drawer
+     is open (ids, roles and text unchanged) and back to its place when
+     the drawer closes. The focus trap covers the drawer, the banner
+     included. When a request arrives while a drawer is open, focus is not
+     moved; the banner's `role=alertdialog` announces it.
+   - macOS draws the same `PermissionBanner` at the top of the drawer
+     panel and hides the main window's copy while a drawer is open.
+   - Allow and Deny work with the mouse and with ✕/○ as before. The banner
+     never overlays the drawer.
+5. **Escape.**
+   - Tauri: `isCloseKey(event)` (J) on `keydown` at the document: Escape
+     with no modifier, not while `event.isComposing` or `keyCode === 229`
+     (an IME is composing). It closes the drawer and calls
+     `preventDefault`. A focused `select` gets Escape first (its popup
+     closes and the event doesn't reach the document).
+   - macOS: a new `KeyboardCommand.closeSettings` for `"\u{1b}"` with no
+     modifiers. The local monitor consumes it only when
+     `AppState.shouldConsume(.closeSettings, drawerShown:,
+     eventInMainWindow:, hasMarkedText:, sheetAttached:)` (a pure,
+     `nonisolated static` seam) is true: a drawer shows, `event.window` is
+     the main window, the first responder has no marked text
+     (`NSTextInputClient.hasMarkedText()`), and no sheet or panel is
+     attached. Otherwise the event passes on (an input method cancels its
+     composition; an open panel cancels). `.keyboardShortcut(.cancelAction)`
+     is not used (key-equivalent routing traps on macOS 26).
+6. **macOS Settings without a Settings scene.**
+   - `CommandGroup(replacing: .appSettings) { SettingsMenuItem() }`: a
+     small `View` with `@Environment(\.openWindow)` and the
+     `@EnvironmentObject` AppState. Its "Settings…" button (⌘, display
+     only) calls `appState.openSettings(nil)` and then
+     `openWindow(id: "main")` when `appState.mainWindow == nil`.
+   - `AppState.mainWindow` is a `weak var` that the main window registers
+     (`registerMainWindow(_:)`, from a window accessor) and that clears on
+     `NSWindow.willCloseNotification`.
+   - The ⌘, chord (`KeyboardCommand.openSettings`) calls
+     `openSettings(nil)`; with no main window it calls
+     `reopenMainWindow()`, a closure AppState holds (default: perform the
+     app menu's "Settings…" item, found by its `,` key equivalent, through
+     `NSApp.sendAction`; tests inject their own).
+   - `showWindow()` (the pad's Show Window action) uses the same
+     `reopenMainWindow()` when `mainWindow` is nil.
+   - `openSettingsWindow()` is removed, and so is the Settings scene.
+7. **AppState** (macOS): `enum SettingsSection: String, CaseIterable {
+   devices, voice, input, feedback, plugins }` (raw values are
+   `ViewLogic.settingsSections` ids, pinned by a test);
+   `@Published private(set) var shownSection: SettingsSection?`;
+   `private(set) var lastSection: SettingsSection`;
+   `openSettings(_ section: SettingsSection?)` (nil means `lastSection`;
+   shows the main window; sets `shownSection` and `lastSection`;
+   `setButtonsTestMode(false)`); `closeSettings()`;
+   `windowResignedKey()` (test mode off). The drawer overlay is its own
+   subview observing AppState, so `MainView` does not re-render on a
+   section change (v1.3 C). A `ButtonsEditorState` (`@MainActor`
+   `ObservableObject`: `pickedProfileID`, `selectedControlID`,
+   `showsList`) is a `@StateObject` of `MainView`, shared by the device
+   chips, the picture column and the Selected button card.
+
+**G. What each drawer holds.** Every control below exists today; none is
+dropped. "T" is Tauri (`settings.js`), "M" macOS (`SettingsView.swift`).
+Groups are listed in order; rows keep their order within a group. Group
+titles are Title Case in code and drawn uppercase by style.
+
+*Devices* (intro: `SETTINGS_SECTIONS`)
+
+| Group | Rows (T) | Rows (M) |
+|---|---|---|
+| Controller | Controller select; controller note; controller problem; Pair a Controller: Open Bluetooth Settings, pairing line, the "Open your desktop's Bluetooth settings, or run bluetoothctl." fallback, Bluetooth problem; the pairing steps for the shown profile | Controller picker and its note; the pairing steps (from the sidebar); Open Bluetooth Settings |
+| Microphone and Speaker | Input select; the input level meter; Output select with Play Test Sound; output note; speaker problem; the Input/Output note | Input picker; the meter; Check Microphone; Open Privacy Settings; Output picker with Play Test Sound |
+| Registered Devices | `REGISTERED_DEVICES_NOTE`; `NO_REGISTERED_DEVICE`; each device with Remove | the same rows with "May start the microphone" |
+| Pedals and Macro Keys | Use F13–F24 keys toggle; the Linux note; the taken-keys note; the help note (I) | Use F13–F20 keys toggle; Input Monitoring state; Allow Input Monitoring…; Check Again; the help (I) |
+| Media Keys | Use media keys toggle; the Linux note; the taken-keys note; the help note (I) | Use the media keys toggle; Grant Access; the help (I) |
+
+*Voice*
+
+| Group | Rows (T) | Rows (M) |
+|---|---|---|
+| Reading Replies Aloud | Speak Claude's replies; Summarize long replies and its note; Voice; Speaking rate; Longest spoken reply; Test Voice | Speak Claude's replies; Voice; Summarize long replies; Speaking rate; Longest spoken reply; Test Voice; Voice Quality: Open Voice Settings |
+| Listening | Language you speak; the whisper note; the models list with Download and progress | Language you speak; On-device recognition; Request Permissions |
+
+*Where Input Goes*
+
+| Group | Shown | Rows (T) | Rows (M) |
+|---|---|---|---|
+| Control Mode | always | two radio cards, Built-in and Remote (`CONTROL_MODE_CARDS`, `data-key="controlMode"`), and under them the existing Remote Control note | the Remote tab's intro; the same cards and the existing mode descriptions |
+| (Linux) | Remote | `linuxSection`: the message, Use cmux, the cmux line, Type through a virtual keyboard (uinput) with the consent text | — |
+| Send To | Remote | Target kind; the kind's note; Window or program name and its help (app); Workspace and Check cmux again (cmux); Press Enter after sending text and its help | Target Kind; Press Enter after sending text; Test connection; Workspace; Surface; cmux socket password (`SecureField`) and its note; App, Refresh and Quick pick |
+| Accessibility | Remote, M only | — | the trust state; Grant Access; Switch to cmux |
+| Claude Code Hooks | Remote | the listener state line with "Local Listener ›"; the v2.71 folder rows (folder, Choose…, typed path with Use This Folder, Use Default, folder problem, the `CLAUDE_CONFIG_DIR` hint with Use It, the old place with Remove From Old Folder); the hooks line; Install Claude Code Hooks; Remove Hooks; error; notice; note; "Each hook runs:"; on a Mac build `READ_BACK_UNSUPPORTED` only | the listener state with "Local Listener ›"; the v2.71 folder rows (Choose…, Use Default, the hint with Use It, Remove From Old Folder); the hook state line; Install Claude Code Hooks; Uninstall Hooks |
+| Harness | Built-in | Harness; Agent; Custom command; `ACP_HARNESS_NOTE` | Harness; Agent; custom command |
+| Project | Built-in | the path box, Choose…, Use This Folder; the recent projects with Switch | Choose…; the recent projects with Switch |
+| Starting Settings | Built-in | Model; Effort and the Ultra help; Model Cycle; Permission mode; Claude binary override | Model; Effort; Model Cycle; Permission Mode cards; Claude Binary with "Auto-detected" |
+| Session | Built-in | New Session | Session ID; New Session |
+
+*Feedback*
+
+| Group | Rows (T) | Rows (M) |
+|---|---|---|
+| Light Bar Now | a card with the light bar's colour and "Light bar now: <statusLabel>", shown only under C.2's light-bar condition | the same |
+| Controller Feedback | Haptic feedback; Light bar; the slot note | Haptic feedback; Light bar (disabled with its reason) |
+
+*Plugins*
+
+| Group | Rows (T) | Rows (M) |
+|---|---|---|
+| (intro) | the existing intro note | the same |
+| Harnesses, Profiles | `pluginGroups` unchanged (pinned titles "Profiles" and "Harnesses"); Profiles keeps the folder header (path, Show Folder, Rescan, problem) | the same, with "On" and "May start the microphone" |
+| Local Listener | the listener dot and line; Port and its help; Token with Copy and the token note; on a Mac build `READ_BACK_UNSUPPORTED` | listener running/stopped; listener error; Port; Token with Copy; Copy curl Test |
+
+*The main window* holds what was Buttons: the device chips (the profile
+tabs), the picture, Show as list, the action select, the prompt editor
+and Send now, the test row, Reset to Defaults, the pad-profile line and
+menu with "In use", and the caption.
+
+There is no General section: its rows are in Where Input Goes. The
+canvas's "Agents" and "Devices and scripts" Plugins groups are not built
+(the first is Harnesses; the second has no data and would repeat
+Registered Devices).
+
+**H. Lifecycles.**
+
+1. **The input meter** runs only while the Devices drawer is open and the
+   window is visible (Tauri: the `meterInput` lease is renewed while
+   `#drawer[data-section="devices"]` is open and the page is visible;
+   macOS: the meter view's appear, disappear and occlusion hooks, now in
+   the drawer).
+2. **The remote status** is refreshed each time Where Input Goes opens
+   (Tauri `refreshRemote`; macOS `remote.refreshStatus()`), not on each
+   render.
+3. **Tauri Settings data.** The editor and the device chips need Settings
+   at all times, so `refreshSettings()` runs at start and on every
+   `settingsChanged`, drawer open or not. It is coalesced: one `settings`
+   call in flight and at most one trailing. The runtime keeps the build
+   cheap:
+   - The **microphone list is cached** (`Runtime::inputs`): listed by the
+     first `settings()` build and again on each **new** meter lease (not a
+     renewal), the place `ask_for_outputs` already runs (v2.66 D). A
+     listing that differs from the cache sends `SettingsChanged`; a failed
+     listing keeps the cache. So Linux's two `pactl` runs and Windows's
+     device enumeration happen once per Devices drawer opening, not per
+     build.
+   - The speakers stay as v2.66 D lists them, off the lock.
+   - **Amends v2.58 E:** the hooks state is still read on every build (a
+     small local file read, no process), now on every `SettingsChanged`.
+   - **IPC (additive):** `UiControllerChoice.profile: Option<String>`
+     (`profile`): the profile a connected controller uses now (a gamepad's
+     applied profile, a registered device's own), `null` for an away pin.
+4. **Test mode** keeps v2.55's meaning (presses are reported and nothing
+   is sent; a click on the picture still selects). It turns off when: a
+   drawer opens; the window loses focus (Tauri the window's `tauri://blur`
+   event, then re-checked after 150 ms with `document.hasFocus()` so a
+   `select` popup or a GTK dialog of PowerUp's own doesn't end it; macOS
+   `NSWindow.didResignKeyNotification` → `windowResignedKey()`); the
+   window is hidden, minimised or occluded, or the page goes hidden; and
+   the Tauri runtime gets `set_window_shown(false)` (all as v2.55 E).
+
+**I. Place names.** A place is written "Settings → <drawer> [→ <group>]".
+
+| Old | New | Where |
+|---|---|---|
+| "…in Settings → Remote." (cmux CLI, workspace, Pick cmux, Accessibility, batch file) | "…in Settings → Where Input Goes." | `powerup-app/src/remote.rs` (6), `RemoteControlService.swift` (4), `MainView.swift:116` (M) |
+| "copy it from Settings → Remote → Read-back." | "copy it from Settings → Plugins → Local Listener." | `protocol/message.rs`, `listener/a-hello-with-a-wrong-token-closes-4001.json`, `listener/a-plugin-token-…json`, `protocol/server-message.json` |
+| "pick a different port in Settings → Remote." | "pick a different port in Settings → Plugins → Local Listener." | `protocol/listener.rs`, `powerup-core-ffi/src/listener.rs` (2), `listener/a-failed-bind-…json` (6), `powerup-app/tests/readback.rs`, `CoreBridgeObjectTests`, `CoreProtocolBridgeTests`, `view.test.js` |
+| "reinstall the hooks from Settings → Remote." | "reinstall the hooks from Settings → Where Input Goes." | `protocol/listener.rs`, `listener/a-start-refuses-…json` |
+| "Turn on the listener in Settings → Remote before starting a plugin." | "Turn on the listener in Settings → Plugins → Local Listener before starting a plugin." | `PluginLauncher.swift` |
+| "check Settings → General → Harness." | "check Settings → Where Input Goes → Harness." | `harness/acp/adapter.rs`, `harness/acp-adapter.json` (2) |
+| "…pick another harness in Settings → General." | "…pick another harness in Settings → Where Input Goes." | `session/mod.rs`, `session/tests.rs` |
+| "…put the same password in PowerUp’s Remote settings." | "…put the same password in PowerUp, under Settings → Where Input Goes." | `text_safety.rs`, `text-safety/failure-message.json` (7) |
+| "No controller connected — see the pairing steps in the sidebar" | "No controller connected — pair one in Settings → Devices" | `controllerChip` / `controllerChipHelp`, `view/controller-chip.json` |
+| "Edit in Settings → Buttons", "Open Settings → Buttons to assign them." | the main window's words: "Click a button on the picture to change it." | `ComponentViews.swift:690`, `MainView.swift:515` (M) |
+| "…in Buttons → Keys" / "…in Buttons → Media Keys" / "…Settings → Buttons → Media Keys…" | "…by picking Keys / Media Keys at the top of the window" | `settings.js:240/245` (T), `SettingsView.swift:686/736` (M) |
+| "Settings → Buttons" in `MappingView.swift:81` | "the button editor" | (M) |
+
+Unchanged: "Settings → Devices", "Settings → Voice", every "System
+Settings" string, cmux's own "Settings → Automation", and the generated
+hook script's comment (`hooks.rs`), whose bytes the `hooks/` fixtures pin
+(changing it would mark every installed hook out of date). Fixture
+descriptions and reasons that named the old places say "the button
+editor" or the new place. The user guides (`docs/*.md`, README.md with
+README.zh-CN.md and README.ja.md, `AGENTS.md`'s file table) follow in the
+docs change of the same stack.
+
+**J. View tables and rules** (`Tests/Fixtures/view/`, played by
+`ViewFixtureTests` and `view-fixtures.test.js`):
+
+- `status-line.json`: `statusLine` / `ViewLogic.statusLine(status:
+  controllerName:isConnected:isDualSense:pinnedAwayNote:battery:target:
+  permissionPending:)` → `{line, dot, help}`. `battery` is
+  `{level, charging, wired}` or null; the words come from `batteryGauge`:
+  "80%", "42%, charging", "Wired", nothing for "--%". `dot`: idle →
+  `ready`, listening → `listening`, thinking → `working`, speaking →
+  `speaking`, anything else → `none`, and `pending` over all of them while
+  an approval waits.
+- `device-chips.json`: `deviceChips({profiles, picked, battery})` /
+  `ViewLogic.deviceChips(_:picked:battery:)` →
+  `[{id, label, selected, dot, status, battery, name}]`. `label` is the
+  profile's tab name (`PROFILE_TABS` / `ViewLogic.profileTabs`, else its
+  display name); `selected` follows `shownProfile` (the pick, else the
+  in-use one, else the DualSense, else the first). Gamepads and
+  registered devices: in use → `live` "In use"; connected → `idle`
+  "Connected, not in use"; else `off` "Not connected". The keys profiles
+  (they work beside the slot): unavailable → `off` "Unavailable here";
+  off → `off` "Off"; else `live` "On". `battery` is the whole
+  `batteryGauge` output on the in-use non-keys chip, else null. `name` is
+  "<label>, <status>[, battery <words> | , wired]".
+- `profile-off.json`: `profileOff({profileId, off, unavailable})` →
+  `{text, setting, button}` or null. Keyboard off: "The pedal and macro
+  keys are off, so these keys do nothing yet." with `keyboardKeysEnabled`
+  and "Turn On"; media keys off: "Media keys are off, so these keys work
+  as usual." with `mediaKeysEnabled` and "Turn On"; unavailable: the
+  Linux note's text with no setting or button; anything else null.
+- `action-help.json`: `actionHelp({kind, controlMode})` /
+  `ViewLogic.actionHelp(kind:controlMode:)` → a string, or null for
+  `sendPrompt` and an unknown kind. Each case is written from
+  `session/mod.rs`: in Built-in, Approve answers Yes (a destructive request
+  arms first and needs a second press) or sends "Yes" with nothing
+  waiting; Reject answers No or sends "No"; Interrupt stops the turn and
+  the waiting request with it; Cycle Focus does nothing; Cycle Permission
+  Mode never reaches Bypass. In Remote, Approve presses Enter, Reject and
+  Interrupt press Escape, New Session types `/clear`, Cycle Model and
+  Cycle Effort type `/model` and `/effort`, Cycle Permission Mode presses
+  Shift+Tab, Cycle Focus steps the heard sessions. No case says "Takes
+  effect right away".
+- `settings-sections.json`: `settingsSections()` →
+  `{sections: [{id, title, intro}], modes: [{value, title, subtitle}]}`
+  (`SETTINGS_SECTIONS`, `CONTROL_MODE_CARDS`; `ViewLogic.settingsSections`,
+  `ViewLogic.controlModeCards`). The mode titles are the glossary's
+  "Built-in" and "Remote"; the canvas's words are the subtitles.
+- `picture-hint.json`: `pictureHint({testMode})` /
+  `ViewLogic.pictureHint(testMode:)`.
+- Changed: `controller-chip.json` (the empty-slot help, I).
+- `view.js` also exports `isCloseKey(event)` (F.5), unit-tested in
+  `view.test.js`. `ViewLogic` gains `profileTabs` and
+  `profileTabTitle(id:displayName:)` (moved from `MappingView.tabs`) and
+  `BatteryReading`, and stays Foundation-only.
+
+**Tests.** The rules above through both runners and the unit tests in
+`view.test.js` and `ViewLogicTests` (the five sections and no bare
+"agent", the IME Escape, every action kind has help in both modes, the
+status line reads the chip rules). App `tests/devices.rs`: the
+microphones are listed once and again on a new meter lease, and each
+controller choice names its profile; `tests/protocol.rs` pins
+`profile` on a registered device and null on its away pin; `ipc.rs`
+pins the field's wire name. The Tauri and macOS layouts add their own
+tests (markup guards: every `$('id')` exists in `index.html` or an
+allowlist, no `style=` or `innerHTML`, the dialog and radiogroup roles;
+`KeyboardCommandTests` for Escape; `AppStateSettingsDrawerTests` through
+`AppStateTestEnvironment` for open, last section, idempotent ⌘,, the
+reopen seam, test mode off on open and on `windowResignedKey`, and
+`shouldConsume`). Ledger: HK-450.
+
+**K. Left for the maintainer** (macOS 14 and 26 launched as a bundle;
+Windows 11; one X11 and one Wayland desktop):
+
+1. Sizes: Tauri 1100×680 and 560×420 (one column, no horizontal
+   scroll), and a 1366×768 screen; macOS 1180×760 and 980×640. At 560×420
+   with a banner the scrolling area stays usable.
+2. The palette and key states beside the canvas; the dashed no-action
+   border and the focus ring gap are visible.
+3. Native controls stay readable on the dark theme: macOS pickers;
+   WebKitGTK `select` popups follow the GTK theme (check a light GTK
+   theme) and Windows WebView2's.
+4. The drawer: every footer entry, ⌘, and Ctrl+,; Escape, the scrim and
+   Done close it; Escape mid-composition (Japanese, Chinese IME) and in an
+   open panel does not; focus is trapped and returns; VoiceOver, Narrator
+   and Orca announce a dialog; reduced motion removes the slide.
+5. macOS: close the main window, then Settings… and ⌘, reopen it with the
+   drawer; the menu item fired through `sendAction` works on macOS 26.
+6. An approval while a drawer is open: the banner shows in the drawer
+   head, Allow and Deny work with the mouse and ✕/○.
+7. The light-bar stroke with a real DualSense follows the light bar, and
+   stays neutral with the light bar off or on a Mac that can't drive it.
+8. Test mode ends on switching to the terminal, opening a drawer,
+   minimising and hiding to the tray, but not on opening the action
+   `select` (GTK, WebView2).
+9. Every real function once: Send, Enter and ⌘↩, dictation; Replay and
+   Stop; Interrupt and New Session; the project chip's picker; the chips
+   leave the slot alone; Turn On; Send now (off in test mode); the meter
+   runs only in Devices; Where Input Goes refreshes the remote status; the
+   hooks and folder rows; token Copy.
+10. CJK fallbacks on Windows and Linux; macOS `.hiddenTitleBar`: the
+    traffic lights clear the header, dragging and full screen work.
+
+**L. Not built.** From the canvas: Open at login, the menu bar icon, the
+low battery setting, the Settings file, clicks that act as presses, "Try
+it", "Demo: approval request", "Clicks act like real presses",
+`PU_SUGGEST`, the canvas's help strings and its "Read replies aloud" and
+"Vibration" labels (the apps' labels stay), Inter or any Google Fonts
+link, and inline `style=` (the CSP's `style-src 'self'` refuses it). Each
+would be its own issue.
