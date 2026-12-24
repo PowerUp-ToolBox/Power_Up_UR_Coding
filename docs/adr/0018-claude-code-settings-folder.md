@@ -73,8 +73,12 @@ Five things have to be decided:
    never edits the old file, so someone who uses two config folders on
    purpose can keep both.
 6. **PowerUp never sets `CLAUDE_CONFIG_DIR` on the sessions it starts.**
-   That is out of scope. The built-in session keeps reading the home
-   folder, as before.
+   That is out of scope. It doesn't remove it either: the built-in
+   session and the summary `claude -p` inherit PowerUp's own environment,
+   as before. Started from the Dock, Finder, the Start menu or a desktop
+   launcher, that has no `CLAUDE_CONFIG_DIR`, so they read the home
+   folder. Started from a terminal that sets it (the case where point 2's
+   hint shows), they read that folder, whatever `claudeConfigDir` says.
 
 The Windows and Linux app adds one IPC setting key (`claudeConfigDir`) and
 one IPC command (`removeOldHooks`) between the web view and the runtime.
@@ -101,12 +105,19 @@ the `hooks/` fixtures and the FFI's install-state enum don't change.
 
 - People who use `CLAUDE_CONFIG_DIR` pick the same folder once in Settings
   and install there. Nothing has to be copied by hand any more.
-- Hooks left in an old folder keep firing for sessions that read it. On
-  macOS they run the same hook script, so they keep reaching the listener
-  after a port change. On Windows and Linux the relay configuration is
-  refreshed only when the chosen folder registers PowerUp, and a Remove in
-  the chosen folder deletes the relay configuration, so the old folder's
-  hooks then go quiet. Hence "out of date there".
+- Hooks left in an old folder keep firing for sessions that read it. They
+  share PowerUp's hook script (macOS) or relay configuration (Windows and
+  Linux) with the chosen folder's hooks. **The rule is the same on every
+  OS:** a port change refreshes that file only while the chosen folder
+  registers PowerUp (macOS `AppState.refreshHookScriptIfInstalled`, Tauri
+  `WindowsHookHost::refresh_config`, both checking only the chosen file).
+  So a port change before Install in the new folder leaves the old
+  folder's hooks posting to the old port; Install in the new folder
+  rewrites the shared file and they reach the listener again. The one
+  difference is Remove in the chosen folder: Windows and Linux delete the
+  relay configuration, so the old folder's hooks go quiet at once; macOS
+  keeps the hook script, so they keep working until the next port change.
+  Hence "out of date there".
 - The old-place check reads a file the person moved away from. One that
   is gone or isn't valid JSON gives no line, and nothing changes.
 - On macOS a folder under Desktop, Documents or Downloads may need a

@@ -70,7 +70,9 @@ use crate::ipc::{
     UiReadBack, UiRegisteredDevice, UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus,
     UiTestMode, UiVoice, UiVoiceChoice, VoiceMode,
 };
-use crate::readback::{folder_refusal, label_cwd, placed_path, ReadBack, ReadBackEvent};
+use crate::readback::{
+    folder_refusal, label_cwd, placed_path, typed_folder_refusal, ReadBack, ReadBackEvent,
+};
 use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
 use crate::store::{new_uuid, read_profile_sources, Store};
 use crate::summary::SummaryJob;
@@ -3076,7 +3078,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let mut refusal = None;
         for change in changes {
             if let Setting::ClaudeConfigDir(asked) = &change {
-                refusal = refused_folder(asked.as_deref()).map(folder_refusal);
+                refusal = refused_folder(asked.as_deref()).map(typed_folder_refusal);
             }
             apply_setting(&mut self.config, change);
         }

@@ -1331,6 +1331,11 @@ fn a_folder_that_is_not_a_full_path_is_refused_kindly() {
     let view = read_back(&mut runtime);
     let error = view["error"].as_str().unwrap_or_default();
     assert!(error.contains("isn't a full path"), "{error}");
+    assert!(error.contains("work/claude"), "{error}");
+    assert!(
+        !error.contains("uses the default"),
+        "the chosen folder is still in use, so the refusal claims no fallback: {error}"
+    );
     assert_eq!(
         view["settingsPath"],
         text(&work.join("settings.json")).as_str()
@@ -1354,6 +1359,14 @@ fn a_stored_relative_folder_shows_a_problem_and_uses_the_default() {
     assert_eq!(view["settingsFolder"], Value::Null);
     let problem = view["folderProblem"].as_str().unwrap_or_default();
     assert!(problem.contains("work/claude"), "{problem}");
+
+    // Use Default clears it (view.js enables the button for the problem).
+    choose_folder(&mut runtime, Value::Null);
+    assert_eq!(runtime.config().claude_config_dir, None);
+    let view = read_back(&mut runtime);
+    assert_eq!(view["folderProblem"], Value::Null);
+    assert_eq!(view["error"], Value::Null);
+    assert_eq!(view["settingsPath"], text(&home).as_str());
 }
 
 #[test]

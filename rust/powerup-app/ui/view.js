@@ -1357,7 +1357,10 @@ export function settingsFolderRows(view) {
     folderLabel: 'Claude Code settings folder',
     folder: chosen ?? `Default (${home})`,
     folderValue: chosen,
-    canUseDefault: chosen !== null,
+    // A stored folder that isn't a full path has no `settingsFolder`, but
+    // Use Default is how it is cleared (macOS enables it whenever
+    // claudeConfigDir is set).
+    canUseDefault: chosen !== null || Boolean(view?.folderProblem),
     envHint: showsHint ? `Your terminal's CLAUDE_CONFIG_DIR is ${hint}` : null,
     envHintFolder: showsHint ? hint : null,
     previous: view?.previousSettingsPath

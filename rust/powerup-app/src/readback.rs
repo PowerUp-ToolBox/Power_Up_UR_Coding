@@ -34,6 +34,15 @@ pub fn folder_refusal(folder: &str) -> String {
     )
 }
 
+/// Why a Claude Code settings folder typed in Settings isn't taken (ADR
+/// 0018 point 3). Unlike [`folder_refusal`], nothing falls back: the folder
+/// in use stays as it was (macOS `AppState.setClaudeSettingsFolder`).
+pub fn typed_folder_refusal(folder: &str) -> String {
+    format!(
+        "\"{folder}\" isn't a full path. Choose the Claude Code settings folder with Choose…, or type its full path."
+    )
+}
+
 /// What a `hook-relay` command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelayCall {

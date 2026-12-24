@@ -10252,13 +10252,26 @@ place is reported, never moved.
   `Runtime::set_read_back` applies the stored folder at once, before
   `launch`'s first `sync_listener`. Neither `runtime.rs` nor `readback.rs`
   calls `real_settings_path`.
-- `CLAUDE_CONFIG_DIR` never picks the file (ADR 0018 point 2).
+- `CLAUDE_CONFIG_DIR` never picks the file (ADR 0018 point 2). Neither
+  app sets or removes it for the sessions it starts (the Claude driver's
+  `remove_environment` is empty; macOS `ClaudeService.childEnvironment`
+  starts from the process environment), so they inherit PowerUp's own
+  (ADR 0018 point 6).
 
 **C. Which calls follow it.** Install, Remove, the hooks state line,
 macOS `syncListener`'s script rewrite (now
 `AppState.refreshHookScriptIfInstalled(port:token:)`, which checks
 `isInstalled` and `installState` against the chosen file) and Tauri
-`sync_listener`'s `refresh_config`. A folder change in Tauri
+`sync_listener`'s `refresh_config`. **Old-folder hooks after a port
+change, the same on every OS:** they share the hook script (macOS) or the
+relay configuration (Tauri) with the chosen folder's hooks, and both
+refreshes check only the chosen file, so a port change refreshes the shared
+file only while the chosen folder registers PowerUp. A port change before
+Install in the new folder leaves the old folder's hooks on the old port
+(`testTheListenerLeavesTheScriptAloneWhenOnlyAnOldFolderHasHooks` pins it on
+macOS); Install in the new folder rewrites the shared file. The one
+difference: Remove in the chosen folder deletes the relay configuration on
+Windows and Linux (D), while macOS keeps the hook script. A folder change in Tauri
 `update_settings` calls `use_settings_folder`, then `refresh_config` for
 the current port and token (it never writes the settings file), clears
 `hooks_notice` and `hooks_error`, and sends `SettingsChanged`. Moving the
@@ -10324,7 +10337,13 @@ folder never edits a settings file.
 **F. IPC.** `Setting::ClaudeConfigDir(Option<String>)` (key
 `claudeConfigDir`): blank is `None`; an absolute folder is stored trimmed;
 a relative one is refused in both `apply_setting` (never stored, nothing
-changes) and `update_settings` (`hooks_error` is the refusal).
+changes) and `update_settings` (`hooks_error` is
+`readback::typed_folder_refusal`: "\"<value>\" isn't a full path. Choose
+the Claude Code settings folder with Choose…, or type its full path." It
+claims no fallback, because the folder in use stays; B's `folder_refusal`
+is only the stored value's problem line). `view.js` enables Use Default
+when a folder is chosen or `folderProblem` is set, so a stored relative
+value can be cleared (macOS enables it whenever `claudeConfigDir` is set).
 `settingValue('claudeConfigDir', '')` is null. `UiCommand::RemoveOldHooks`
 (`removeOldHooks`) runs `ReadBack::remove_old` through `hooks_done`: the
 notice and the System entry are `hooks_removed_from(path)`; with no old
@@ -10364,7 +10383,7 @@ place it only sends `SettingsChanged`. macOS: `AppState.setClaudeSettingsFolder(
   writes only there; back to the default shows the old place and
   `removeOldHooks` clears only it; B→C keeps B reported, Remove in C too;
   a relative folder refused kindly; a stored relative folder shows the
-  problem; the stored folder applies at launch and a port change refreshes
+  problem and Use Default clears it; the stored folder applies at launch and a port change refreshes
   its relay configuration; coming back to a folder refreshes it; the hint
   never picks the file; and `the_runtime_never_looks_up_the_real_settings_path`.
   `no_test_builds_the_real_hooks_host` still covers every host literal.

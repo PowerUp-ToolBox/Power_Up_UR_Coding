@@ -222,14 +222,27 @@ same backup as always, then start a new Claude Code session.
 If PowerUp's hooks are still in the folder you moved away from, Settings
 says "Hooks are still in <file> (out of date there)". They keep working
 for sessions that use that folder, but PowerUp no longer keeps them up to
-date. On Windows and Linux they stop reaching PowerUp after a port change,
-or after **Remove Hooks** in the new folder. **Remove From Old Folder**
+date. The old folder's hooks share PowerUp's hook script (on a Mac) or
+its relay configuration (on Windows and Linux) with the new folder, and
+PowerUp brings that up to date after a port change only while the folder
+you chose has PowerUp's hooks. So on every system, if you change the port
+before you install in the new folder, the old folder's hooks keep sending
+to the old port and PowerUp no longer hears them; **Install Claude Code
+Hooks** in the new folder fixes that. **Remove Hooks** in the new folder
+differs: on Windows and Linux it deletes the relay configuration, so the
+old folder's hooks stop reaching PowerUp at once; on a Mac it leaves the
+script, so they keep working until the next port change. **Remove From Old Folder**
 takes PowerUp's entries out of that file only, after a backup. If you use
 two Claude Code folders on purpose, you can install into both: choose
 each in turn and click Install, then leave the line alone.
 
-PowerUp's own built-in session always uses the home folder: PowerUp
-never sets `CLAUDE_CONFIG_DIR` for the sessions it starts.
+PowerUp never sets `CLAUDE_CONFIG_DIR` for the sessions it starts, and
+the folder you choose here doesn't change which folder they read. They get
+PowerUp's own environment: started from the Dock, Finder, the Start menu or
+a desktop launcher, that has no `CLAUDE_CONFIG_DIR`, so the built-in
+session uses the home folder. If PowerUp was started from a terminal that
+sets it (when Settings shows the "Your terminal's CLAUDE_CONFIG_DIR is …"
+hint), the built-in session reads that folder instead.
 
 ## Windows and Linux
 

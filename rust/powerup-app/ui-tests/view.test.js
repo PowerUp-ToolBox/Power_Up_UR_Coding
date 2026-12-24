@@ -661,6 +661,8 @@ test('the Claude Code settings folder rows (DESIGN v2.71)', () => {
     'Hooks are still in /home/me/.claude/settings.json (out of date there).');
   const problem = 'The Claude Code settings folder "work" isn\'t a full path, so PowerUp uses the default. Choose the folder again.';
   assert.equal(rows({ folderProblem: problem }).folderProblem, problem);
+  assert.equal(rows({ folderProblem: problem }).canUseDefault, true,
+    'Use Default clears a stored folder that is not a full path');
 
   assert.equal(settingValue('claudeConfigDir', ''), null);
   assert.equal(settingValue('claudeConfigDir', null), null);
