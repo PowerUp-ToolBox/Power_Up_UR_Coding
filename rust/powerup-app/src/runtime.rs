@@ -2391,12 +2391,38 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
     }
 
+    /// The name of a pinned controller that is away, the same in the
+    /// picker and the header chip's note: a registered device's is the
+    /// profile it brought this run, with its `#N` ordinal as " N" (as
+    /// `register_device` names it); any other id reads as
+    /// `display_name_for_id` does.
+    fn away_name(&self, pinned: &str) -> String {
+        let profile = pinned
+            .strip_prefix(REGISTERED_KIND)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(|rest| {
+                rest.split_once('#')
+                    .map_or((rest, None), |(id, n)| (id, Some(n)))
+            })
+            .and_then(|(id, ordinal)| {
+                self.registered_profiles
+                    .get(id)
+                    .map(|file| (file.profile.display_name.clone(), ordinal))
+            });
+        match profile {
+            Some((name, Some(ordinal))) => format!("{name} {ordinal}"),
+            Some((name, None)) => name,
+            None => crate::devices::display_name_for_id(pinned),
+        }
+    }
+
     fn controller_chip(&self) -> UiController {
         let connected = self.connected_devices();
         let pinned_away_note = pinned_away_note(
             &connected,
             self.slot.as_deref(),
             self.config.controller_device_id.as_deref(),
+            |pinned| self.away_name(pinned),
         );
         let Some(pad) = self
             .slot
@@ -2568,13 +2594,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         if let Some(pinned) = pinned {
             if !connected.iter().any(|pad| pad.id == pinned) {
                 let registered = is_registered_id(&pinned);
-                let name = pinned
-                    .strip_prefix(REGISTERED_KIND)
-                    .and_then(|rest| rest.strip_prefix('/'))
-                    .map(|rest| rest.split_once('#').map_or(rest, |(id, _)| id))
-                    .and_then(|id| self.registered_profiles.get(id))
-                    .map(|file| file.profile.display_name.clone())
-                    .unwrap_or_else(|| crate::devices::display_name_for_id(&pinned));
+                let name = self.away_name(&pinned);
                 controllers.push(UiControllerChoice {
                     name,
                     id: pinned,
