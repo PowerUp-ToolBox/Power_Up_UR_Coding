@@ -52,7 +52,8 @@ here, and is the checklist to run before a release.
 - The Activity panel above the prompt box: the last 20 controller and key
   presses, what each did and where it went ("D-Pad Up · Send prompt → sent
   … to Claude Code", "PS Button · has no job yet"). It is kept only while
-  PowerUp runs. Remote Control's hook statuses aren't in it yet.
+  PowerUp runs. With the hooks installed, a remote session's statuses are
+  in it too ("Claude Code · app → finished").
 - The tray icon: Start/Stop Listening (talk to Claude, sent when you stop),
   Speak Replies, Show PowerUp and Quit PowerUp. Closing the window keeps
   PowerUp running in the tray, so a controller still works; quit from the
@@ -67,11 +68,20 @@ here, and is the checklist to run before a release.
 - Remote Control: your words and buttons go into a Claude Code session you
   run yourself, in cmux or a terminal window (Settings → Remote). On Windows
   PowerUp types with SendInput; on Linux the table below says how.
+- Read-back for Remote Control: with **Install Claude Code Hooks** in
+  Settings → Remote → Read-back, the light bar follows the remote session,
+  its replies are spoken, and the focus chip shows a focused session. The
+  button edits your Claude Code settings file after backing it up
+  ([Read-back on Windows and Linux](remote-control.md#read-back-on-windows-and-linux)).
+  On Windows, extract the zip before installing the hooks: the hooks name
+  `powerup.exe`'s path, and a copy run from Explorer's zip view lives in a
+  temporary folder. An AppImage registers the AppImage file itself, so
+  moving it means installing the hooks again.
 
 Not here yet:
-- Hook read-back in remote mode: spoken replies, the working light and
-  session focus for a session PowerUp doesn't run. Remote Control itself
-  works ([Remote Control on Windows and Linux](remote-control.md#windows-and-linux)).
+- Protocol clients (docs/protocol.md): one that says hello with the token
+  gets a welcome, the status and the session, but its intents and devices
+  aren't acted on yet, and nothing is sent to it after that.
 - ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.

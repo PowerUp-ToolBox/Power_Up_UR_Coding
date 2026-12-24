@@ -225,13 +225,74 @@ not when it doesn't.
   [Linux matrix](windows-linux.md#linux-what-works-on-which-desktop) says
   what each desktop allows.
 
-**Not in the Windows and Linux app yet: read-back.** Spoken replies, the
-working light and session focus come from Claude Code's hooks, which this
-app doesn't install yet. Your words, dictation and buttons reach the
-session; read the replies in the session itself. It works the way the Mac
-app does when the hooks aren't installed.
+### Read-back on Windows and Linux
+
+Spoken replies, the working light, the activity lines and session focus
+come back from Claude Code's hooks, as on the Mac. Without the hooks your
+words, dictation and buttons still reach the session; you just read the
+replies there.
+
+1. Open **Settings → Remote → Read-back**. The dot should be green with
+   "Listener running on 127.0.0.1:48738". PowerUp listens only on your own
+   computer, so the Windows firewall never asks.
+2. Click **Install Claude Code Hooks**. This is the only thing in PowerUp
+   that edits Claude Code's settings file:
+   - Windows: `%USERPROFILE%\.claude\settings.json`
+   - Linux: `~/.claude/settings.json`
+
+   PowerUp copies the file to `settings.json.powerup-backup-1` (the next
+   free number) first, then adds its own entries for five hooks
+   (UserPromptSubmit, PostToolUse, Notification, Stop, SessionEnd). It
+   leaves everything else in the file as it was. A settings file that is a
+   symlink stays a symlink. **Remove Hooks** takes out only PowerUp's
+   entries.
+3. Start a new Claude Code session. A session that was already running
+   doesn't pick up new hooks.
+
+Each hook runs PowerUp itself, as `"<path to powerup>" hook-relay`, for
+example `"C:/Users/me/PowerUp/powerup.exe" hook-relay` or
+`"/home/me/Apps/PowerUp.AppImage" hook-relay`. The relay passes the event
+to PowerUp in the background and exits at once with status 0, so Claude
+never waits for it. If PowerUp isn't running, the hook does nothing and
+says nothing. That is on purpose: a hook must never get in Claude's way.
+The relay reads its port and token from `hook-relay.json`, in
+`%LOCALAPPDATA%\PowerUp` on Windows and `~/.local/share/PowerUp` on Linux.
+
+Things to know:
+
+- **Where PowerUp lives matters.** The hooks name the program's path.
+  - On Windows, extract the zip first. A `powerup.exe` run from inside
+    Explorer's zip view lives in a temporary folder that goes away.
+  - If you move the app or the AppImage, Settings says "out of date".
+    Click **Install Claude Code Hooks** again. It replaces the old
+    entries.
+  - PowerUp refuses a folder whose path has `$`, `%`, `!`, a backtick or a
+    double quote, and on Linux a backslash, because Claude Code's shell
+    would change those characters. Move PowerUp somewhere without them.
+- **Only the remote session's folder counts.** As on the Mac, PowerUp keeps
+  only sessions in your project folder or a folder inside it.
+- **`CLAUDE_CONFIG_DIR` isn't read.** PowerUp always edits the file above,
+  as the Mac app does. If you point Claude Code somewhere else, add the
+  hooks there by hand.
+- **WSL sessions aren't heard.** Their hooks live in the Linux home inside
+  WSL, not in your Windows settings file.
+- **AppImage without libfuse2.** If your system can't start the AppImage,
+  its hook can't start either. Install the deb instead.
+- **Moved several times?** PowerUp remembers only the last place it
+  registered. Older entries from a copy that's gone stay in the file;
+  delete them by hand (each is a `hook-relay` command).
 
 If something goes wrong there:
+
+- **The dot is red.** The line next to it says why. "Port 48738 is already
+  in use" means another program, or another user's PowerUp on Linux, holds
+  the port: pick another **Port** in Read-back. Hooks already installed
+  follow the new port; the settings file isn't touched.
+- **Settings says "out of date".** You moved PowerUp, or an older install
+  is missing an event. Click **Install Claude Code Hooks** again.
+- **The light never goes amber.** Check that Control mode is Remote
+  Control, that the session runs in your project folder, and that you
+  started it after installing the hooks.
 
 - **Not sure where a press went?** Open the **Activity** panel above the
   prompt box: each press says what it typed and into which target, and a

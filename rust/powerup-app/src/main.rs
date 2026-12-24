@@ -2,6 +2,10 @@
 //! [`powerup_app::runtime::Runtime`]. Three commands (`command`,
 //! `snapshot`, `settings`), one event (`ui-event`) and the folder dialog
 //! are the whole surface the web view has.
+//!
+//! The same binary is Claude Code's hook relay (DESIGN v2.58):
+//! `powerup hook-relay` posts the hook's event and exits before any
+//! window, tray or store is made.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::{mpsc, Mutex};
@@ -53,6 +57,31 @@ type Meter = powerup_platform_linux::LinuxInputMeter;
 type Meter = powerup_platform_windows::WindowsInputMeter;
 
 type Shared = Mutex<Runtime<StdProcesses, Audio, Controllers, Speech, Meter>>;
+
+/// Hook read-back on Windows and Linux (DESIGN v2.58): the real Claude
+/// settings file and the loopback listener. The only place the real-path
+/// host is built; a Mac build has none (ADR 0014 point 4).
+#[cfg(any(windows, target_os = "linux"))]
+fn set_read_back(runtime: &mut Runtime<StdProcesses, Audio, Controllers, Speech, Meter>) {
+    use powerup_app::readback::{read_back_supported, relay_program, ReadBack};
+    use powerup_platform_windows::{LoopbackSockets, WindowsHookHost};
+    if !read_back_supported(std::env::consts::OS) {
+        return;
+    }
+    let program = relay_program(
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+        std::env::current_exe().ok(),
+    )
+    .unwrap_or_default();
+    let hooks = WindowsHookHost {
+        program,
+        ..Default::default()
+    };
+    runtime.set_read_back(ReadBack::new(hooks, Box::new(LoopbackSockets::new())));
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn set_read_back(_runtime: &mut Runtime<StdProcesses, Audio, Controllers, Speech, Meter>) {}
 
 /// Whether Open Bluetooth Settings works here: always on Windows, on
 /// Linux when a known panel is installed, nowhere else.
@@ -499,10 +528,18 @@ fn settings(state: State<'_, Shared>) -> Result<UiSettings, String> {
 }
 
 fn main() {
+    // First, before anything else: a hook runs this binary, and Claude
+    // waits for it (ADR 0014).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(call) = powerup_app::readback::relay_call(&args) {
+        powerup_app::readback::run_relay(call);
+        return;
+    }
     let store = Store {
         root: default_root(),
     };
-    let config = store.load_config();
+    // The listener token is minted here, once, as macOS ConfigStore does.
+    let config = store.load_config_minting();
     let platform = Platform {
         processes: StdProcesses::new(),
         audio: Audio::default(),
@@ -512,6 +549,7 @@ fn main() {
     };
     let mut runtime = Runtime::with_platform(platform, config, Some(store));
     runtime.set_bluetooth_settings(can_open_bluetooth());
+    set_read_back(&mut runtime);
     let runtime: Shared = Mutex::new(runtime);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

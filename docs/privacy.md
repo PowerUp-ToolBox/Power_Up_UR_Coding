@@ -57,12 +57,26 @@ Here is exactly where your data goes:
 - Remote Control read-back runs a small HTTP listener bound to
   **127.0.0.1 only** (never a network interface), authenticated with a random
   token stored in your local config. Claude Code hooks on your own machine
-  POST to it; nothing remote can reach it.
+  POST to it; nothing remote can reach it. This is the same on the Mac,
+  Windows and Linux. On Windows and Linux the token comes from the
+  system's secure random source the first time PowerUp starts.
+- Claude Code's settings file (`~/.claude/settings.json`, on Windows
+  `%USERPROFILE%\.claude\settings.json`) changes only when you click
+  **Install Claude Code Hooks** or **Remove Hooks**. Each time PowerUp
+  first saves a copy beside it as `settings.json.powerup-backup-N`, and
+  those copies stay there until you delete them.
 
 ## Configuration
 
-- All settings live in `~/Library/Application Support/PowerUp/config.json`
-  on your Mac, including the listener token. Nothing is synced anywhere.
+- On the Mac, all settings live in
+  `~/Library/Application Support/PowerUp/config.json`, including the
+  listener token. Nothing is synced anywhere.
+- On Windows and Linux they live in `config.json` in `%APPDATA%\PowerUp` or
+  `~/.config/PowerUp` (on Linux readable only by you).
+- The hook relay's port and token are in `hook-relay.json`, in
+  `%LOCALAPPDATA%\PowerUp` or `~/.local/share/PowerUp`, beside
+  `hook-command.txt`, the hook command PowerUp last registered. On Linux
+  both are readable only by you.
 
 Any future feature that changes this — for example an optional cloud speech
 backend — will be **opt-in and clearly labeled**, never a default.
