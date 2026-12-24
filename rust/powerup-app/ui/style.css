@@ -524,7 +524,7 @@ button.starter {
   background: transparent;
   border: 1px solid var(--pu-control-border);
 }
-button.starter:hover { background: var(--pu-hover); }
+button.starter:hover { background: var(--pu-hover); border-color: var(--pu-key-border); }
 button.starter[aria-pressed=true] { background: var(--pu-accent-wash); border-color: var(--pu-accent); }
 .send-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .send-help { flex: 1; min-width: 0; }
@@ -624,7 +624,7 @@ button.quick-target:focus-visible { outline-offset: -3px; }
   background: transparent;
   border: 1px solid var(--pu-control-border);
 }
-.mic:hover { background: var(--pu-hover); }
+.mic:hover { background: var(--pu-hover); border-color: var(--pu-key-border); }
 .mic.active, .mic.active:hover { background: var(--pu-listening); border-color: var(--pu-listening); }
 .mic.busy { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
