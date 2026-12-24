@@ -10822,7 +10822,8 @@ under reduced motion (Tauri `prefers-reduced-motion`; macOS
    `drawerFocusRequest`, F.7). Opening sets test mode off (H.4).
 2. **Close** with Done, a click on the scrim, or Escape (F.5). Focus goes
    back to the control that opened it (Tauri: the opener element if it is
-   still in the document, else `#prompt`; macOS: the footer entry).
+   still in the document, else the element with the opener's `data-key`,
+   else `#prompt`; macOS: the footer entry).
 3. **Tauri render roots.** The editor (the picture column and the aside's
    Selected button card and Quick switches) and the drawer body are two
    render roots, `#editor-root` and `#drawer-body`. Each is redrawn on its
@@ -11046,7 +11047,7 @@ Registered Devices).
 | "…pick another harness in Settings → General." | "…pick another harness in Settings → Where Input Goes." | `session/mod.rs`, `session/tests.rs` |
 | "…put the same password in PowerUp’s Remote settings." | "…put the same password in PowerUp, under Settings → Where Input Goes." | `text_safety.rs`, `text-safety/failure-message.json` (7) |
 | "No controller connected — see the pairing steps in the sidebar" | "No controller connected — pair one in Settings → Devices" | `controllerChip` / `controllerChipHelp`, `view/controller-chip.json` |
-| "Edit in Settings → Buttons", "Open Settings → Buttons to assign them." | the main window's words: "Click a button on the picture to change it." | `ComponentViews.swift:690`, `MainView.swift:515` (M) |
+| "Edit in Settings → Buttons", "Open Settings → Buttons to assign them." | removed with the sidebar's Controls card and the empty-mapping card; the picture hint (`pictureHint` / `PICTURE_HINT`, "Click a button to change what it does.") replaces them | `ComponentViews.swift:690`, `MainView.swift:515` (M) |
 | "…in Buttons → Keys" / "…in Buttons → Media Keys" / "…Settings → Buttons → Media Keys…" | "…by picking Keys / Media Keys at the top of the window" | `settings.js:240/245` (T), `SettingsView.swift:686/736` (M) |
 | "Off — turn on in Settings → Devices" in `MappingView.swift:81` | removed: C.1's `profileOff` notice with its Turn On button replaces the caption | (M) |
 | "PowerUp checks for cmux when this tab opens." (v2.56 E, before the first cmux check) | "PowerUp checks for cmux each time Where Input Goes opens." | `powerup-app/src/remote.rs` (`remote_targets`, and its test) |
