@@ -1,15 +1,18 @@
 //! The capability probe (#177, DESIGN v2.43, ADR 0009): which way PowerUp
-//! types into other apps and hears the F13–F24 keys on this Linux session,
-//! and what it tells the person. Pure: the session's environment and the
+//! types into other apps, hears the F13–F24 keys and takes the media keys
+//! on this Linux session, and what it tells the person. Pure: the session's environment and the
 //! portals it offers in, the paths and the message out.
 //!
-//! - X11 gives both outright: XTEST typing and key grabs.
+//! - X11 gives them outright: XTEST typing and key grabs, the media keys'
+//!   included.
 //! - Wayland gives them only through the desktop's portals: the Remote
 //!   Desktop portal for typing (a consent prompt), the Global Shortcuts
 //!   portal for the keys.
 //! - Without the Remote Desktop portal (Sway and other wlroots desktops),
 //!   typing is unsupported, said plainly, and cmux is the way. uinput is a
 //!   fallback only after its own consent, never the default.
+//! - Wayland never gives the media keys: the portal can't take only the
+//!   mapped ones (DESIGN v2.62 C).
 //! - cmux needs no typing at all, so it is preferred whenever it is there.
 
 use serde::{Deserialize, Serialize};
@@ -112,6 +115,19 @@ pub enum KeysPath {
     Unavailable,
 }
 
+/// Whether the media keys (play/pause, track and volume) can be taken
+/// here (DESIGN v2.62 C). A mapped one is grabbed and the rest keep their
+/// normal job, so this needs a way to take one key at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaKeysPath {
+    /// X11 key grabs on the XF86Audio keysyms.
+    X11Grabs,
+    /// Not here: Wayland (the Global Shortcuts portal binds one fixed list
+    /// a session and the desktop picks the triggers) or no display.
+    Unavailable,
+}
+
 /// The probe's answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +136,8 @@ pub struct Capabilities {
     pub desktop: Desktop,
     pub typing: TypingPath,
     pub keys: KeysPath,
+    /// How the media keys are taken here.
+    pub media_keys: MediaKeysPath,
     /// cmux is there, so remote mode should drive it rather than type.
     pub prefer_cmux: bool,
     /// The uinput fallback may be offered (behind its own consent).
@@ -211,6 +229,11 @@ pub fn probe(session: &Session) -> Capabilities {
             "This desktop doesn't let apps type into other windows, so PowerUp can't type here. {use_cmux}"
         ),
     };
+    let media_keys = if session_type == SessionType::X11 {
+        MediaKeysPath::X11Grabs
+    } else {
+        MediaKeysPath::Unavailable
+    };
     // Only Wayland needs a word on the keys: X11 grabs them outright, and
     // with no session there is nothing to grab.
     let keys_text = match (session_type, keys) {
@@ -225,6 +248,7 @@ pub fn probe(session: &Session) -> Capabilities {
         desktop,
         typing,
         keys,
+        media_keys,
         prefer_cmux: cmux,
         offer_uinput,
         message: format!("{typing_text}{keys_text}"),
