@@ -174,29 +174,6 @@ enum Theme {
         default: return "gamecontroller.fill"
         }
     }
-
-    // MARK: Tools
-
-    static func toolSymbol(for name: String) -> String {
-        switch name.lowercased() {
-        case "read", "notebookread": return "doc.text"
-        case "edit", "write", "multiedit", "notebookedit": return "pencil"
-        case "bash", "bashoutput", "killshell": return "terminal"
-        case "grep", "glob", "search": return "magnifyingglass"
-        case "webfetch", "websearch": return "globe"
-        case "task", "agent": return "sparkles"
-        case "todowrite": return "checklist"
-        default: return "wrench.and.screwdriver"
-        }
-    }
-
-    // MARK: Formatting
-
-    static func timeString(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: date)
-    }
 }
 
 // MARK: - Background
@@ -481,7 +458,7 @@ struct PairingHintCard: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("No controller? No problem — everything works from the keyboard and the mic button below the transcript.")
+            Text("No controller? No problem — everything works from the keyboard and the mic button by the prompt box.")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -518,7 +495,7 @@ struct PinnedControllerAwayCard: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The keyboard and the mic button below the transcript still work.")
+            Text("The keyboard and the mic button by the prompt box still work.")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -568,30 +545,6 @@ struct NoProjectCard: View {
         .padding(30)
         .frame(maxWidth: 460)
         .powerUpCard(padding: 12, cornerRadius: 20, fill: Theme.cardFill, stroke: Theme.cardStroke)
-    }
-}
-
-/// Friendly placeholder for an empty transcript.
-struct EmptyTranscriptCard: View {
-    let pushToTalkHint: String?
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "bubble.left.and.text.bubble.right")
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(Theme.accentBright.opacity(0.8))
-            Text("Ready when you are")
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-            Text(ViewLogic.emptyTranscriptPrompt(pushToTalkHint: pushToTalkHint))
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 340)
-        }
-        .padding(24)
-        .powerUpCard(padding: 8, cornerRadius: 18)
     }
 }
 
@@ -781,241 +734,22 @@ struct AllButtonsSheet: View {
     }
 }
 
-// MARK: - Transcript
+// MARK: - Reply text
 
-/// Renders one transcript entry in the style appropriate to its kind.
-struct TranscriptBubble: View {
-    let entry: TranscriptEntry
-
-    var body: some View {
-        switch entry.kind {
-        case .user:
-            UserBubble(text: entry.text, date: entry.date)
-        case .assistant:
-            AssistantBubble(text: entry.text, date: entry.date)
-        case .tool:
-            ToolRow(text: entry.text)
-        case .system:
-            CenteredNote(text: entry.text, symbol: "info.circle", tint: Theme.textTertiary)
-        case .error:
-            CenteredNote(text: entry.text, symbol: "exclamationmark.triangle.fill", tint: Theme.danger)
-        }
-    }
-}
-
-struct UserBubble: View {
-    let text: String
-    let date: Date
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            Spacer(minLength: 60)
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Color.white)
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Theme.accentGradient)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                    )
-                    .shadow(color: Theme.accent.opacity(0.28), radius: 10, y: 3)
-                Text(Theme.timeString(date))
-                    .font(.system(size: 9))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .frame(maxWidth: 560, alignment: .trailing)
-        }
-    }
-}
-
-struct AssistantBubble: View {
-    let text: String
-    let date: Date
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            AssistantAvatar()
-            VStack(alignment: .leading, spacing: 3) {
-                Text(Theme.markdown(text))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Theme.cardFillRaised)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Theme.cardStroke, lineWidth: 1)
-                    )
-                Text(Theme.timeString(date))
-                    .font(.system(size: 9))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .frame(maxWidth: 620, alignment: .leading)
-            Spacer(minLength: 20)
-        }
-    }
-}
-
-/// Small Claude glyph next to assistant replies.
-struct AssistantAvatar: View {
-    var body: some View {
-        ZStack {
-            Circle().fill(Theme.accent.opacity(0.16))
-            Image(systemName: "sparkle")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.accentBright)
-        }
-        .frame(width: 24, height: 24)
-        .overlay(Circle().strokeBorder(Theme.accent.opacity(0.3), lineWidth: 1))
-    }
-}
-
-/// Compact monospaced row for a tool call ("Edit — src/main.py").
-struct ToolRow: View {
-    let text: String
-
-    private var parts: (name: String, detail: String?) {
-        let separators = [" — ", " - ", ": "]
-        for sep in separators {
-            if let range = text.range(of: sep) {
-                let name = String(text[text.startIndex..<range.lowerBound])
-                let detail = String(text[range.upperBound...])
-                return (name, detail.isEmpty ? nil : detail)
-            }
-        }
-        return (text, nil)
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: Theme.toolSymbol(for: parts.name))
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.accentBright.opacity(0.9))
-                .frame(width: 14)
-            Text(parts.name)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(Theme.textPrimary.opacity(0.85))
-            if let detail = parts.detail {
-                Text(detail)
-                    .font(Theme.mono)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
-        )
-        .padding(.leading, 33)
-        .padding(.trailing, 20)
-    }
-}
-
-/// Centred caption used for system notes and errors.
-struct CenteredNote: View {
-    let text: String
-    let symbol: String
-    let tint: Color
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 9.5, weight: .semibold))
-            Text(text)
-                .font(.system(size: 11))
-                .textSelection(.enabled)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            Capsule(style: .continuous)
-                .fill(tint.opacity(tint == Theme.danger ? 0.12 : 0.05))
-        )
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.vertical, 2)
-    }
-}
-
-/// Three dots that breathe while Claude is streaming.
-struct TypingIndicator: View {
-    @State private var animating = false
-
-    var body: some View {
-        HStack(spacing: 3.5) {
-            ForEach(0..<3, id: \.self) { index in
-                Circle()
-                    .fill(Theme.accentBright)
-                    .frame(width: 5, height: 5)
-                    .opacity(animating ? 1.0 : 0.25)
-                    .animation(
-                        .easeInOut(duration: 0.6)
-                        .repeatForever(autoreverses: true)
-                        .delay(Double(index) * 0.16),
-                        value: animating
-                    )
-            }
-        }
-        .onAppear { animating = true }
-    }
-}
-
-/// The in-progress assistant reply, streamed token by token.
-struct LiveAssistantBubble: View {
+/// A reply drawn with one level of inline Markdown (bold, italic, inline
+/// code, links), line breaks kept, selectable (DESIGN v2.59 B.6). The Last
+/// reply card uses it; the stored text is never shortened.
+struct ReplyText: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            AssistantAvatar()
-            VStack(alignment: .leading, spacing: 6) {
-                Text(Theme.markdown(text))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 7) {
-                    TypingIndicator()
-                    Text("writing…")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Theme.accent.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Theme.accent.opacity(0.28), lineWidth: 1)
-            )
-            .frame(maxWidth: 620, alignment: .leading)
-            Spacer(minLength: 20)
-        }
+        Text(Theme.markdown(text))
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.textPrimary)
+            .textSelection(.enabled)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1086,7 +820,7 @@ struct PTTIndicator: View {
     }
 }
 
-/// Banner above the composer showing what the mic is hearing right now.
+/// Banner above the prompt box showing what the mic is hearing right now.
 struct PTTTranscriptBanner: View {
     let partialTranscript: String
     /// A draft hold never sends — its empty-transcript copy must not claim it will.
