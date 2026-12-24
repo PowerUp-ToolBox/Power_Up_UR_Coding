@@ -324,8 +324,17 @@ reply card, the Activity feed and the prompt box.
 - [ ] A DualSense over USB, then over Bluetooth (on Linux, with the udev
       rule): the controller chip shows a battery percent within a moment,
       a bolt while it charges, amber under 35% and red under 15%. Unplug
-      it and plug it back in: the gauge never shows the old reading. An
-      Xbox pad's chip shows "--%".
+      it and plug it back in: the gauge never shows the old reading.
+- [ ] Windows, an Xbox pad (DESIGN v2.70): over USB the chip shows
+      "Wired"; over the Xbox Wireless Adapter or Bluetooth it shows 10,
+      30, 65 or 100%, never a bolt, and the step drops as the battery runs
+      down. An Xbox 360 wired pad shows "Wired".
+- [ ] Linux, an Xbox pad: through xpadneo (Bluetooth) or a wireless xpad
+      pad, the chip shows a percent within a second or two; a wired xpad
+      pad shows "--%". A generic pad shows a percent only if
+      `/sys/class/power_supply` lists a battery for it.
+- [ ] Linux, a DualSense without the udev rule (buttons only): the chip
+      shows a percent within a second or two, and a bolt while it charges.
 - [ ] The prompt box grows to three lines at most; Shift+Enter makes a
       new line.
 - [ ] The project's transcript file in `%APPDATA%\PowerUp` (Linux:

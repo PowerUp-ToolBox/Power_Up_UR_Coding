@@ -53,8 +53,14 @@ here, and is the checklist to run before a release.
   links). A web link (`http` or `https`) opens in your default browser
   when you click it; any other link only shows its address when you hover
   over it. On Linux this needs `xdg-open` or `gio`, which every desktop has.
-- The controller chip's battery gauge for a DualSense (on Linux through
-  the udev rule below). An Xbox pad or another gamepad shows "--%".
+- The controller chip's battery gauge. A DualSense shows its percent and
+  a bolt while it charges. On Windows an Xbox pad shows one of four steps
+  (10, 30, 65 or 100%, which is all XInput reports, and never a bolt), or
+  "Wired" when it is plugged in by cable; an Xbox One or Series pad on USB
+  always reads "Wired". On Linux any pad whose driver gives it a battery
+  shows its percent, including a DualSense without the udev rule below
+  and xpadneo or wireless xpad pads. A pad without one, such as a wired
+  xpad pad or many generic gamepads, shows "--%".
 - The permission banner, when an ACP agent asks: Allow becomes Confirm for
   a destructive request, which takes a second press. On the controller, ✕
   (Approve) allows it, pressed twice for a destructive request. ○ is

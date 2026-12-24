@@ -486,8 +486,9 @@ when TTS is on, and always logs a note in the transcript file. The current
 model, effort, and permission mode are also shown live as capsule chips in
 the **top info bar** — the strip across the top of the window, above the
 Last reply card, that also shows the controller's name and battery (on
-Windows and Linux a DualSense reports its battery; another pad shows
-"--%") and the session status pill — so a controller-driven change is visible at a glance
+Windows an Xbox pad shows one of four steps, or "Wired" on a cable; on
+Linux a pad shows its battery when its driver reports one; a pad that
+reports none shows "--%") and the session status pill — so a controller-driven change is visible at a glance
 and updates the instant it happens. If the CLI rejects a change, PowerUp
 reverts the setting and shows the error in the Activity feed rather than
 leaving the app and the session out of sync.
