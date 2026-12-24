@@ -855,7 +855,8 @@ fn main() {
             // With a tray, closing the window keeps PowerUp listening in
             // the background; Quit is in the tray. Either way the window
             // is gone from the screen, so the input level meter stops
-            // (DESIGN v2.53) and Buttons' test mode turns off (v2.55).
+            // (DESIGN v2.53) and the button editor's test mode turns off
+            // (v2.55).
             if let WindowEvent::CloseRequested { api, .. } = event {
                 window_shown(window.app_handle(), false);
                 if window.app_handle().try_state::<Tray>().is_some() {
