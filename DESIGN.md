@@ -4834,6 +4834,7 @@ each documented with the macOS rule it mirrors:
 - `AudioInput`: `devices`, `start(device, rate)` and `stop` → samples.
 - `SpeechRecognizer::transcribe`.
 - `SpeechSynthesizer`: `voices`, `speak`, `stop` and `is_speaking`.
+  (v2.66 A adds the default methods `outputs` and `set_output`.)
 - `Injector`: `perform(steps, target)` and `shift_held`.
 - `ProcessHost`: `resolve`, `spawn`, `write`, `terminate` and `poll`. A
   write to a gone child is an error, never a signal.
@@ -5318,6 +5319,7 @@ and `::windows()` its default):
   Mutex so `&self` can do that.
 - Routing to the Output slot's device is not in this step. SAPI speaks on
   the default output, and the app step (3.2) decides the routing.
+  (Superseded by v2.66 B: a picked speaker routes through `SAPI.SpVoice`.)
 
 **C. Tests:**
 
@@ -6219,7 +6221,8 @@ beyond the engine's name, `whisper-cli`.
   is running. The text is one argument after `--`, so nothing in it reads
   as an option.
 - **Stopping.** It kills the process, then cancels what speech-dispatcher
-  still has queued (`spd-say -C`).
+  still has queued (`spd-say -C`). (v2.66 C: with a picked speaker, both
+  go to PowerUp's private daemon.)
 - **The rate.** The config's 0…1 (0.5 normal) on speech-dispatcher's
   -100…100, as `sapi_rate` maps it for Windows; a rate that isn't finite
   is 0.
@@ -6686,6 +6689,8 @@ existing cross-module API changes shape.
   with "Open your desktop’s Bluetooth settings, or run bluetoothctl.".
 - The Tauri app has no Output routing (`outputs` is empty), so on Windows
   and Linux the test sound plays through the system default speaker.
+  (Superseded by v2.66 D: `outputs` lists the speakers, and the test
+  sound plays through the Output pick.)
 
 **F. Tests.**
 
@@ -9239,3 +9244,211 @@ summary and sets the running job's cancel flag:
 4. Press Stop Speaking while a summary is being made: nothing is spoken,
    and no `claude -p` is left running (with `claude.cmd`, `node` may run
    on until it is done; see B).
+
+# v2.66 addendum — Choosing the Output speaker on Windows and Linux (#276)
+
+Issue #276; no spec step. It builds on v2.30 (the platform adapter
+traits), v2.36 (Windows text to speech), v2.47 (Linux speech), v2.53 (Play
+Test Sound) and ADR 0013 (the Output slot is a plain pick of a system
+audio device). No ADR: there is no new crate, module or dependency, and
+no wire, protocol or config change (`audioOutputUID` is already read and
+written by the core's config rules, and HK-159 keeps its value verbatim).
+One API widens, and this addendum is its contract: two default methods on
+`SpeechSynthesizer`. The macOS app doesn't change. **The change:** on
+Windows and Linux, Settings → Devices → Output lists the speakers, and
+replies and Play Test Sound play through the one picked. A pick that is
+gone falls back to the system default and says so once, as on macOS
+(HK-045, HK-046).
+
+**A. The trait (`powerup_core::platform`).** `SpeechSynthesizer` gains two
+default methods, so `NoSpeech` and every other implementation are
+unchanged:
+
+- `fn outputs(&self) -> PlatformResult<Vec<AudioDevice>>`, by default
+  `Ok(Vec::new())`: the speakers this voice can route to. An empty list
+  means "the system default only".
+- `fn set_output(&mut self, uid: Option<&str>)`, by default a no-op: where
+  the next `speak` goes. `None` is the system default. The runtime passes
+  only a uid it last saw listed, else `None`. An adapter that can't reach
+  the uid falls back to the default itself, so a reply is never silent.
+
+`MockSynthesizer` gains `outputs`, `fail_outputs: Option<String>` (then
+`outputs()` is `PlatformError::Failed`) and `output`, and records
+`Call::SetOutput { uid }`. `Call::Speak` is unchanged, so existing tests
+keep their patterns.
+
+**B. Windows (`ProcessSynthesizer`, `tts.rs`).** System.Speech has no way
+to pick a device, so a routed utterance uses SAPI's COM voice,
+`SAPI.SpVoice`, still through PowerShell.
+
+- `OUTPUTS_SCRIPT`, a constant sent as `-EncodedCommand`, prints
+  `id<TAB>default<TAB>description` for each `GetAudioOutputs()` token.
+  `default` is 1 for the token `$v.AudioOutput` reports before anything
+  is set. The pure `parse_outputs` reads the lines: CR, blank lines, lines
+  without three columns and lines without an id are dropped, a tab in the
+  description stays, an empty description shows the id. The uid is the
+  SAPI token id.
+- `ProcessSynthesizer` gains `outputs_command` (set with
+  `with_outputs_command`; `windows()` sets `OUTPUTS_SCRIPT`). With none,
+  `outputs()` is empty. A lister that can't start or exits non-zero is an
+  error.
+- `set_output` keeps the uid, and `speak` passes it as
+  `POWERUP_TTS_OUTPUT`, empty for the default. Like the text, voice and
+  rate, it never goes on a command line.
+- `SPEAK_SCRIPT` gains a first branch that runs only when
+  `$env:POWERUP_TTS_OUTPUT` is set: a `SAPI.SpVoice`; the voice found by
+  looping over `GetVoices()` and comparing `GetAttribute('Name')` (never a
+  query string); `AudioOutput` set to the token whose `Id` equals the
+  variable, inside try/catch, so a gone token keeps the default output;
+  `Rate`; then `Speak(text, 16)` and `exit`. 16 is SVSFIsNotXML, so a reply
+  that starts with `<` is never read as SAPI XML (volume, silence). When
+  the variable is empty, the System.Speech lines after the branch run byte
+  for byte as before (a unit test pins them).
+- `powerup-dev outputs` lists SAPI's speakers and their ids, and
+  `powerup-dev say --output ID` routes, for the hardware check.
+
+**C. Linux (`SpeechDispatcher`, `tts.rs`; `parse_sinks` in `capture.rs`).**
+`spd-say` is only a client: the speech-dispatcher daemon and its modules
+make the sound. So `PULSE_SINK` set on `spd-say` does nothing, and
+`spd-say -o` picks a synthesis module (espeak-ng, pico), not a device.
+
+- `outputs()` reads `pactl list sinks`, with `pactl get-default-sink`
+  marked as the default. `parse_sinks` and `parse_sources` share one block
+  parser that reads only inside its own `Sink #`/`Source #` blocks and
+  leaves out `.monitor` names. With no `pactl` the list is empty, which is
+  not an error.
+- `set_output(None)` (the default): nothing changes. `spd-say` talks to
+  the person's own daemon.
+- `set_output(Some(sink))`: PowerUp owns one private daemon,
+  `speech-dispatcher -s -c unix_socket -S <dir>/speechd-<pid>.sock -P
+  <dir>/speechd-<pid>.pid -t 300` (`daemon_arguments`), with
+  `PULSE_SINK=<sink>` in its environment only (`daemon_environment`).
+  - `<dir>` is `$XDG_RUNTIME_DIR/powerup` (mode 0700), or a temp folder
+    when that is unset. It is injectable through `with_programs(spd_say,
+    speech_dispatcher, pactl, runtime_dir)`, so tests never touch the real
+    runtime dir. The files are named for PowerUp's pid, so a daemon a
+    crashed PowerUp left behind never holds them.
+  - It starts at once in `set_output`, so it is ready by the time a reply
+    comes. The same sink again keeps it; another sink restarts it; `None`
+    and `Drop` kill it and remove its socket and pid file.
+  - PowerUp holds one connection to it open while it runs, so `-t 300`
+    never ends it under PowerUp; the timeout only ends a daemon a crashed
+    PowerUp left behind.
+  - `spd-say` runs with `SPEECHD_ADDRESS=unix_socket:<sock>`
+    (`speak_environment`), for `speak` and for the `-C` cancel of that
+    utterance.
+- **`speak` never waits.** `say` and `test_speaker` run under the
+  runtime's lock. While the private daemon's socket isn't there yet, or
+  when it couldn't start or has exited, the utterance goes to the
+  person's own daemon (the default speaker) and the daemon is started
+  again for the next one. Waiting for the socket could hold the lock for
+  seconds. The runtime calls `set_output` as soon as the list or the pick
+  changes (D), so the daemon is normally ready before the first reply.
+- **Rejected:** `pactl move-sink-input` on the shared daemon's stream
+  (it would also move a screen reader's speech, and module-stream-restore
+  would remember the move), and the espeak-ng CLI piped to `paplay` (not
+  installed by default, and its voices differ from `spd-say`'s). The
+  private daemon is a second long-lived process while a speaker is picked;
+  if that is seen as a new process model, it can be raised as an ADR.
+
+**D. The runtime (`powerup-app`).**
+
+- **The cache.** `outputs: Vec<AudioDevice>`, `outputs_known` (a listing
+  has worked), `outputs_listed_at`, `output_listing_due` and
+  `output_listing_in_flight`. `settings()` returns the cached `outputs`.
+- **The listing** is the `take_bluetooth` pattern:
+  `take_output_listing() -> bool` (taken once; never while one runs) and
+  `outputs_listed(PlatformResult<Vec<AudioDevice>>) -> Vec<UiEvent>`. A
+  listing is asked for at launch, on a new Devices meter lease (not a
+  renewal), on a change of `audioOutputUID`, from `poll` while the meter
+  lease is live and the list is older than `OUTPUT_LIST_TTL` (30 s), and
+  at speak time past the TTL. No request is made while a listing runs:
+  its answer is fresh and is checked against the pick as it is then. A
+  listing that failed keeps the list, announces nothing and still counts
+  as an answer for the TTL. One that worked replaces the list and emits
+  `settingsChanged` when the list changed.
+- **Routing (HK-045).** `sync_output` calls `set_output(Some(uid))` when
+  `config.audio_output_uid` is in the cached list, else `set_output(None)`.
+  It runs when a listing works, when `audioOutputUID` changes, and in
+  `route_output`, which `say` and `test_speaker` call before they speak
+  (after asking for a listing if the list is past the TTL). Before the first listing nothing is
+  listed, so a pick uses the default for that moment, never a guess. Play
+  Test Sound routes the same way with spoken replies off. Summaries
+  (v2.65) and Test Voice speak through `say`, so they route too.
+- **The notes (HK-046).** `devices::AvailabilityTracker` is Swift's
+  `AudioAvailabilityTracker`: nothing chosen is always available, a
+  change of choice rebaselines silently, and only an unplug or return of
+  the same choice is a transition. It runs at each listing that worked,
+  so the first listing after launch never announces. A transition
+  appends a System entry in macOS's words:
+  - "🔊 Your chosen speaker disconnected — speaking through the system
+    default until it returns." (`SPEAKER_GONE_NOTE`)
+  - "🔊 <name> is back — speaking through it again."
+    (`speaker_back_note`)
+
+  They are transcript-only notes (v2.59), so E is the visible signal.
+  The tracker takes no device list, so the Input slot can reuse it.
+- **main.rs** `list_speakers` runs `Speech::default().outputs()` on a
+  thread of its own (on Windows it is PowerShell and COM, about a
+  second), then locks and calls `outputs_listed` and emits. The poll loop,
+  `command` and `tray_command` take `take_output_listing()` beside their
+  other takes, under the same lock.
+
+**E. The UI.** Under Output, Settings → Devices shows "Your chosen speaker
+isn’t connected — replies and the test sound use the system default until
+it returns." as a problem line when `values.audioOutputUid` isn't among
+`settings.outputs`. The pure `outputNote(outputs, chosen)` in `view.js`
+decides it. It shows nothing for System Default, a listed pick or an empty
+list: an empty list keeps "On this computer replies use the system’s
+default speaker." `audioRows` still adds "(Disconnected device)".
+
+**F. Tests.**
+
+- Core `tests/platform.rs` `a_synthesizer_lists_its_speakers_and_keeps_the_one_set`
+  (the trait's defaults, the mock's list, failure and `SetOutput`).
+- Windows `tts.rs` units `outputs_are_read_from_the_listing` and
+  `the_scripts_round_trip_and_the_routed_branch_reads_no_xml`;
+  `tests/speaking.rs`
+  `the_speaker_list_comes_from_the_lister_and_the_pick_reaches_the_speaker`
+  (the Python fake on every OS: the pick arrives as `POWERUP_TTS_OUTPUT`,
+  `None` as empty, the text byte for byte; a failing lister is an error);
+  on the Windows runner SAPI's real listing answers.
+- Linux `capture.rs` `sinks_come_from_pactl_with_the_default_marked`,
+  `tts.rs` `only_the_private_daemon_hears_the_speaker`, and
+  `tests/speech.rs` `a_picked_speaker_gets_its_own_speech_dispatcher`
+  (Unix, so it runs on a Mac too, one test at a time for the ETXTBSY
+  race; scripted `pactl`, `speech-dispatcher` and `spd-say` in a temp
+  folder): the default path unchanged; a pick starts one daemon with
+  `PULSE_SINK`; a reply before its socket goes to the default; speak and
+  `-C` go to the private socket; the same pick keeps it, another restarts
+  it, `None` and drop stop it; a missing daemon program speaks on the
+  default.
+- App `devices.rs` units (the Swift `AudioDeviceTests` cases) and
+  `tests/devices.rs` `the_speaker_list_is_listed_off_the_lock_when_it_is_wanted`,
+  `replies_and_the_test_sound_go_to_the_listed_pick_else_the_default` and
+  `an_unplugged_speaker_is_noted_once_and_so_is_its_return`.
+- Node `view.test.js`: `outputNote`'s cases, and `audioRows` still adds
+  "(Disconnected device)".
+- Ledger: HK-444.
+
+**G. Left for the maintainer.**
+
+1. Windows 11 with a USB headset and a Bluetooth speaker: the Output list
+   shows them; Play Test Sound and a reply play on the pick; voices and
+   rate sound the same as on System Default; Stop Speaking stops a routed
+   reply.
+2. Windows: `powerup-dev outputs` before and after a reboot and a replug.
+   Are the SAPI token ids stable (they should carry the MMDevice endpoint
+   id)? Is the token marked 1 the system default? Does setting a gone
+   token throw, so the default plays?
+3. Linux (GNOME on PipeWire, and a PulseAudio desktop if one is at hand):
+   pick a headset. Does the private daemon start with these flags, does
+   its pulse output honour `PULSE_SINK` under pipewire-pulse (the device
+   left NULL in speechd.conf), and does `spd-say` honour
+   `SPEECHD_ADDRESS`? Orca keeps speaking where it did.
+4. Unplug the picked speaker on both systems and open Settings → Devices:
+   the line shows, the test sound plays on the default, the transcript
+   file has one "disconnected" note; plug it back: one "is back" note and
+   replies move back.
+5. Linux: the first reply after picking a speaker may still come from the
+   default speaker if the daemon was slow to start. Note how often.
