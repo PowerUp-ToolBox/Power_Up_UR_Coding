@@ -38,7 +38,9 @@ struct PictureShape: Shape {
         case let .rect(rect, cornerRadius):
             let scaled = box(rect)
             let radius = min(cornerRadius * scale, scaled.width / 2, scaled.height / 2)
-            path.addRoundedRect(in: scaled, cornerSize: CGSize(width: radius, height: radius))
+            // Circular, as SVG's rx draws it: a continuous corner flattens
+            // a pill whose rx is half its height.
+            path.addRoundedRect(in: scaled, cornerSize: CGSize(width: radius, height: radius), style: .circular)
         }
         return path
     }
@@ -120,13 +122,19 @@ struct DevicePictureView: View {
                     if let control = controls.first(where: { $0.id == shape.controlID }) {
                         controlButton(shape, control: control, scale: scale)
                             .position(x: left + shape.bounds.midX * scale, y: shape.bounds.midY * scale)
+                        // A label beside its shape (Create, Options) is a
+                        // click target too; one on its shape lets clicks
+                        // through to the button.
                         Text(shape.label)
                             .font(.system(size: max(shape.labelSize * scale, 5), weight: .semibold))
                             .lineLimit(1)
                             .fixedSize()
-                            .foregroundStyle(labelColor(shape, control: control))
+                            .foregroundStyle(labelColor(shape, control: control)
+                                .opacity(labelOpacity(shape, control: control)))
+                            .contentShape(Rectangle())
+                            .onTapGesture { select(shape.controlID) }
                             .position(x: left + shape.labelCenter.x * scale, y: shape.labelCenter.y * scale)
-                            .allowsHitTesting(false)
+                            .allowsHitTesting(!shape.bounds.contains(shape.labelCenter))
                             .accessibilityHidden(true)
                     }
                 }
@@ -139,12 +147,20 @@ struct DevicePictureView: View {
         .accessibilityLabel("Controls")
     }
 
-    /// The label's colour in the key states of v2.72 B: text-strong on the
-    /// accent, text-2 with no action, else the label role.
+    /// The colour of the label and of a label-role glyph in the key states
+    /// of v2.72 B: text-strong on the accent, text-2 with no action, else
+    /// the label role.
     private func labelColor(_ shape: ProfilePicture.Control, control: ControlDescriptor) -> Color {
         if shape.controlID == selectedID || heldControlIDs.contains(shape.controlID) { return Theme.textStrong }
         if !hasAction(control) { return Theme.textSecondary }
-        return Theme.color(for: .label).opacity(shape.labelOpacity)
+        return Theme.color(for: .label)
+    }
+
+    /// The label text's opacity: the art's on a plain mapped control, full
+    /// in every other state (v2.73 C.3). Glyphs never take it.
+    private func labelOpacity(_ shape: ProfilePicture.Control, control: ControlDescriptor) -> Double {
+        let plain = shape.controlID != selectedID && !heldControlIDs.contains(shape.controlID) && hasAction(control)
+        return plain ? shape.labelOpacity : 1
     }
 
     private func controlButton(_ shape: ProfilePicture.Control, control: ControlDescriptor,

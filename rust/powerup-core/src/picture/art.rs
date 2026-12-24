@@ -14,12 +14,12 @@ pub(super) const SOURCE_SHA256: [(&str, &str); 6] = [
     ("generic-gamepad.svg", "584e46d225c461897116df153376c03168142de1439589fbe3a1c8d869e74242"),
     ("keyboard.svg", "951a8f2bc7d3df0c63a792c524ae5a9189925c7832265346a633b019498d987d"),
     ("media-keys.svg", "107e7f222c6a2cd113d3437367741888fd19b91a84626eb5bc16e9f6520b23cc"),
-    ("gen-pictures.py", "8d80a7cadda496eb25da047de5df8eba64b28cf62c54690e40aed0a493f13f79"),
+    ("gen-pictures.py", "8866b44696e9217bea3b74a5e498b8d36bfcaf0b9a5ce9552dea8f1ad1f60c6f"),
 ];
 
 /// SHA-256 of this file without this line (carriage returns removed).
 #[cfg(test)]
-pub(super) const GENERATED_SHA256: &str = "29c6384c4dbae16146f246dcaf5d4bbc98508a6c7c70b4ece061f6600fbe1da2";
+pub(super) const GENERATED_SHA256: &str = "1ad48febbdf70a66eda4b6dac1166f05d90af33806ae7d6e46a6bf9915e07b61";
 
 /// The dualsense picture, from assets/pictures/dualsense.svg.
 pub(super) const DUALSENSE: Table = Table {

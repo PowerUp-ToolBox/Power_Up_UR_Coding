@@ -15,6 +15,9 @@ The rules it checks (it stops at the first one broken, naming the file):
 - the root is <svg viewBox="0 0 W H">, holding <g id="body"> first and then
   one <g id="control:ID"> per control of the profile, every id exactly once
   (rust/powerup-core/src/profile.rs is read for the ids and their order);
+  a group carries its id only (no transform, opacity or fill to drop);
+- every attribute value is double-quoted, and a label's text uses only
+  &amp; &lt; &gt; &quot; &apos; and numeric character references;
 - shapes are <path>, <circle>, <ellipse> and <rect> only; a path's d uses
   absolute M, L, C, Q and Z only;
 - every colour is one of the roles (ROLES below), or "none"; every shape
@@ -86,6 +89,8 @@ TAGS = {"lightbar": "Lightbar", "deck": "Deck"}
 
 TOKEN = re.compile(r"<!--.*?-->|<[^>]+>|[^<]+", re.S)
 ATTRIBUTE = re.compile(r'([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*"([^"]*)"')
+ENTITY = re.compile(r"&([^;\s&]*)(;?)")
+NAMED_ENTITIES = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
@@ -95,6 +100,21 @@ class ArtError(Exception):
 
 def fail(where, message):
     raise ArtError(f"{where}: {message}")
+
+
+def entity(where, name, semicolon):
+    """An XML character reference's character: the five named ones and
+    numeric ones (`&#10005;`, `&#x2715;`); anything else is refused."""
+    if not semicolon:
+        fail(where, "the label has a bare & (write &amp;)")
+    if name in NAMED_ENTITIES:
+        return NAMED_ENTITIES[name]
+    match = re.fullmatch(r"#(?:x([0-9A-Fa-f]+)|([0-9]+))", name)
+    if match:
+        code = int(match.group(1), 16) if match.group(1) else int(match.group(2))
+        if 0 < code <= 0x10FFFF and not 0xD800 <= code <= 0xDFFF:
+            return chr(code)
+    fail(where, f"the label has &{name}; (only &amp; &lt; &gt; &quot; &apos; and numeric references)")
 
 
 def number(where, text):
@@ -291,6 +311,11 @@ def elements(where, text):
             if not match:
                 fail(where, f"cannot read {token[:40]!r}")
             pairs = ATTRIBUTE.findall(token)
+            # Whatever ATTRIBUTE didn't read (a single-quoted or unquoted
+            # value, a bare word) would be dropped without a word: refuse it.
+            rest = ATTRIBUTE.sub("", token[match.end():]).rstrip(">").rstrip().rstrip("/").strip()
+            if rest:
+                fail(where, f"<{match.group(1)}> has {rest[:40]!r} (attribute values are double-quoted)")
             attributes = {}
             for key, value in pairs:
                 if key in attributes:
@@ -411,6 +436,11 @@ def read_picture(profile, file_name, ids):
                 continue
             if stack != 0:
                 fail(where, "groups don't nest")
+            # A group's transform, opacity or fill would be dropped, and
+            # its art drawn somewhere else: a group carries its id only.
+            for key in attributes:
+                if key != "id":
+                    fail(where, f"a group has {key} (only an id)")
             stack = 1
             group_id = attributes.get("id", "")
             if group_id == "body":
@@ -503,7 +533,7 @@ def read_label(where, control, attributes, text):
         fail(where, "a label is centred: text-anchor=\"middle\" dominant-baseline=\"central\"")
     if role(where, attributes.get("fill", "")) != "Label":
         fail(where, "a label is filled in the label role")
-    text = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    text = ENTITY.sub(lambda match: entity(where, match.group(1), match.group(2)), text)
     if not text.strip():
         fail(where, "an empty label")
     control["label"] = {

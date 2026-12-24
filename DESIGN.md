@@ -10770,7 +10770,8 @@ The transition is 150 ms, none under reduced motion.
    strips take it, under this same condition, and the line colour
    otherwise; the body keeps its own art.)
    **The picture**, drawn from the core `picture` data (unchanged), aspect
-   fit up to 582×390 (macOS keeps `pictureHeight`); the body in
+   fit up to 582×390 (macOS keeps `pictureHeight`; **the Tauri height is
+   superseded by v2.73 C.7**); the body in
    device-body with a control-border stroke. The stroke takes the status
    colour only when the shown profile is the slot's DualSense, `lightEnabled`
    is on, and (macOS) `ControllerService.lightBarWorksOnThisMac`; the
@@ -11268,7 +11269,8 @@ module stays data the UIs read, as v2.54 decided).
 - v2.72 B's key-states rows "Has an action" and "No action" (C below);
   v2.72 C.2 where it says the core data is unchanged and that the body's
   stroke takes the light bar's colour: the light-bar strips take it, under
-  the same condition (C below).
+  the same condition (C below); v2.72 C.2's Tauri size, "up to 582×390"
+  (C.7 below).
 
 **A. The art and its rules.**
 
@@ -11282,7 +11284,11 @@ module stays data the UIs read, as v2.54 decided).
    first, then one `<g id="control:ID">` per profile control, each id
    exactly once. Shapes are `<path>`, `<circle>`, `<ellipse>` and `<rect>`
    only; path data uses absolute `M`, `L`, `C`, `Q` and `Z` only (the
-   subset SwiftUI `Path` and an SVG `d` both draw from segments).
+   subset SwiftUI `Path` and an SVG `d` both draw from segments). A group
+   carries its id only (a `transform`, `opacity` or `fill` on it would be
+   lost); every attribute value is double-quoted; a label's text uses only
+   `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric character
+   references.
 3. **Colour roles only**, each written as the colour it was drawn in:
    shell `#23272E`, shellLight `#2B3038`, shellDark `#1A1D22`, well
    `#15171B`, line `#4A505A`, keyFill `#2E333B`, keyStroke `#6B717A`,
@@ -11304,7 +11310,9 @@ module stays data the UIs read, as v2.54 decided).
 7. **The DualSense Create and Options labels** sit just outside their
    slanted pills (centred at x 137 and 383, y 87.2, size 7.5), level with
    the pill's middle: the words were wider than the pills and ran over
-   their edges. Their hit shapes are unchanged.
+   their edges. Their hit shapes are unchanged; a click on either word
+   selects its control too (C.6). The move from the approved art's
+   positions waits for the maintainer's sign-off (G.4).
 
 **B. The generator and the core data.**
 
@@ -11364,7 +11372,9 @@ module stays data the UIs read, as v2.54 decided).
    caps and joins as presentation attributes (`view.js pictureArt`, pure),
    so the states and `@media (forced-colors: active)` replace colours in
    CSS. macOS builds each shape as a SwiftUI `Shape` from the core's
-   segments (`PictureShape`), so a stroke is never clipped.
+   segments (`PictureShape`), so a stroke is never clipped; a rect's
+   corners are circular (`style: .circular`), as SVG's `rx` draws them, so
+   a pill whose `rx` is half its height has round ends.
 3. **Key states** (replacing v2.72 B's last two rows; selected, held and
    hold owner are unchanged):
 
@@ -11375,7 +11385,11 @@ module stays data the UIs read, as v2.54 decided).
 
    A detail filled in the label role (a media key's glyph) takes the
    label's state colour (text-strong when selected or held, text-2 with no
-   action). Contrast: keyStroke is 3.65:1 on well, 3.78 on window and 3.05
+   action) at full strength. A label's own opacity (A.4) applies to its
+   text on a plain mapped control only: selected, held and with no action
+   the label is at full strength (Tauri: the state rules set `opacity: 1`
+   over `pictureLabel`'s presentation attribute; macOS
+   `DevicePictureView.labelOpacity`). Contrast: keyStroke is 3.65:1 on well, 3.78 on window and 3.05
    on shell, the surfaces the hit shapes sit on; the label on keyFill is
    10.35, text-2 on keyFill 5.32; white on accent 4.57. A mapped key's
    border drawn at the art's lower opacity (the keycaps) is decoration:
@@ -11392,11 +11406,19 @@ module stays data the UIs read, as v2.54 decided).
    3 units outside a round control, else a rounded rect 3 units outside
    its bounds (`view.js pictureFocus`; macOS `powerUpFocusRing` on the
    control's frame).
-6. **Hit testing:** a click picks the control whose hit shape it lands in.
-   Tauri: the body, details and labels take no pointer events; macOS:
-   each control's `Button` is framed to its bounds with
-   `.contentShape(PictureShape(hit))`, the body and labels hidden from
-   hit testing and accessibility.
+6. **Hit testing:** a click picks the control whose hit shape or label
+   it lands in. Tauri: the body and details take no pointer events, and a
+   label is part of its control's `<g>`; macOS: each control's `Button` is
+   framed to its bounds with `.contentShape(PictureShape(hit))`, the body
+   hidden from hit testing and accessibility, and a label centred outside
+   its hit shape's bounds (Create, Options) selects with a tap, the others
+   letting clicks through to the button. Labels stay hidden from
+   accessibility.
+7. **Size (Tauri):** aspect fit up to 582 wide and `min(390px,
+   max(220px, 100vh − 340px))` high, so at 1100×680 the whole picture,
+   the DualSense's grips included, sits above the prompt bar with the
+   pairing notice shown; below that the main pane scrolls as before.
+   macOS fits the picture in its column (`DevicePictureView`).
 
 **D. Bridge (`powerup-core-ffi` `picture.rs`).** `CorePictureRole`,
 `CorePictureTag`, `CorePathSegment` (enum with fields) and
@@ -11415,7 +11437,8 @@ as its parsed segments, so Swift never reads path data.
 controls and leaves out the body art of the others (their keycaps); a
 control reaches down to the lower of its hit shape and its keycaps; when
 the drawn controls reach less far than all of them, the canvas and every
-`deck` plate are shortened by the difference (one row, 57.3 units), so the
+`deck` plate are shortened by the difference (one row: from the bottom of
+F21's keycap to F17's, 57.4 units), so the
 deck frames F13–F20 with the margin it had under F21–F24. A picture with
 every control drawn comes back unchanged (the gamepads, and the keys on
 Windows and Linux, which draw F13–F24).
@@ -11442,7 +11465,9 @@ Windows and Linux, which draw F13–F24).
 - App: `tests/devices.rs` pins the picture's JSON (`hit.geometry.kind`,
   `labelX`, `width` 520, a path body); node `view.test.js` pins
   `pictureArt`, `pictureBody`, `pictureLabel` and `pictureFocus`, and
-  `markup.test.js` still finds no hex colour outside `:root`.
+  `markup.test.js` still finds no hex colour outside `:root` and pins that
+  a selected, held or unmapped label is at full opacity and that labels
+  take clicks.
 - Ledger: HK-451.
 
 **G. Left for the maintainer.**
@@ -11450,9 +11475,18 @@ Windows and Linux, which draw F13–F24).
 1. The pictures beside the approved art in both apps at the window sizes
    of v2.72 K.1 (macOS 1180×760 and 980×640; Tauri 1100×680 and 560×420),
    every device chip, in WKWebView, WebView2 and WebKitGTK (the ✕ glyph
-   falls back to another font in WebKit and looks smaller there).
+   falls back to another font in WebKit and looks smaller there). The
+   taller canvases (the DualSense is 520 × 360) must leave the whole
+   picture above the prompt bar at 1100×680.
 2. With a real DualSense: the light-bar strips follow the light bar, and
    stay in the line colour with the light bar off or on a Mac that can't
    drive it.
-3. Windows High Contrast: the selected control's border is `Highlight`;
-   the art keeps its role colours (SVG fills aren't forced).
+3. Windows High Contrast, **to be verified** in WebView2: the selected
+   control's border is `Highlight`, and the art is expected to keep its
+   role colours. If the engine forces SVG `fill` and `stroke`, the labels
+   and glyphs could take the keys' colour; the fix then is `.picture {
+   forced-color-adjust: none; }` with the roles mapped to system colours
+   (keyFill `Canvas`, keyStroke `ButtonText`, label `CanvasText`, the
+   selected key `Highlight`).
+4. The Create and Options labels moved beside their pills (A.7), off the
+   approved art's positions: the maintainer signs off on the move.

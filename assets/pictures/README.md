@@ -28,6 +28,10 @@ The generator refuses a file that breaks one of these (DESIGN v2.73 A):
 
 - `<svg viewBox="0 0 W H">` holding `<g id="body">` first, then one
   `<g id="control:ID">` per control of the profile, every id exactly once.
+  A group carries its id only: no `transform`, `opacity` or `fill`, which
+  would be lost (a design tool's export often adds them).
+- Every attribute value is double-quoted. A label's text may use `&amp;`,
+  `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric references (`&#10005;`).
 - Shapes are `<path>`, `<circle>`, `<ellipse>` and `<rect>` only. Path data
   uses absolute `M`, `L`, `C`, `Q` and `Z` only.
 - Colours are roles only, written as the colour the role was drawn in:

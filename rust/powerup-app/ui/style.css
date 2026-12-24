@@ -415,7 +415,16 @@ button.chip-choose:hover { background: var(--pu-warn-bg); border-color: var(--pu
 .notice-text { flex: 1 1 220px; }
 
 .picture-frame { display: flex; justify-content: center; }
-.picture { display: block; width: 100%; max-width: 582px; height: auto; max-height: 390px; overflow: visible; }
+/* Up to 582×390, and short enough at 1100×680 that the whole picture sits
+   above the prompt bar (DESIGN v2.73 C.7). */
+.picture {
+  display: block;
+  width: 100%;
+  max-width: 582px;
+  height: auto;
+  max-height: min(390px, max(220px, calc(100vh - 340px)));
+  overflow: visible;
+}
 /* The picture's colour roles (DESIGN v2.73 C): each piece of art carries
    pic-fill-<role> and pic-stroke-<role>, so the art is drawn in these and
    the key states and forced colours can replace them. */
@@ -460,11 +469,15 @@ button.chip-choose:hover { background: var(--pu-warn-bg); border-color: var(--pu
 .picture-control:focus, .picture-control:focus-visible { outline: none; }
 .picture-shape { transition: fill 0.15s, stroke 0.15s; }
 .picture-detail { pointer-events: none; }
-.picture-label { fill: var(--pu-pic-label); font-weight: 600; pointer-events: none; user-select: none; }
+.picture-label { fill: var(--pu-pic-label); font-weight: 600; user-select: none; }
 /* No action: a dashed border at full strength and text-2, so it isn't
-   colour alone; a glyph drawn as a detail dims with the label. */
+   colour alone; a glyph drawn as a detail dims with the label. A label's
+   own opacity (a presentation attribute) is for a plain mapped control
+   only, so every state rule sets it back to 1 (v2.73 C.3). A label is a
+   click target too: Create and Options sit beside their shapes. */
 .picture-control.unmapped .picture-shape { stroke-dasharray: 4 3; stroke-opacity: 1; }
 .picture-control.unmapped .picture-label, .picture-control.unmapped .picture-detail.pic-fill-label { fill: var(--pu-text-2); }
+.picture-control.unmapped .picture-label { opacity: 1; }
 .picture-control:hover .picture-shape { stroke: var(--pu-accent-text); stroke-opacity: 1; }
 .picture-control[aria-pressed=true] .picture-shape {
   fill: var(--pu-accent);
@@ -474,6 +487,7 @@ button.chip-choose:hover { background: var(--pu-warn-bg); border-color: var(--pu
 }
 .picture-control[aria-pressed=true] .picture-label,
 .picture-control[aria-pressed=true] .picture-detail.pic-fill-label { fill: var(--pu-text-strong); }
+.picture-control[aria-pressed=true] .picture-label { opacity: 1; }
 /* Test mode: a held control, and the one that owns the recording. */
 .picture-control.pressed .picture-shape {
   fill: var(--pu-accent);
@@ -485,6 +499,7 @@ button.chip-choose:hover { background: var(--pu-warn-bg); border-color: var(--pu
 }
 .picture-control.pressed .picture-label,
 .picture-control.pressed .picture-detail.pic-fill-label { fill: var(--pu-text-strong); }
+.picture-control.pressed .picture-label { opacity: 1; }
 .picture-control.owner .picture-shape { stroke: var(--pu-working); stroke-opacity: 1; stroke-width: 3; }
 /* The focus ring, drawn around the control with a gap. */
 .picture-focus { fill: none; stroke: transparent; stroke-width: 2; pointer-events: none; }
