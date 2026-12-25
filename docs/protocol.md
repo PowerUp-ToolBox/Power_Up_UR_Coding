@@ -134,7 +134,7 @@ and releases:
 
 - **The profile.** It is read by exactly the rules of a file in the profiles
   folder, and the reserved ids (the built-in `dualsense`, `xbox`, …, and
-  `shortcuts`, the keyboard's Shortcuts device) are refused. A
+  `shortcuts`, the Keyboard device's) are refused. A
   profile that can't be used gets `error` (`malformed_profile`) with the
   reason, and the connection stays open.
 - **The control event.** A `control` without both ids, or with a phase other

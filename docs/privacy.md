@@ -67,13 +67,13 @@ Here is exactly where your data goes:
 
 ## Pedal and macro keys
 
-- With **Pedals and Macro Keys** turned on, PowerUp listens for key presses
-  while other apps are in front, which is why macOS asks for Input
+- With **Settings → Devices → Macro Pad** turned on, PowerUp listens for
+  key presses while other apps are in front, which is why macOS asks for Input
   Monitoring. It reacts only to F13–F20. Every other key is ignored as soon
   as it arrives, nothing you type is recorded or stored, and every key still
   reaches the app you are typing in. With the switch off, PowerUp doesn't
   listen at all.
-- With **Media Keys** turned on, PowerUp sees only the media keys, and only
+- With **Settings → Devices → Media Remote** turned on, PowerUp sees only the media keys, and only
   takes the ones you gave an action. On macOS this needs Accessibility, the
   same access Remote Control uses. On Windows and on Linux (X11) it needs
   no permission: each mapped key is registered as a system hotkey, so

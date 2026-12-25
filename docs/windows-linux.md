@@ -94,22 +94,22 @@ bar, and Settings as drawers opened from the bottom of the window.
   PowerUp running in the tray, so a controller still works; quit from the
   tray.
 - Foot pedals and macro pads that send F13–F24 (Settings → Devices →
-  Pedals and Macro Keys). They are off until you turn them on, because
+  Macro Pad). They are off until you turn them on, because
   while they are on PowerUp takes those keys from every other app, even in
   the background. They work beside the controller in use; set what each
-  key does by picking the Keys chip at the top of the window (F13 holds to
+  key does by picking the Macro Pad chip at the top of the window (F13 holds to
   talk by default).
 - Media keys (play/pause, next and previous track, volume up and down,
-  mute) on Windows and on X11 (Settings → Devices → Media Keys, off until
-  you turn it on). Only a key you give an action on the Media Keys
+  mute) on Windows and on X11 (Settings → Devices → Media Remote, off
+  until you turn it on). Only a key you give an action on the Media Remote
   picture is taken from other apps; the others keep playing music and
   changing the volume. On Windows a mapped volume key no longer shows the
   volume overlay. Your desktop may already keep some of these keys (GNOME
   and KDE on X11 often do): Settings → Devices names them, and you free
   them in the desktop's keyboard shortcut settings. Wayland doesn't let an
   app take only the keys you mapped, so media keys aren't available there.
-- Your own keyboard shortcuts (the Shortcuts chip; Settings → Devices →
-  Keyboard Shortcuts turns them all off). Record one, such as
+- Your own keyboard shortcuts (the Keyboard chip; Settings → Devices →
+  Keyboard turns them all off). Record one, such as
   Ctrl+Alt+F9, and give it an action: it then works in any app, holds
   included, so Ctrl+Alt+F9 can be Talk to Claude. A shortcut needs Ctrl,
   Alt or Win (Super on Linux). On Windows, Ctrl+Alt with a letter, digit

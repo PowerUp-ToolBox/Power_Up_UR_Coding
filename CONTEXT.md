@@ -13,7 +13,7 @@ the docs). Implementation detail belongs in DESIGN.md and the ADRs, not here.
 Any physical or virtual input source a person uses to drive PowerUp: a gamepad,
 a foot pedal, a macropad, a headset, a phone, a protocol client. The host
 computer's own keyboard is a device only for the shortcuts a person records
-on it (Shortcuts, ADR 0020); otherwise it and the mouse always work and are
+on it (the Keyboard, ADR 0020); otherwise it and the mouse always work and are
 never selected or ignored.
 _Avoid_: controller (as the umbrella), input, peripheral
 
@@ -94,15 +94,36 @@ its profile.
 _Avoid_: button (as the general term), input, key (as the general term)
 
 **Shortcut**:
-A key combination a person records on the Shortcuts device (ADR 0020): ⌃, ⌥
+A key combination a person records on the Keyboard (ADR 0020): ⌃, ⌥
 or ⌘ (Ctrl, Alt or Win/Super) with one key. Each is a control with a stable
 id (`shortcut-<n>`) and an action, works from any app, and has a press and a
 release, so it can be held. PowerUp takes it from other apps only while it
-has an action and the Shortcuts switch is on (on Wayland, while it is
+has an action and the Keyboard Shortcuts switch is on (on Wayland, while it is
 recorded). The fixed window shortcuts (⇧⌘D, ⌘↩, …) are not shortcuts in this
 sense.
 _Avoid_: hotkey (except for the OS service), keybinding, macro, chord (in
 user-facing text)
+
+**Macro Pad**:
+The built-in device for the F13–F24 keys a foot pedal, a macro pad or a spare
+keyboard sends, working beside the Controller slot. Its profile id is
+`keyboard`, kept from before it had this name (DESIGN v2.75), so
+`deviceMappings.keyboard` and `keyboardKeysEnabled` are the Macro Pad's.
+_Avoid_: Keys, "the keyboard" (as its name; `keyboard` is only its id)
+
+**Media Remote**:
+The built-in device for the media keys (play/pause, next and previous track,
+volume, mute) of a keyboard, a headset or a remote, beside the Controller
+slot. Its profile id is `media-keys` (DESIGN v2.75).
+_Avoid_: Media Keys (as the device's name; "media keys" still names the keys)
+
+**Keyboard**:
+The host computer's own keyboard as a device: its controls are the shortcuts
+a person records (ADR 0020). Its profile id is `shortcuts`, never `keyboard`
+(that is the Macro Pad), and code and DESIGN v2.74 call it the Shortcuts
+device (DESIGN v2.75).
+_Avoid_: Shortcuts (as the device's name), "the keyboard profile" (that is the
+Macro Pad's id)
 
 **Phase**:
 Whether a control just began (pressed) or ended (released).
