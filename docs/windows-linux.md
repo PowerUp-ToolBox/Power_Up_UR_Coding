@@ -108,8 +108,8 @@ bar, and Settings as drawers opened from the bottom of the window.
   and KDE on X11 often do): Settings → Devices names them, and you free
   them in the desktop's keyboard shortcut settings. Wayland doesn't let an
   app take only the keys you mapped, so media keys aren't available there.
-- Your own keyboard shortcuts (the Keyboard chip; Settings → Devices →
-  Keyboard turns them all off). Record one, such as
+- Your own keyboard shortcuts (the Keyboard chip; **Keyboard Shortcuts** in Settings →
+  Devices → Keyboard turns them all off). Record one, such as
   Ctrl+Alt+F9, and give it an action: it then works in any app, holds
   included, so Ctrl+Alt+F9 can be Talk to Claude. A shortcut needs Ctrl,
   Alt or Win (Super on Linux). On Windows, Ctrl+Alt with a letter, digit

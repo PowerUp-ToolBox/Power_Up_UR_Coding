@@ -34,7 +34,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Macro Pad",
+            "displayName": "Keyboard (F13–F24)",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -109,7 +109,7 @@
           "name": "Media Remote, Off"
         }
       ],
-      "reason": "The slot's profile is selected and carries the battery; the keys are off."
+      "reason": "The slot's profile is selected and carries the battery; the keys are off. A built-in chip is labelled by its id, not its display name (`keyboard` is the Macro Pad whatever the profile calls itself)."
     },
     {
       "name": "nothing connected",
@@ -1075,7 +1075,7 @@
           },
           {
             "id": "shortcuts",
-            "displayName": "Keyboard",
+            "displayName": "Keyboard Shortcuts",
             "inUse": false,
             "connected": false,
             "off": false,
@@ -1106,7 +1106,7 @@
           "name": "Keyboard, On"
         }
       ],
-      "reason": "The Keyboard (`shortcuts`) works beside the slot, so it is live while one has an action."
+      "reason": "The Keyboard (`shortcuts`) works beside the slot, so it is live while one has an action; its label comes from its id, not the display name."
     },
     {
       "name": "Shortcuts with none set up",

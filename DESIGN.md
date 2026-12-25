@@ -11991,7 +11991,10 @@ guides put the id beside "Keyboard" wherever ids appear
 +5, Media Keys → Media Remote +2, Shortcuts → Keyboard −1). Neither
 window truncates a chip: the macOS header's `ViewThatFits` falls back
 to the wrapping chip row a little sooner, and the Tauri header's chips
-wrap. The Settings group titles are no longer than before.
+wrap. Two Settings group titles are shorter (Pedals and Macro Keys →
+Macro Pad, Keyboard Shortcuts → Keyboard) and Media Keys → Media
+Remote is two characters longer; no title is cut off in either window
+(checked on screenshots of both).
 
 **F. Tests, fixtures, ledger.** `view/device-names.json` (A);
 `device-chips.json` (labels, names and the profiles' display names),
