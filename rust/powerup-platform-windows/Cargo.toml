@@ -19,6 +19,7 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Networking_WinSock",
     "Win32_System_JobObjects",
@@ -29,12 +30,19 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
     "Win32_UI_Input_XboxController",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Threading",
 ] }
+
+# tests/shortcuts_window.rs claims a chord the way the Tauri shell does
+# (DESIGN v2.74 D). Already in Cargo.lock through tauri-plugin-global-shortcut.
+[target.'cfg(windows)'.dev-dependencies]
+global-hotkey = { version = "0.8", default-features = false }
 
 [[bin]]
 name = "powerup-dev"

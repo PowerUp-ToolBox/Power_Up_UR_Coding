@@ -56,6 +56,21 @@ pub enum WinInput {
     Pause(u32),
 }
 
+/// The menu-mask tap: [`vk::MASK`] down and up. Sent before Alt or Win is
+/// lifted, and right after a Shortcuts chord with Alt or Win is pressed
+/// (`shortcuts::mask_menu_key`, DESIGN v2.74 D), so the app in front never
+/// sees Alt or Win go down and up alone.
+pub(crate) const MASK_TAP: [WinInput; 2] = [
+    WinInput::Key {
+        vk: vk::MASK,
+        down: true,
+    },
+    WinInput::Key {
+        vk: vk::MASK,
+        down: false,
+    },
+];
+
 /// How many UTF-16 units go in one `SendInput` before a short pause
 /// (macOS: 20 per event); a pair is never split.
 pub const CHUNK_UNITS: usize = 20;
@@ -105,14 +120,7 @@ pub fn inputs_for(steps: &[KeyStep], held: &[u16]) -> Vec<WinInput> {
                     .iter()
                     .any(|code| matches!(*code, vk::LMENU | vk::RMENU | vk::LWIN | vk::RWIN))
                 {
-                    inputs.push(WinInput::Key {
-                        vk: vk::MASK,
-                        down: true,
-                    });
-                    inputs.push(WinInput::Key {
-                        vk: vk::MASK,
-                        down: false,
-                    });
+                    inputs.extend(MASK_TAP);
                 }
                 inputs.extend(lifted.iter().map(|&code| WinInput::Key {
                     vk: code,
@@ -235,7 +243,8 @@ mod imp {
     use super::{inputs_for, is_extended, window_matches, WinInput, MODIFIERS};
     use crate::devices::wide_to_string;
 
-    fn key_down(vk_code: u16) -> bool {
+    /// Whether a key is down now, by `GetAsyncKeyState`.
+    pub(crate) fn key_down(vk_code: u16) -> bool {
         // SAFETY: a plain query; the high bit is "down now".
         (unsafe { GetAsyncKeyState(i32::from(vk_code)) } as u16 & 0x8000) != 0
     }
@@ -290,6 +299,16 @@ mod imp {
                 "Windows didn't let PowerUp type there. If that window runs as administrator, run PowerUp the same way.",
             )))
         }
+    }
+
+    /// Sends [`MASK_TAP`](super::MASK_TAP).
+    pub(crate) fn tap_mask() -> PlatformResult<()> {
+        send(
+            &super::MASK_TAP
+                .into_iter()
+                .filter_map(record)
+                .collect::<Vec<_>>(),
+        )
     }
 
     /// The process a window belongs to.
@@ -377,21 +396,7 @@ mod imp {
         // foreground only in some cases; a key event sent first is one, and
         // joining the foreground thread's input is the fallback.
         unsafe {
-            send(
-                &[
-                    record(WinInput::Key {
-                        vk: super::vk::MASK,
-                        down: true,
-                    }),
-                    record(WinInput::Key {
-                        vk: super::vk::MASK,
-                        down: false,
-                    }),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>(),
-            )?;
+            tap_mask()?;
             if SetForegroundWindow(window) == 0 {
                 let foreground_thread =
                     GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
@@ -453,6 +458,8 @@ mod imp {
 }
 
 pub use imp::{foreground_is_own, WindowsInjector};
+#[cfg(windows)]
+pub(crate) use imp::{key_down, tap_mask};
 
 #[cfg(test)]
 mod tests {
