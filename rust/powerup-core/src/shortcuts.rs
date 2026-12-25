@@ -27,7 +27,7 @@ pub const SHORTCUTS_PROFILE_ID: &str = "shortcuts";
 /// sources' are, so a pad disconnecting never ends a shortcut's hold.
 pub const SHORTCUT_HOLD_PREFIX: &str = "shortcuts/";
 
-/// At most this many shortcuts, as many as the Keys device has keys.
+/// At most this many shortcuts, as many as the Macro Pad has keys (F13–F24).
 pub const MAX_SHORTCUTS: usize = 12;
 
 /// A name is cut to this many characters (grapheme clusters) after trimming.
@@ -1051,7 +1051,7 @@ fn remove_mapping(config: &mut AppConfig, id: &str) {
 pub fn shortcuts_profile(list: &[KeyboardShortcut], os: ShortcutOs) -> DeviceProfile {
     DeviceProfile {
         id: SHORTCUTS_PROFILE_ID.to_owned(),
-        display_name: "Shortcuts".to_owned(),
+        display_name: "Keyboard".to_owned(),
         controls: list
             .iter()
             .map(|shortcut| ControlDescriptor {

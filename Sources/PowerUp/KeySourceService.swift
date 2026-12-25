@@ -225,7 +225,7 @@ final class KeySourceService: ObservableObject {
     }
 
     /// Whether a hold tracker owner belongs to a key source rather than to
-    /// the controller in the slot: the Keys, the media keys or a shortcut
+    /// the controller in the slot: the Macro Pad's keys, the media keys or a shortcut
     /// (`shortcuts/<id>`, DESIGN v2.74 A.1).
     nonisolated static func isKeySourceHold(_ owner: String?) -> Bool {
         guard let owner else { return false }

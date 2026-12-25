@@ -120,7 +120,7 @@ fn the_test_chords_pass_on_every_os() {
 fn recording_a_shortcut_saves_it_and_names_it() {
     let (mut runtime, store) = runtime("record", |_| {});
     // The macOS dev build leaves shortcuts to the Mac app (#301 plan,
-    // item 14), so its Shortcuts chip reads Unavailable here.
+    // item 14), so its Keyboard chip reads Unavailable here.
     let available = cfg!(not(target_os = "macos"));
     assert_eq!(
         shortcuts(&mut runtime),
@@ -553,7 +553,7 @@ fn sleep_or_a_lock_lets_every_held_shortcut_go() {
         "the late release does nothing"
     );
 
-    // A Keys key's hold ends too (the same sleep or lock).
+    // A Macro Pad key's hold ends too (the same sleep or lock).
     command(
         &mut runtime,
         json!({"type": "updateSettings", "changes": [{"key": "keyboardKeysEnabled", "value": true}]}),
@@ -612,7 +612,7 @@ fn the_shortcuts_profile_follows_the_media_keys() {
         "{ids:?}"
     );
     let profile = &profiles[media.unwrap_or_default() + 1];
-    assert_eq!(profile["displayName"], "Shortcuts");
+    assert_eq!(profile["displayName"], "Keyboard");
     assert_eq!(profile["picture"], Value::Null, "the editor shows the list");
     assert_eq!(profile["off"], false);
     assert_eq!(profile["controls"][1]["displayName"], "Yes");

@@ -9,7 +9,7 @@ import {
   costChip, permissionBanner, effortChip, permissionChip, modeChip, controllerChip, meterFraction,
   mappingEditor, promptEditor, PROMPT_STARTERS, testPressLine, lastReplyCard, batteryGauge, replyLink,
   inlineMarkdown, statusLine, deviceChips, profileOff, actionHelp, settingsSections, pictureHint,
-  shortcutStatus, shortcutBar, shortcutCard, shortcutsRow,
+  shortcutStatus, shortcutBar, shortcutCard, shortcutsRow, PROFILE_TABS, deviceGroupTitle,
 } from '../ui/view.js';
 
 const folder = fileURLToPath(new URL('../../../Tests/Fixtures/view/', import.meta.url));
@@ -45,6 +45,8 @@ const rules = {
   'shortcut-bar.json': (input) => shortcutBar(input),
   'shortcut-card.json': (input) => shortcutCard(input),
   'shortcuts-row.json': (input) => shortcutsRow(input),
+  // The keyboard-type devices' names (DESIGN v2.75).
+  'device-names.json': (input) => ({ chip: PROFILE_TABS[input.id] ?? input.displayName, group: deviceGroupTitle(input.id) }),
 };
 
 test('every view table has a rule here', () => {

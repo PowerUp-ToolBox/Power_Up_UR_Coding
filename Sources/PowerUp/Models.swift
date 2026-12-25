@@ -232,9 +232,9 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
     }
 
     static let keyboard = builtIn(id: keyboardID)
-        ?? DeviceProfile(id: keyboardID, displayName: "Keyboard (F13–F24)", controls: [])
+        ?? DeviceProfile(id: keyboardID, displayName: "Macro Pad", controls: [])
     static let mediaKeys = builtIn(id: mediaKeysID)
-        ?? DeviceProfile(id: mediaKeysID, displayName: "Media Keys", controls: [])
+        ?? DeviceProfile(id: mediaKeysID, displayName: "Media Remote", controls: [])
 }
 
 extension DeviceProfile {
@@ -243,7 +243,7 @@ extension DeviceProfile {
     /// name or its label. Built each time; there is nothing to cache.
     static func shortcuts(_ list: [RecordedShortcut]) -> DeviceProfile {
         CoreBridge.shortcutsProfile(list)
-            ?? DeviceProfile(id: shortcutsID, displayName: "Shortcuts", controls: [])
+            ?? DeviceProfile(id: shortcutsID, displayName: "Keyboard", controls: [])
     }
 
     /// `shown(forProfileID:)`, with the Shortcuts device built from the

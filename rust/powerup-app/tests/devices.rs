@@ -1824,7 +1824,7 @@ fn file_profiles_get_a_buttons_tab() {
             "shortcuts",
             "pedal"
         ],
-        "media keys after the keyboard, then Shortcuts, before the files"
+        "the Media Remote after the Macro Pad (`keyboard`), then the Keyboard (`shortcuts`), before the files"
     );
     let pedal = &settings.profiles[6];
     assert_eq!(pedal.source, "file");

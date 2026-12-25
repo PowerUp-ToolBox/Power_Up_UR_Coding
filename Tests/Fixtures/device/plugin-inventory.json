@@ -42,7 +42,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -50,7 +50,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -138,7 +138,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -146,7 +146,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -234,7 +234,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -242,7 +242,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -332,7 +332,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": {
             "unavailable": "Wayland doesn't let apps read global keys."
@@ -342,7 +342,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -448,7 +448,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -456,7 +456,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -578,7 +578,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -586,7 +586,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -696,7 +696,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -704,7 +704,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -821,7 +821,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -829,7 +829,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },
@@ -938,7 +938,7 @@
           "key": "profile:keyboard",
           "kind": "profile",
           "id": "keyboard",
-          "displayName": "Keyboard (F13–F24)",
+          "displayName": "Macro Pad",
           "source": "builtIn",
           "state": "on"
         },
@@ -946,7 +946,7 @@
           "key": "profile:media-keys",
           "kind": "profile",
           "id": "media-keys",
-          "displayName": "Media Keys",
+          "displayName": "Media Remote",
           "source": "builtIn",
           "state": "on"
         },

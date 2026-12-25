@@ -647,9 +647,21 @@ Since DESIGN v2.74 (ADR 0020, the Shortcuts device) four more, and
 - `shortcut-card.json`: the Selected button card's Shortcut fields.
   `{label, name}` in, `{title, row, rerecord, nameLabel, placeholder,
   remove, removed}` out.
-- `shortcuts-row.json`: Settings → Devices' Keyboard Shortcuts row.
+- `shortcuts-row.json`: Settings → Devices → Keyboard: its switch row.
   `{recorded, on, enabled, available}` in, `{title, text, button,
   disabled}` out.
+
+Since DESIGN v2.75 (#303, the keyboard-type devices named after the
+device) one more, and `device-chips.json`'s labels read Macro Pad, Media
+Remote and Keyboard:
+
+- `device-names.json`: the three keys profiles' names. `{id, displayName}`
+  in, `displayName` the core's display name; `{chip, group}` out, the chip
+  and tab name and the Settings → Devices group title. The Swift runner
+  also checks the core's display name through the bridge, and
+  `rust/powerup-core/tests/device.rs` (`device_name_cases`) checks it in
+  the core on every OS. The id `keyboard` is the Macro Pad; the Keyboard
+  is `shortcuts`.
 
 ## `protocol/`: the PowerUp protocol's messages and WebSocket framing
 

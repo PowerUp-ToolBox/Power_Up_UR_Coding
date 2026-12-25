@@ -454,7 +454,7 @@ pub fn built_in_profile(profile_id: &str) -> Option<DeviceProfile> {
 pub fn keyboard_profile() -> DeviceProfile {
     built_with_kind(
         KEYBOARD_PROFILE_ID,
-        "Keyboard (F13–F24)",
+        "Macro Pad",
         &KEYBOARD_CONTROLS,
         ControlKind::Key,
     )
@@ -464,7 +464,7 @@ pub fn keyboard_profile() -> DeviceProfile {
 pub fn media_keys_profile() -> DeviceProfile {
     built_with_kind(
         MEDIA_KEYS_PROFILE_ID,
-        "Media Keys",
+        "Media Remote",
         &MEDIA_KEYS_CONTROLS,
         ControlKind::Key,
     )
