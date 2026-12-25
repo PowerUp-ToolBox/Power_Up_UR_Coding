@@ -237,6 +237,22 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
         ?? DeviceProfile(id: mediaKeysID, displayName: "Media Keys", controls: [])
 }
 
+extension DeviceProfile {
+    /// The Shortcuts device's profile for a list (the core's
+    /// `shortcuts_profile`): one key control per shortcut, named by its
+    /// name or its label. Built each time; there is nothing to cache.
+    static func shortcuts(_ list: [RecordedShortcut]) -> DeviceProfile {
+        CoreBridge.shortcutsProfile(list)
+            ?? DeviceProfile(id: shortcutsID, displayName: "Shortcuts", controls: [])
+    }
+
+    /// `shown(forProfileID:)`, with the Shortcuts device built from the
+    /// config's shortcuts.
+    static func shown(forProfileID profileID: String?, config: AppConfig) -> DeviceProfile {
+        profileID == shortcutsID ? shortcuts(config.keyboardShortcuts) : shown(forProfileID: profileID)
+    }
+}
+
 /// The profiles registered devices brought, by id; safe from any thread.
 final class RegisteredProfiles: @unchecked Sendable {
     private let lock = NSLock()

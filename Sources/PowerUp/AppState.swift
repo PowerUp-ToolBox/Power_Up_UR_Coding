@@ -50,6 +50,9 @@ final class AppState: ObservableObject {
     /// The media keys beside the Controller slot, taken from other apps once
     /// given an action (DESIGN v2.23).
     let mediaKeySource: KeySourceService
+    /// The Shortcuts device: the person's own shortcuts, held as global hot
+    /// keys while they have an action (ADR 0020, DESIGN v2.74).
+    let shortcuts: ShortcutService
     /// The person's profile files (DESIGN v2.24).
     let profileLibrary: ProfileLibrary
     let speech: SpeechService
@@ -350,10 +353,17 @@ final class AppState: ObservableObject {
         /// Reading the profiles folder at start-up. A test that needs it
         /// passes a library on a sandbox folder and rescans it itself.
         static let scanProfiles = SideEffects(rawValue: 1 << 7)
+        /// Holding the claimed shortcuts as hot keys (DESIGN v2.74 D). A
+        /// test that turns it on injects a shortcut service with a fake
+        /// registrar (`AppStateTestEnvironment` does).
+        static let shortcuts = SideEffects(rawValue: 1 << 8)
+        /// The NSWorkspace sleep, screen sleep and session observers that
+        /// release held keys and shortcuts (`releaseHeldKeys()`).
+        static let sleepObserver = SideEffects(rawValue: 1 << 9)
 
         static let all: SideEffects = [.startController, .startAudioDevices, .syncListener,
                                        .keyboardMonitor, .terminateObserver, .cmuxProbe,
-                                       .keySources, .scanProfiles]
+                                       .keySources, .scanProfiles, .shortcuts, .sleepObserver]
     }
 
     /// Which side effects this instance performs; fixed at construction.
@@ -388,6 +398,7 @@ final class AppState: ObservableObject {
          controller: ControllerService? = nil,
          keySource: KeySourceService? = nil,
          mediaKeySource: KeySourceService? = nil,
+         shortcuts: ShortcutService? = nil,
          profileLibrary: ProfileLibrary? = nil,
          speech: SpeechService? = nil,
          tts: TTSService? = nil,
@@ -410,6 +421,7 @@ final class AppState: ObservableObject {
         self.remote = remote ?? RemoteControlService()
         self.keySource = keySource ?? KeySourceService()
         self.mediaKeySource = mediaKeySource ?? KeySourceService.mediaKeys(remote: self.remote)
+        self.shortcuts = shortcuts ?? ShortcutService(registrar: CarbonHotKeys())
         self.profileLibrary = profileLibrary ?? ProfileLibrary()
         self.listener = listener ?? RemoteListener()
         self.audioDevices = audioDevices ?? AudioDeviceStore()
@@ -429,6 +441,7 @@ final class AppState: ObservableObject {
 
         wireController()
         wireKeySource()
+        wireShortcuts()
         wireClaude()
         wireTTS()
         wireListener()
@@ -443,6 +456,7 @@ final class AppState: ObservableObject {
         syncControllerProfiles()
         syncControllerSlot()
         syncKeySources()
+        syncShortcuts()
         if sideEffects.contains(.startController) {
             self.controller.start()
         }
@@ -462,6 +476,10 @@ final class AppState: ObservableObject {
 
         if sideEffects.contains(.keyboardMonitor) {
             installKeyMonitor()
+        }
+
+        if sideEffects.contains(.sleepObserver) {
+            observeSleep()
         }
 
         if sideEffects.contains(.terminateObserver) {
@@ -821,6 +839,214 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: - The Shortcuts device (ADR 0020, DESIGN v2.74)
+
+    /// A shortcut's press and release run the keys' path (DESIGN v2.74
+    /// C.4): its action from `deviceMappings.shortcuts`, test mode, then the
+    /// hold tracker with the hold id `shortcuts/<id>`, so a held shortcut
+    /// mapped to Push to Talk talks and its release sends. The feed names it
+    /// by its name, else its label.
+    private func wireShortcuts() {
+        shortcuts.onPhase = { [weak self] id, phase in
+            guard let self else { return }
+            let profileID = DeviceProfile.shortcutsID
+            let holdControl = KeySourceService.holdControl(profileID: profileID, control: id)
+            let action = self.configStore.config.action(onProfile: profileID, control: id)
+            if self.reportTestPress(profileID: profileID, control: id, holdControl: holdControl,
+                                    action: action, phase: phase) {
+                return
+            }
+            let effect = self.holdTracker.effect(for: action, control: holdControl, phase: phase,
+                                                 toggleCaptureActive: self.isToggleCaptureActive)
+            if phase == .ended, case .endCapture = effect {
+                // Typing waits until its modifiers are up (DESIGN v2.74 D).
+                self.captureEndedByShortcut = true
+            }
+            if phase == .began, action != .none {
+                let name = self.configStore.config.keyboardShortcuts.first { $0.id == id }
+                    .map { CoreBridge.shortcutDisplayName($0) } ?? id
+                self.dispatchPress(control: name, action: action, effect: effect)
+            } else {
+                self.apply(effect)
+            }
+        }
+    }
+
+    /// Holds the shortcuts the core says are claimed now (the switch, an
+    /// action each, recording, test mode) as hot keys; a no-op without the
+    /// side effect, so a test never reaches a registrar it didn't inject.
+    private func syncShortcuts() {
+        guard sideEffects.contains(.shortcuts) else { return }
+        let config = configStore.config
+        shortcuts.sync(config.keyboardShortcuts,
+                       claimed: CoreBridge.shortcutClaimedIDs(config, recording: shortcuts.isRecording,
+                                                              testMode: buttonsTestMode != nil))
+    }
+
+    /// A shortcut's claim word for its status line (DESIGN v2.74 G): the
+    /// config's (`off`, `unsupported`, `notMapped`), else the hot key's
+    /// report, else `pending`.
+    func shortcutClaim(_ shortcut: RecordedShortcut) -> String {
+        CoreBridge.shortcutConfigClaim(configStore.config, id: shortcut.id)
+            ?? shortcuts.claims[shortcut.id] ?? "pending"
+    }
+
+    /// Starts recording: a new shortcut, or a new chord for `id`. Test mode
+    /// ends and every hot key is let go, so the chord reaches the window;
+    /// "Nothing arrived?" shows after three quiet seconds.
+    func beginShortcutRecording(rerecording id: String? = nil) {
+        setButtonsTestMode(false)
+        if id == nil, configStore.config.keyboardShortcuts.count >= ViewLogic.maxShortcuts { return }
+        shortcuts.beginRecording(id: id)
+        syncShortcuts()
+        scheduleShortcutQuietCheck()
+    }
+
+    /// Ends recording with nothing recorded and holds the shortcuts again.
+    /// `forget`: the window lost focus, so keys still down are not
+    /// swallowed (their releases go elsewhere).
+    func cancelShortcutRecording(forget: Bool = false) {
+        let wasRecording = shortcuts.isRecording
+        shortcuts.cancelRecording(forget: forget)
+        if wasRecording { syncShortcuts() }
+    }
+
+    private func scheduleShortcutQuietCheck() {
+        let token = shortcuts.quietToken
+        remoteTurnClock.schedule(after: 3) { [weak self] in
+            self?.shortcuts.markWaited(token: token)
+        }
+    }
+
+    /// One key event for the recorder; true when it took the event. A chord
+    /// goes to the core: refused, recording stays on with the words; else
+    /// the list is saved, recording ends, and the shortcut is selected.
+    @discardableResult
+    func handleShortcutKey(_ event: ShortcutRecorder.Event) -> Bool {
+        switch shortcuts.recorderStep(event) {
+        case .pass:
+            return false
+        case .swallow, .preview:
+            return true
+        case .cancel:
+            cancelShortcutRecording()
+            return true
+        case .chord(let chord):
+            recordShortcut(chord)
+            return true
+        }
+    }
+
+    private func recordShortcut(_ chord: CoreBridge.Chord) {
+        guard let recording = shortcuts.recording else { return }
+        let config = configStore.config
+        let host = shortcuts.host
+        let outcome = recording.id.map { CoreBridge.shortcutRerecord(config, id: $0, chord: chord, host: host) }
+            ?? CoreBridge.shortcutAdd(config, chord: chord, host: host)
+        guard let outcome else {
+            shortcuts.refused("PowerUp couldn't record that shortcut. Try again.")
+            scheduleShortcutQuietCheck()
+            return
+        }
+        if outcome.refusal != nil {
+            shortcuts.refused(outcome.text ?? "PowerUp can't use that shortcut. Try another.")
+            scheduleShortcutQuietCheck()
+            return
+        }
+        if outcome.config != config {
+            configStore.config = outcome.config
+        }
+        shortcuts.recorded(caution: outcome.caution)
+        syncShortcuts()
+        if let id = outcome.id ?? recording.id {
+            requestEditor(profileID: DeviceProfile.shortcutsID, controlID: id)
+        }
+    }
+
+    /// Names a shortcut (trimmed, cut at 40 characters; blank clears).
+    func renameShortcut(_ id: String, to name: String?) {
+        guard let renamed = CoreBridge.shortcutRename(configStore.config, id: id, name: name),
+              renamed != configStore.config else { return }
+        configStore.config = renamed
+    }
+
+    /// Removes a shortcut and its action; a held one releases first.
+    func removeShortcut(_ id: String) {
+        guard let shortcut = configStore.config.keyboardShortcuts.first(where: { $0.id == id }),
+              let removed = CoreBridge.shortcutRemove(configStore.config, id: id) else { return }
+        if shortcuts.recording?.id == id { cancelShortcutRecording() }
+        configStore.config = removed
+        syncShortcuts()
+        shortcuts.noteRemoved(label: CoreBridge.shortcutLabel(shortcut.chord))
+    }
+
+    /// What the editor should show next: a chip and a control, asked for
+    /// from outside it (Show Shortcuts, a shortcut just recorded). `serial`
+    /// makes the same ask twice two changes.
+    struct EditorRequest: Equatable {
+        let profileID: String
+        let controlID: String?
+        let serial: Int
+    }
+
+    @Published private(set) var editorRequest: EditorRequest?
+
+    private func requestEditor(profileID: String, controlID: String?) {
+        editorRequest = EditorRequest(profileID: profileID, controlID: controlID,
+                                      serial: (editorRequest?.serial ?? 0) + 1)
+    }
+
+    /// Settings → Devices → Show Shortcuts: the drawer closes and the
+    /// Shortcuts chip is picked.
+    func showShortcuts() {
+        closeSettings()
+        requestEditor(profileID: DeviceProfile.shortcutsID, controlID: nil)
+    }
+
+    /// The Mac slept, the screens slept or the session switched: every held
+    /// key and shortcut is released, since its release may never come.
+    func releaseHeldKeys() {
+        keySource.releaseHeld()
+        mediaKeySource.releaseHeld()
+        shortcuts.releaseHeld()
+    }
+
+    private func observeSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification] {
+            sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.releaseHeldKeys()
+                }
+            })
+        }
+    }
+
+    private var sleepObservers: [NSObjectProtocol] = []
+
+    /// The capture that ended came from a shortcut's release, so remote
+    /// typing waits until its modifiers are up (DESIGN v2.74 D).
+    private var captureEndedByShortcut = false
+
+    /// Whether ⌃, ⌥, ⇧ or ⌘ is physically down now. A test injects its own.
+    var modifierKeysHeld: () -> Bool = {
+        !CGEventSource.flagsState(.hidSystemState)
+            .intersection([.maskControl, .maskAlternate, .maskShift, .maskCommand]).isEmpty
+    }
+
+    /// Runs `send` once no modifier is down, polling every 20 ms for at most
+    /// a second, so ⌃⌥ still held from a shortcut never reaches the typing.
+    private func afterModifiersUp(_ send: @escaping () -> Void, attempt: Int = 0) {
+        guard attempt < 50, modifierKeysHeld() else {
+            send()
+            return
+        }
+        remoteTurnClock.schedule(after: 0.02) { [weak self] in
+            self?.afterModifiersUp(send, attempt: attempt + 1)
+        }
+    }
+
     private func handleControlDown(_ control: String) {
         // Resolve through the (profile, control) mapper — the same path every
         // input surface routes through. The controller service reports the
@@ -1013,10 +1239,13 @@ final class AppState: ObservableObject {
     func setButtonsTestMode(_ on: Bool) {
         if on {
             guard buttonsTestMode == nil, canStartButtonsTest else { return }
+            cancelShortcutRecording()
             buttonsTestMode = TestModeTracker()
+            syncShortcuts()
         } else if buttonsTestMode != nil || lastTestPress != nil {
             buttonsTestMode = nil
             lastTestPress = nil
+            syncShortcuts()
         }
     }
 
@@ -1182,11 +1411,48 @@ final class AppState: ObservableObject {
 
     private var keyMonitor: Any?
 
+    /// Where the key monitor sends one key event.
+    enum KeyRoute: Equatable {
+        /// To the shortcut recorder, before anything else sees it.
+        case record
+        /// One of the app's own commands.
+        case command(KeyboardCommand)
+        /// On to the window as usual.
+        case pass
+    }
+
+    /// Pure routing for the key monitor (DESIGN v2.74 E.6), pinned by
+    /// `KeyboardCommandTests`: while the recorder wants keys every key down,
+    /// key up and modifier change goes to it first, ⌘Q and ⌘D included; else
+    /// only a key down can be a command. The type is branched on before
+    /// `characters` is read: a modifier change has none (the caller passes
+    /// nil), and NSEvent raises when asked for it.
+    nonisolated static func keyRoute(type: NSEvent.EventType, recording: Bool,
+                                     modifiers: NSEvent.ModifierFlags, characters: String?) -> KeyRoute {
+        switch type {
+        case .keyDown, .keyUp, .flagsChanged:
+            if recording { return .record }
+        default:
+            return .pass
+        }
+        guard type == .keyDown, let key = characters?.lowercased(),
+              let command = keyboardCommand(forKey: key, modifiers: modifiers) else { return .pass }
+        return .command(command)
+    }
+
     private func installKeyMonitor() {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self,
-                  let key = event.charactersIgnoringModifiers?.lowercased(),
-                  let command = AppState.keyboardCommand(forKey: key, modifiers: event.modifierFlags)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
+            guard let self else { return event }
+            let recording = self.shortcuts.wantsKeys
+            if AppState.keyRoute(type: event.type, recording: recording, modifiers: event.modifierFlags,
+                                 characters: nil) == .record,
+               let recorded = ShortcutRecorder.Event(event), self.handleShortcutKey(recorded) {
+                return nil    // the recorder's
+            }
+            guard event.type == .keyDown,
+                  case .command(let command) = AppState.keyRoute(
+                      type: event.type, recording: false, modifiers: event.modifierFlags,
+                      characters: event.charactersIgnoringModifiers)
             else { return event }
             let window = event.window
             let marked = (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false
@@ -1230,6 +1496,7 @@ final class AppState: ObservableObject {
     /// Settings… menu item, which opens the window itself.
     func openSettings(_ section: SettingsSection?, reopeningWindow: Bool = true) {
         setButtonsTestMode(false)
+        cancelShortcutRecording()
         if let shown = shownSection, section == nil || section == shown {
             drawerFocusRequest += 1
         } else {
@@ -1254,6 +1521,8 @@ final class AppState: ObservableObject {
     /// the pad never seems dead after a switch to the terminal (v2.72 H.4).
     func windowResignedKey() {
         setButtonsTestMode(false)
+        // Its keys' releases go to the next app, so none stays swallowed.
+        cancelShortcutRecording(forget: true)
     }
 
     /// Called by the main window's accessor. Keeps a weak reference, and
@@ -1294,6 +1563,7 @@ final class AppState: ObservableObject {
         mainWindow = nil
         closeSettings()
         setButtonsTestMode(false)
+        cancelShortcutRecording(forget: true)
     }
 
     private func bringForward(_ window: NSWindow) {
@@ -1338,6 +1608,7 @@ final class AppState: ObservableObject {
         execute(session.handleIntent(context: sessionContext(), intent: intent))
         switch intent {
         case .beginVoiceCapture(let mode):
+            captureEndedByShortcut = false
             startPushToTalk(mode: mode)
         case .endVoiceCapture:
             stopPushToTalk()
@@ -1795,9 +2066,18 @@ final class AppState: ObservableObject {
     private func sendRemoteText(_ text: String, submit: Bool) {
         gatherActivity(.injected(text, submit: submit))
         let target = activityTarget().remote
-        remote.sendText(text, submit: submit, config: configStore.config) { [weak self] error in
+        let send = { [weak self] in
             guard let self else { return }
-            self.reportRemoteFailure(error, target: target)
+            self.remote.sendText(text, submit: submit, config: self.configStore.config) { [weak self] error in
+                guard let self else { return }
+                self.reportRemoteFailure(error, target: target)
+            }
+        }
+        if captureEndedByShortcut {
+            captureEndedByShortcut = false
+            afterModifiersUp(send)
+        } else {
+            send()
         }
     }
 
@@ -2132,6 +2412,7 @@ final class AppState: ObservableObject {
     }
 
     private func shutdown() {
+        shortcuts.stop()
         tts.stop()
         listener.stop()
         execute(session.shutdown(context: sessionContext()))
@@ -2192,6 +2473,7 @@ final class AppState: ObservableObject {
             self.syncControllerProfiles()
             self.syncControllerSlot()
             self.syncKeySources()
+            self.syncShortcuts()
             self.syncSpeechConfiguration()
             self.syncAudioAvailabilityBaseline()
             // The control mode, then the harness selection: each a no-op

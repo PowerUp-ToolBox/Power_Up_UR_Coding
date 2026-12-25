@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import AppKit
 import GameController
+import Carbon.HIToolbox
 @testable import PowerUp
 
 /// Renders the Device first window and two drawers offscreen into PNG files
@@ -90,6 +91,45 @@ final class DeviceFirstSnapshotTests: XCTestCase {
         try render(MainView().environmentObjects(app), size: size, name: "drawer-plugins")
         app.closeSettings()
         XCTAssertNil(app.shownSection)
+        withExtendedLifetime(app) {}
+    }
+
+    /// The Shortcuts chip picked (DESIGN v2.74 E) with two recorded
+    /// shortcuts, one given Push to Talk and one named with no action yet:
+    /// the bar, the list of keycaps and the Selected button card's Shortcut
+    /// fields; then recording with a refusal, and the Devices drawer's
+    /// Keyboard Shortcuts group. Hot keys go to a fake registrar.
+    func testTheShortcutsDeviceRenders() throws {
+        _ = NSApplication.shared
+        var config = env.makeConfigStore().config
+        config.keyboardShortcuts = [
+            RecordedShortcut(id: "shortcut-1", name: nil, modifiers: ["ctrl", "alt"], key: "KeyP"),
+            RecordedShortcut(id: "shortcut-2", name: "Approve", modifiers: ["shift", "meta"], key: "KeyJ"),
+        ]
+        config.keyboardShortcutsNextID = 3
+        config.setAction(.pushToTalk, onProfile: DeviceProfile.shortcutsID, control: "shortcut-1")
+        let store = env.makeConfigStore()
+        store.config = config
+        let controller = ControllerService()
+        let app = env.makeAppState(configStore: store, controller: controller)
+        controller.simulateConnect()
+        controller.simulateBattery(level: 0.8, state: .discharging)
+        app.showShortcuts()
+
+        let size = CGSize(width: 1180, height: 760)
+        let main = try render(MainView().environmentObjects(app), size: size, name: "shortcuts")
+        XCTAssertEqual(main.size, size)
+        try render(MainView().environmentObjects(app), size: CGSize(width: 1180, height: 1100), name: "shortcuts-tall")
+
+        app.beginShortcutRecording()
+        app.handleShortcutKey(.keyDown(keyCode: UInt16(kVK_ANSI_C), modifiers: ["meta"], isRepeat: false))
+        try render(MainView().environmentObjects(app), size: size, name: "shortcuts-recording")
+        app.cancelShortcutRecording()
+
+        app.openSettings(.devices)
+        try render(MainView().environmentObjects(app), size: CGSize(width: 1180, height: 1600),
+                   name: "drawer-devices-shortcuts")
+        app.closeSettings()
         withExtendedLifetime(app) {}
     }
 

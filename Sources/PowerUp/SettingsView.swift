@@ -176,6 +176,7 @@ struct DevicesSection: View {
             SettingsGroup("Registered Devices") { RegisteredDeviceRows() }
             SettingsGroup("Pedals and Macro Keys") { PedalKeyRows() }
             SettingsGroup("Media Keys") { MediaKeyRows(source: appState.mediaKeySource) }
+            SettingsGroup("Keyboard Shortcuts") { ShortcutsRows() }
         }
         .background(WindowVisibilityObserver { visible in
             meter.setWindowVisible(visible)
@@ -451,6 +452,38 @@ private struct MediaKeyRows: View {
     }
 
     static let help = "While this is on, a media key you give an action by picking Media Keys at the top of the window is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back."
+}
+
+/// The Shortcuts device's switch (DESIGN v2.74 E.5): how many are recorded
+/// and on, and Show Shortcuts, which closes the drawer and picks the chip.
+/// Carbon hot keys need no permission, so there is no permission row.
+@MainActor
+private struct ShortcutsRows: View {
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var configStore: ConfigStore
+    @EnvironmentObject var shortcuts: ShortcutService
+
+    var body: some View {
+        let config = configStore.config
+        let on = config.keyboardShortcuts.filter { appState.shortcutClaim($0) == "on" }.count
+        let row = ViewLogic.shortcutsRow(recorded: config.keyboardShortcuts.count, on: on,
+                                         enabled: config.keyboardShortcutsEnabled, available: true)
+        SettingsBlock {
+            Toggle(isOn: $configStore.config.keyboardShortcutsEnabled) {
+                Text(row.title)
+                    .font(Theme.Fonts.controlMedium)
+                    .foregroundStyle(Theme.text)
+            }
+            .toggleStyle(.powerUpSwitch)
+            .disabled(row.disabled)
+            NoteText(row.text)
+            NoteText(Self.help)
+            Button(row.button) { appState.showShortcuts() }
+                .buttonStyle(.powerUp(.secondary, small: true))
+        }
+    }
+
+    static let help = "Record your own shortcuts, like ⌃⌥P, and give each an action like any button. Each needs ⌃, ⌥ or ⌘, so plain typing never sets one off. A shortcut with an action works in any app, and that app no longer gets it; turn this off to give every shortcut back."
 }
 
 /// A key source's state: listening, the permission it still needs with

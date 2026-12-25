@@ -70,4 +70,35 @@ final class KeyboardCommandTests: XCTestCase {
         XCTAssertNil(command("a", [.command]))
         XCTAssertNil(command("q", [.command]))
     }
+
+    // MARK: The recorder goes first (DESIGN v2.74 E.6)
+
+    private func route(_ type: NSEvent.EventType, recording: Bool, _ modifiers: NSEvent.ModifierFlags = [],
+                       _ characters: String? = nil) -> AppState.KeyRoute {
+        AppState.keyRoute(type: type, recording: recording, modifiers: modifiers, characters: characters)
+    }
+
+    /// While recording, the window's own shortcuts (⌘D, ⌘Q, Escape) are
+    /// the recorder's: a chord PowerUp uses must still reach the core's
+    /// check, which says why it can't be used.
+    func testTheRecorderTakesEveryKeyWhileRecording() {
+        XCTAssertEqual(route(.keyDown, recording: true, [.command], "d"), .record)
+        XCTAssertEqual(route(.keyDown, recording: true, [.command], "q"), .record)
+        XCTAssertEqual(route(.keyDown, recording: true, [], "\u{1b}"), .record)
+        XCTAssertEqual(route(.keyUp, recording: true, [], "d"), .record)
+        XCTAssertEqual(route(.flagsChanged, recording: true, [.control]), .record)
+    }
+
+    func testWithoutRecordingOnlyAKeyDownIsACommand() {
+        XCTAssertEqual(route(.keyDown, recording: false, [.command], "d"), .command(.dictateToggle))
+        XCTAssertEqual(route(.keyUp, recording: false, [.command], "d"), .pass)
+        XCTAssertEqual(route(.keyDown, recording: false, [], "a"), .pass)
+    }
+
+    /// A modifier change has no characters: it is routed by its type alone
+    /// and passes on untouched when nothing is recording.
+    func testAModifierChangeNeverNeedsItsCharacters() {
+        XCTAssertEqual(route(.flagsChanged, recording: false, [.command, .shift], nil), .pass)
+        XCTAssertEqual(route(.mouseMoved, recording: true), .pass)
+    }
 }

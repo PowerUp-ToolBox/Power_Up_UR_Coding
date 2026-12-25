@@ -84,6 +84,7 @@ extension View {
             .environmentObject(appState.configStore)
             .environmentObject(appState.controller)
             .environmentObject(appState.keySource)
+            .environmentObject(appState.shortcuts)
             .environmentObject(appState.speech)
             .environmentObject(appState.tts)
             .environmentObject(appState.claude)
