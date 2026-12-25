@@ -20,6 +20,10 @@ use crate::json::decoder::{read_document, Decoded};
 use crate::json::encoder::to_swift_pretty;
 use crate::mapping::{self, DeviceMappings, DEVICE_MAPPINGS_KEY, LEGACY_MAPPING_KEY};
 use crate::session::cycles::DEFAULT_MODEL_CYCLE;
+use crate::shortcuts::{
+    modifier_names, modifiers_from_names, normalized_name, shortcut_key, Chord, KeyboardShortcut,
+    MAX_SHORTCUTS, MAX_SHORTCUT_ID,
+};
 use crate::text;
 use crate::CoreError;
 
@@ -67,6 +71,14 @@ pub struct AppConfig {
     /// The media-keys profile, which takes those keys from other apps; off
     /// by default (DESIGN v2.22).
     pub media_keys_enabled: bool,
+    /// The Shortcuts device's recorded shortcuts, in recording order (ADR
+    /// 0020, DESIGN v2.74 A): written only when not empty.
+    pub keyboard_shortcuts: Vec<KeyboardShortcut>,
+    /// The Shortcuts switch; on by default, written only when off.
+    pub keyboard_shortcuts_enabled: bool,
+    /// The n the next shortcut id may start from (`shortcut-<n>`), so an id
+    /// is never reused; 1 by default, written only when above 1.
+    pub keyboard_shortcuts_next_id: u32,
     pub effort: String,
     pub model_cycle: Vec<String>,
     pub harness_kind: String,
@@ -142,6 +154,9 @@ impl Default for AppConfig {
             light_enabled: true,
             keyboard_keys_enabled: false,
             media_keys_enabled: false,
+            keyboard_shortcuts: Vec::new(),
+            keyboard_shortcuts_enabled: true,
+            keyboard_shortcuts_next_id: 1,
             effort: "default".to_owned(),
             model_cycle: DEFAULT_MODEL_CYCLE.iter().map(|&m| m.to_owned()).collect(),
             harness_kind: HARNESS_KINDS[0].to_owned(),
@@ -279,6 +294,18 @@ pub fn load_config(bytes: &[u8]) -> ConfigLoad {
         light_enabled: flag("lightEnabled", defaults.light_enabled),
         keyboard_keys_enabled: flag("keyboardKeysEnabled", defaults.keyboard_keys_enabled),
         media_keys_enabled: flag("mediaKeysEnabled", defaults.media_keys_enabled),
+        keyboard_shortcuts: get("keyboardShortcuts")
+            .map(load_shortcuts)
+            .unwrap_or_default(),
+        keyboard_shortcuts_enabled: flag(
+            "keyboardShortcutsEnabled",
+            defaults.keyboard_shortcuts_enabled,
+        ),
+        keyboard_shortcuts_next_id: get("keyboardShortcutsNextID")
+            .and_then(Decoded::as_int)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n >= 1)
+            .unwrap_or(defaults.keyboard_shortcuts_next_id),
         effort: string("effort", &defaults.effort),
         model_cycle: get("modelCycle")
             .and_then(Decoded::as_string_array)
@@ -365,6 +392,14 @@ struct ConfigFile<'a> {
     /// exactly as before (DESIGN v2.22).
     #[serde(rename = "keyboardKeysEnabled", skip_serializing_if = "is_false")]
     keyboard_keys_enabled: bool,
+    /// Written only when not empty, so a config that never recorded one
+    /// saves exactly as before (DESIGN v2.74 A).
+    #[serde(rename = "keyboardShortcuts", skip_serializing_if = "Vec::is_empty")]
+    keyboard_shortcuts: Vec<ShortcutItem<'a>>,
+    #[serde(rename = "keyboardShortcutsEnabled", skip_serializing_if = "is_true")]
+    keyboard_shortcuts_enabled: bool,
+    #[serde(rename = "keyboardShortcutsNextID", skip_serializing_if = "is_one")]
+    keyboard_shortcuts_next_id: u32,
     #[serde(rename = "lastSessionID", skip_serializing_if = "Option::is_none")]
     last_session_id: Option<&'a str>,
     #[serde(rename = "lightEnabled")]
@@ -424,6 +459,19 @@ struct ConfigFile<'a> {
     tts_voice_id: Option<&'a str>,
 }
 
+/// One `keyboardShortcuts` item as written: keys sorted, `generation` left
+/// out when 1 and `name` when none, the modifiers in canonical order.
+#[derive(Serialize)]
+struct ShortcutItem<'a> {
+    #[serde(skip_serializing_if = "is_one")]
+    generation: u32,
+    id: &'a str,
+    key: &'a str,
+    modifiers: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+}
+
 /// The bytes config.json holds for `config` (HK-162): JSONEncoder's pretty,
 /// key-sorted text, nil optionals left out, no trailing newline. Fails only
 /// for a speech rate that is not a finite number, which JSONEncoder refuses
@@ -449,6 +497,19 @@ pub fn encode_config(config: &AppConfig) -> Result<String, CoreError> {
         haptics_enabled: config.haptics_enabled,
         harness_kind: &config.harness_kind,
         keyboard_keys_enabled: config.keyboard_keys_enabled,
+        keyboard_shortcuts: config
+            .keyboard_shortcuts
+            .iter()
+            .map(|shortcut| ShortcutItem {
+                generation: shortcut.generation,
+                id: &shortcut.id,
+                key: &shortcut.chord.key,
+                modifiers: modifier_names(&shortcut.chord.modifiers),
+                name: shortcut.name.as_deref(),
+            })
+            .collect(),
+        keyboard_shortcuts_enabled: config.keyboard_shortcuts_enabled,
+        keyboard_shortcuts_next_id: config.keyboard_shortcuts_next_id,
         last_session_id: config.last_session_id.as_deref(),
         light_enabled: config.light_enabled,
         listener_port: config.listener_port,
@@ -504,6 +565,65 @@ pub fn seed_project_bookkeeping(config: &AppConfig) -> AppConfig {
     seeded
 }
 
+/// `keyboardShortcuts` read item by item (DESIGN v2.74 A.5): an item that
+/// isn't an object, whose id is empty, longer than 64 bytes or already read,
+/// whose key isn't in the table, whose modifiers aren't an array of known
+/// names with ctrl, alt or meta among them, whose name is neither a string
+/// nor null, or whose chord was already read, is dropped alone; items past
+/// the twelfth are dropped. A name is trimmed and cut at 40 characters, a
+/// blank one is none; a generation that isn't an integer from 1 reads as 1.
+/// No OS's refusals apply here, so a file another OS wrote is never
+/// rewritten lossily. Anything but an array reads as no shortcuts.
+fn load_shortcuts(value: &Decoded) -> Vec<KeyboardShortcut> {
+    let mut list: Vec<KeyboardShortcut> = Vec::new();
+    for item in value.as_array().unwrap_or_default() {
+        if list.len() == MAX_SHORTCUTS {
+            break;
+        }
+        let Some(shortcut) = load_shortcut(item) else {
+            continue;
+        };
+        if list
+            .iter()
+            .any(|kept| kept.id == shortcut.id || kept.chord == shortcut.chord)
+        {
+            continue;
+        }
+        list.push(shortcut);
+    }
+    list
+}
+
+fn load_shortcut(item: &Decoded) -> Option<KeyboardShortcut> {
+    let keyed = item.keyed()?;
+    let id = keyed
+        .get("id")?
+        .as_string()
+        .filter(|id| !id.is_empty() && id.len() <= MAX_SHORTCUT_ID)?;
+    let key = keyed.get("key")?.as_string()?;
+    shortcut_key(&key)?;
+    let modifiers = modifiers_from_names(&keyed.get("modifiers")?.as_string_array()?)?;
+    if !modifiers.has_command() {
+        return None;
+    }
+    let name = match keyed.get("name") {
+        None | Some(Decoded::Null) => None,
+        Some(name) => normalized_name(&name.as_string()?),
+    };
+    let generation = keyed
+        .get("generation")
+        .and_then(Decoded::as_int)
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n >= 1)
+        .unwrap_or(1);
+    Some(KeyboardShortcut {
+        id,
+        name,
+        chord: Chord { modifiers, key },
+        generation,
+    })
+}
+
 /// The strings of a list, sorted, without repeats.
 fn sorted_set(list: Vec<String>) -> Vec<String> {
     let set: std::collections::BTreeSet<String> = list.into_iter().collect();
@@ -512,6 +632,14 @@ fn sorted_set(list: Vec<String>) -> Vec<String> {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn is_one(value: &u32) -> bool {
+    *value == 1
 }
 
 #[cfg(test)]
@@ -544,6 +672,21 @@ mod tests {
             remote_cmux_surface: Some("f".into()),
             remote_app_bundle_id: Some("b".into()),
             remote_cmux_password: Some("x".into()),
+            keyboard_shortcuts: vec![KeyboardShortcut {
+                id: "shortcut-1".into(),
+                name: Some("Talk".into()),
+                chord: Chord {
+                    modifiers: crate::shortcuts::Modifiers {
+                        ctrl: true,
+                        alt: true,
+                        ..Default::default()
+                    },
+                    key: "KeyP".into(),
+                },
+                generation: 2,
+            }],
+            keyboard_shortcuts_enabled: false,
+            keyboard_shortcuts_next_id: 2,
             ..AppConfig::default()
         };
         let text = encode_config(&config).unwrap();
@@ -552,7 +695,7 @@ mod tests {
             .filter(|line| line.starts_with("  \"") && !line.starts_with("   "))
             .filter_map(|line| line.split('"').nth(1))
             .collect();
-        assert_eq!(keys.len(), 37, "{keys:?}");
+        assert_eq!(keys.len(), 40, "{keys:?}");
         let mut sorted = keys.clone();
         sorted.sort_unstable();
         assert_eq!(keys, sorted);

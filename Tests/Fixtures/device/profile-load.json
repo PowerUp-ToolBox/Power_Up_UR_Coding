@@ -130,7 +130,7 @@
       "reason": "Bundled profiles win on id collision (spec #108)."
     },
     {
-      "name": "every built-in id is reserved",
+      "name": "every reserved id is refused",
       "input": {
         "files": [
           {
@@ -148,6 +148,10 @@
           {
             "name": "g.json",
             "text": "{\"formatVersion\": 1, \"id\": \"generic-gamepad\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
+          },
+          {
+            "name": "s.json",
+            "text": "{\"formatVersion\": 1, \"id\": \"shortcuts\", \"displayName\": \"Acme Pedal\", \"controls\": [{\"id\": \"left\", \"kind\": \"button\", \"displayName\": \"Left\", \"symbolName\": \"l.circle\"}, {\"id\": \"right\", \"kind\": \"button\", \"displayName\": \"Right\", \"symbolName\": \"r.circle\"}]}"
           }
         ]
       },
@@ -167,12 +171,16 @@
             "message": "Its id \"media-keys\" belongs to a built-in profile, which wins."
           },
           {
+            "file": "s.json",
+            "message": "Its id \"shortcuts\" belongs to a built-in profile, which wins."
+          },
+          {
             "file": "x.json",
             "message": "Its id \"xbox\" belongs to a built-in profile, which wins."
           }
         ]
       },
-      "reason": "BUILT_IN_PROFILE_IDS, all five."
+      "reason": "RESERVED_PROFILE_IDS: the five built-ins and the Shortcuts device (DESIGN v2.74 A.6)."
     },
     {
       "name": "two files with one id keep the first",

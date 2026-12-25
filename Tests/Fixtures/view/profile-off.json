@@ -89,6 +89,44 @@
       },
       "expected": null,
       "reason": "Only the keys profiles have a notice."
+    },
+    {
+      "name": "shortcuts unavailable",
+      "input": {
+        "profileId": "shortcuts",
+        "off": true,
+        "unavailable": true
+      },
+      "expected": {
+        "text": "This desktop doesn’t let apps use shortcuts from the background, so they can’t be used here.",
+        "setting": null,
+        "button": null
+      },
+      "reason": "Wayland without the GlobalShortcuts portal: nothing to turn on."
+    },
+    {
+      "name": "shortcuts switched off",
+      "input": {
+        "profileId": "shortcuts",
+        "off": true,
+        "unavailable": false
+      },
+      "expected": {
+        "text": "Your shortcuts are off, so other apps get those keys.",
+        "setting": "keyboardShortcutsEnabled",
+        "button": "Turn On"
+      },
+      "reason": "Turn On sets keyboardShortcutsEnabled from the main window (DESIGN v2.74 E)."
+    },
+    {
+      "name": "shortcuts on",
+      "input": {
+        "profileId": "shortcuts",
+        "off": false,
+        "unavailable": false
+      },
+      "expected": null,
+      "reason": "With the switch on the bar and the empty state cover setup."
     }
   ]
 }

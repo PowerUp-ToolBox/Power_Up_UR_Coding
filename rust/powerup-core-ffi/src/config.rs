@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use powerup_core::config::{self, AppConfig, ConfigLoad};
 
 use crate::mapping::{to_bridge_mappings, to_core_mappings, CoreDeviceMappings};
+use crate::shortcuts::{to_core_shortcut, CoreKeyboardShortcut};
 use crate::{contain, CoreBridgeError};
 
 /// Every persisted setting, as `powerup_core::config::AppConfig` holds it.
@@ -39,6 +40,9 @@ pub struct CoreAppConfig {
     pub light_enabled: bool,
     pub keyboard_keys_enabled: bool,
     pub media_keys_enabled: bool,
+    pub keyboard_shortcuts: Vec<CoreKeyboardShortcut>,
+    pub keyboard_shortcuts_enabled: bool,
+    pub keyboard_shortcuts_next_id: u32,
     pub effort: String,
     pub model_cycle: Vec<String>,
     pub harness_kind: String,
@@ -112,6 +116,13 @@ impl From<AppConfig> for CoreAppConfig {
             light_enabled: config.light_enabled,
             keyboard_keys_enabled: config.keyboard_keys_enabled,
             media_keys_enabled: config.media_keys_enabled,
+            keyboard_shortcuts: config
+                .keyboard_shortcuts
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            keyboard_shortcuts_enabled: config.keyboard_shortcuts_enabled,
+            keyboard_shortcuts_next_id: config.keyboard_shortcuts_next_id,
             effort: config.effort,
             model_cycle: config.model_cycle,
             harness_kind: config.harness_kind,
@@ -160,6 +171,15 @@ impl From<CoreAppConfig> for AppConfig {
             light_enabled: config.light_enabled,
             keyboard_keys_enabled: config.keyboard_keys_enabled,
             media_keys_enabled: config.media_keys_enabled,
+            // A shortcut whose modifier names the core doesn't know is
+            // dropped, as loading the file would drop it.
+            keyboard_shortcuts: config
+                .keyboard_shortcuts
+                .into_iter()
+                .filter_map(to_core_shortcut)
+                .collect(),
+            keyboard_shortcuts_enabled: config.keyboard_shortcuts_enabled,
+            keyboard_shortcuts_next_id: config.keyboard_shortcuts_next_id,
             effort: config.effort,
             model_cycle: config.model_cycle,
             harness_kind: config.harness_kind,

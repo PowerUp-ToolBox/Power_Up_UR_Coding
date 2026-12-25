@@ -23,8 +23,8 @@ use crate::action::{Action, WIRE_NAMES};
 use crate::inventory::{plugin_key, PluginKind};
 use crate::mapping::DeviceMapping;
 use crate::profile::{
-    control_for_element, ControlKind, DeviceProfile, BUILT_IN_PROFILE_IDS, GAMEPAD_ELEMENTS,
-    GAMEPAD_PROFILE_IDS,
+    control_for_element, ControlKind, DeviceProfile, GAMEPAD_ELEMENTS, GAMEPAD_PROFILE_IDS,
+    RESERVED_PROFILE_IDS,
 };
 
 /// The profile file format this build reads and writes.
@@ -428,7 +428,7 @@ pub fn load_profiles(mut sources: Vec<ProfileSource>) -> ProfileLoad {
             }
         };
         let id = file.profile.id.clone();
-        if BUILT_IN_PROFILE_IDS.contains(&id.as_str()) {
+        if RESERVED_PROFILE_IDS.contains(&id.as_str()) {
             load.problems.push(problem(format!(
                 "Its id \"{id}\" belongs to a built-in profile, which wins."
             )));
@@ -646,7 +646,7 @@ pub fn json_schema() -> Value {
             "id": {
                 "type": "string",
                 "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$",
-                "not": { "enum": BUILT_IN_PROFILE_IDS }
+                "not": { "enum": RESERVED_PROFILE_IDS }
             },
             "displayName": { "type": "string" },
             "controls": {

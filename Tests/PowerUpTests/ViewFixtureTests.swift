@@ -264,7 +264,7 @@ final class ViewFixtureTests: XCTestCase {
     func testDeviceChipsTable() throws {
         struct Profile: Decodable {
             let id: String; let displayName: String; let inUse: Bool; let connected: Bool; let off: Bool
-            let unavailable: Bool
+            let unavailable: Bool; let notSetUp: Bool?
         }
         struct Input: Decodable { let profiles: [Profile]; let picked: String?; let battery: Battery? }
         struct Chip: Decodable, Equatable {
@@ -274,7 +274,8 @@ final class ViewFixtureTests: XCTestCase {
         try play("device-chips.json", Input.self, [Chip].self) { input in
             ViewLogic.deviceChips(input.profiles.map {
                 ViewLogic.DeviceChipInput(id: $0.id, displayName: $0.displayName, inUse: $0.inUse,
-                                          connected: $0.connected, off: $0.off, unavailable: $0.unavailable)
+                                          connected: $0.connected, off: $0.off, unavailable: $0.unavailable,
+                                          notSetUp: $0.notSetUp ?? false)
             }, picked: input.picked, battery: reading(input.battery)).map { chip in
                 Chip(id: chip.id, label: chip.label, selected: chip.selected, dot: chip.dot, status: chip.status,
                      battery: chip.battery.map {
@@ -318,5 +319,77 @@ final class ViewFixtureTests: XCTestCase {
         try play("picture-hint.json", Input.self, String.self) { input in
             ViewLogic.pictureHint(testMode: input.testMode)
         }
+    }
+
+    // MARK: The Shortcuts device (DESIGN v2.74)
+
+    func testShortcutStatusTable() throws {
+        struct Input: Decodable {
+            let claim: String; let label: String; let trigger: String?; let platform: String; let winChord: Bool
+        }
+        struct Expected: Decodable, Equatable { let text: String; let button: String? }
+        try play("shortcut-status.json", Input.self, Expected?.self) { input in
+            ViewLogic.shortcutStatus(claim: input.claim, label: input.label, trigger: input.trigger,
+                                     platform: input.platform, winChord: input.winChord)
+                .map { Expected(text: $0.text, button: $0.button) }
+        }
+    }
+
+    func testShortcutBarTable() throws {
+        struct Input: Decodable {
+            let platform: String; let count: Int; let recording: Bool; let refusal: String?; let caution: String?
+            let waited: Bool; let available: Bool; let secureInput: Bool
+        }
+        struct Expected: Decodable, Equatable {
+            let button: String; let buttonDisabled: Bool; let buttonHelp: String?; let help: String
+            let empty: String?; let alert: String?; let note: String?; let hint: String?; let notice: String?
+        }
+        try play("shortcut-bar.json", Input.self, Expected.self) { input in
+            let bar = ViewLogic.shortcutBar(platform: input.platform, count: input.count, recording: input.recording,
+                                            refusal: input.refusal, caution: input.caution, waited: input.waited,
+                                            available: input.available, secureInput: input.secureInput)
+            return Expected(button: bar.button, buttonDisabled: bar.buttonDisabled, buttonHelp: bar.buttonHelp,
+                            help: bar.help, empty: bar.empty, alert: bar.alert, note: bar.note, hint: bar.hint,
+                            notice: bar.notice)
+        }
+    }
+
+    func testShortcutCardTable() throws {
+        struct Input: Decodable { let label: String; let name: String? }
+        struct Expected: Decodable, Equatable {
+            let title: String; let row: String; let rerecord: String; let nameLabel: String
+            let placeholder: String; let remove: String; let removed: String
+        }
+        try play("shortcut-card.json", Input.self, Expected.self) { input in
+            let card = ViewLogic.shortcutCard(label: input.label, name: input.name)
+            return Expected(title: card.title, row: card.row, rerecord: card.rerecord, nameLabel: card.nameLabel,
+                            placeholder: card.placeholder, remove: card.remove, removed: card.removed)
+        }
+    }
+
+    func testShortcutsRowTable() throws {
+        struct Input: Decodable { let recorded: Int; let on: Int; let enabled: Bool; let available: Bool }
+        struct Expected: Decodable, Equatable { let title: String; let text: String; let button: String; let disabled: Bool }
+        try play("shortcuts-row.json", Input.self, Expected.self) { input in
+            let row = ViewLogic.shortcutsRow(recorded: input.recorded, on: input.on, enabled: input.enabled,
+                                             available: input.available)
+            return Expected(title: row.title, text: row.text, button: row.button, disabled: row.disabled)
+        }
+    }
+
+    /// Every view table has a test here, as view-fixtures.test.js checks
+    /// for the Tauri app.
+    func testEveryViewTableIsPlayed() throws {
+        let played = ["action-help", "battery-gauge", "controller-chip", "cost-chip", "device-chips",
+                      "effort-chip", "input-meter", "last-reply-card", "mapping-editor", "mode-chip",
+                      "permission-banner", "permission-chip", "picture-hint", "profile-off", "prompt-editor",
+                      "reply-link", "reply-markdown", "settings-sections", "shortcut-bar", "shortcut-card",
+                      "shortcut-status", "shortcuts-row", "status-line", "test-press"]
+        let files = try FileManager.default.contentsOfDirectory(at: TextSafetyFixtures.directory(area: "view"),
+                                                                includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+            .map { $0.deletingPathExtension().lastPathComponent }
+            .sorted()
+        XCTAssertEqual(files, played)
     }
 }

@@ -122,7 +122,15 @@ many pieces of body art it has (and how many are light-bar strips and deck
 plates), its control ids in drawing order, which are exactly the profile's
 controls, and their labels; any other id has no picture. The art itself is
 `assets/pictures/*.svg`, checked and written into the core by
-`scripts/gen-pictures.py`. `device/profile-file.json`,
+`scripts/gen-pictures.py`. The Shortcuts device (ADR 0020, DESIGN v2.74) has four
+tables, played by `rust/powerup-core/tests/shortcuts.rs` and, through the
+bridge, `ShortcutFixtureTests`: `device/shortcut-labels.json` (a chord's
+label on each OS and its canonical text), `shortcut-check.json` (whether a
+chord may be recorded: the refusal's kind and words, or the caution),
+`shortcut-list.json` (record, record again, rename and remove on a config
+object, compared as the saved file's shortcut keys and
+`deviceMappings.shortcuts`) and `shortcut-claimed.json` (which shortcuts
+are held, and the claim the config alone decides). `device/profile-file.json`,
 `profile-load.json` and `profile-match.json` pin profile files (DESIGN
 v2.24; the per-control `element` key, v2.61), and `device/pad-profile.json`
 which profile a connected gamepad uses and the reason the button editor
@@ -626,6 +634,22 @@ Since DESIGN v2.72 (ADR 0019, the Device first window) six more:
 
 `controller-chip.json`'s empty-slot help changed with them: the window
 has no sidebar, so it points at Settings → Devices.
+
+Since DESIGN v2.74 (ADR 0020, the Shortcuts device) four more, and
+`device-chips.json` takes `notSetUp` (Shortcuts only, absent is false):
+
+- `shortcut-status.json`: a shortcut's status line. `{claim, label,
+  trigger, platform, winChord}` in, `{text, button}` or null out.
+- `shortcut-bar.json`: the bar above the list. `{platform, count,
+  recording, refusal, caution, waited, available, secureInput}` in,
+  `{button, buttonDisabled, buttonHelp, help, empty, alert, note, hint,
+  notice}` out.
+- `shortcut-card.json`: the Selected button card's Shortcut fields.
+  `{label, name}` in, `{title, row, rerecord, nameLabel, placeholder,
+  remove, removed}` out.
+- `shortcuts-row.json`: Settings → Devices' Keyboard Shortcuts row.
+  `{recorded, on, enabled, available}` in, `{title, text, button,
+  disabled}` out.
 
 ## `protocol/`: the PowerUp protocol's messages and WebSocket framing
 

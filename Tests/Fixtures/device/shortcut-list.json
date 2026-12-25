@@ -1,0 +1,1070 @@
+{
+  "description": "The Shortcuts device's list edits (ADR 0020, DESIGN v2.74 A.3, A.5): recording a new shortcut (the id is shortcut-<n>, n the stored counter keyboardShortcutsNextID and above every n in the list and among deviceMappings.shortcuts' keys, so an id is never reused; it starts with no action; twelve at most), re-recording one (its id, name and mapping stay and its generation goes up on a new chord), naming one (trimmed, cut at 40 grapheme clusters, blank or null clears it) and removing one (its mapping entry goes too). A refusal changes nothing.",
+  "function": "shortcuts::add_shortcut, rerecord_shortcut, rename_shortcut, remove_shortcut (Swift: CoreBridge.shortcutAdd, shortcutRerecord, shortcutRename, shortcutRemove) — input {os, config: a config.json object, op: {add: {modifiers, key}} | {rerecord: {id, modifiers, key}} | {rename: {id, name}} | {remove: {id}}}; expected {id, caution, refusal, text, keyboardShortcuts, keyboardShortcutsNextID, mappings}: the result's fields (null for rename and remove) and the saved config's keyboardShortcuts (absent is []), keyboardShortcutsNextID (absent is 1) and deviceMappings.shortcuts (absent is null)",
+  "verifiedBy": "rust/powerup-core/tests/shortcuts.rs shortcut_list_cases and Tests/PowerUpTests/ShortcutFixtureTests.swift testShortcutListTable (through the bridge).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "the first shortcut",
+      "input": {
+        "os": "macos",
+        "config": {},
+        "op": {
+          "add": {
+            "modifiers": [
+              "alt",
+              "ctrl"
+            ],
+            "key": "KeyP"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-1",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "The first id is shortcut-1, it starts with no action, and the counter moves on."
+    },
+    {
+      "name": "the counter wins over the list",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 5
+        },
+        "op": {
+          "add": {
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyO"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-5",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-5",
+            "key": "KeyO",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 6,
+        "mappings": null
+      },
+      "reason": "Removed shortcuts' ids are never reused: the stored counter is past them."
+    },
+    {
+      "name": "the list wins over a stale counter",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-7",
+              "key": "KeyQ",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ]
+        },
+        "op": {
+          "add": {
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyO"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-8",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-7",
+            "key": "KeyQ",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-8",
+            "key": "KeyO",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 9,
+        "mappings": null
+      },
+      "reason": "A file without the counter still never reuses an id in the list."
+    },
+    {
+      "name": "an orphan mapping is never inherited",
+      "input": {
+        "os": "macos",
+        "config": {
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "op": {
+          "add": {
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyP"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-2",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-2",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 3,
+        "mappings": {
+          "shortcut-1": {
+            "pushToTalk": {}
+          }
+        }
+      },
+      "reason": "An older build kept the mapping and dropped the list: the new shortcut skips that id, so recording never claims."
+    },
+    {
+      "name": "a chord already recorded",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ]
+        },
+        "op": {
+          "add": {
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyP"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": "duplicate",
+        "text": "⌃⌥P is already recorded.",
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 1,
+        "mappings": null
+      },
+      "reason": "A refusal changes nothing."
+    },
+    {
+      "name": "a thirteenth shortcut",
+      "input": {
+        "os": "windows",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "F1",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "F2",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-3",
+              "key": "F3",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-4",
+              "key": "F4",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-5",
+              "key": "F5",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-6",
+              "key": "F6",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-7",
+              "key": "F7",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-8",
+              "key": "F8",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-9",
+              "key": "F9",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-10",
+              "key": "F10",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-11",
+              "key": "F11",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-12",
+              "key": "F12",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 13
+        },
+        "op": {
+          "add": {
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "F13"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": "tooMany",
+        "text": "PowerUp holds up to 12 shortcuts. Remove one to record another.",
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "F1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-2",
+            "key": "F2",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-3",
+            "key": "F3",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-4",
+            "key": "F4",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-5",
+            "key": "F5",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-6",
+            "key": "F6",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-7",
+            "key": "F7",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-8",
+            "key": "F8",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-9",
+            "key": "F9",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-10",
+            "key": "F10",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-11",
+            "key": "F11",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-12",
+            "key": "F12",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 13,
+        "mappings": null
+      },
+      "reason": "Twelve at most, checked before the chord."
+    },
+    {
+      "name": "a shortcut with a caution",
+      "input": {
+        "os": "macos",
+        "config": {},
+        "op": {
+          "add": {
+            "modifiers": [
+              "meta"
+            ],
+            "key": "KeyJ"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-1",
+        "caution": "Many apps use ⌘J. While PowerUp holds it, they won't get it.",
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyJ",
+            "modifiers": [
+              "meta"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "An allowed chord's caution comes back with it."
+    },
+    {
+      "name": "re-recording to a new chord",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ],
+              "name": "Talk"
+            }
+          ],
+          "keyboardShortcutsNextID": 2,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "op": {
+          "rerecord": {
+            "id": "shortcut-1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyT"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-1",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "generation": 2,
+            "id": "shortcut-1",
+            "key": "KeyT",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "name": "Talk"
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": {
+          "shortcut-1": {
+            "pushToTalk": {}
+          }
+        }
+      },
+      "reason": "The id, name and mapping stay; the generation goes up, so Wayland sees a new portal id."
+    },
+    {
+      "name": "re-recording to its own chord",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rerecord": {
+            "id": "shortcut-1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyP"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-1",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "Its own chord again changes nothing, not even the generation."
+    },
+    {
+      "name": "re-recording onto another shortcut's chord",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3
+        },
+        "op": {
+          "rerecord": {
+            "id": "shortcut-1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyO"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": "duplicate",
+        "text": "⌃⌥O is already recorded.",
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          },
+          {
+            "id": "shortcut-2",
+            "key": "KeyO",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 3,
+        "mappings": null
+      },
+      "reason": "The other shortcut's chord is a duplicate."
+    },
+    {
+      "name": "re-recording an unknown id",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rerecord": {
+            "id": "shortcut-9",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyO"
+          }
+        }
+      },
+      "expected": {
+        "id": "shortcut-9",
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "An id that isn't recorded changes nothing."
+    },
+    {
+      "name": "a name is trimmed",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rename": {
+            "id": "shortcut-1",
+            "name": "  Talk  "
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "name": "Talk"
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "Names are trimmed."
+    },
+    {
+      "name": "a blank name clears it",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ],
+              "name": "Talk"
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rename": {
+            "id": "shortcut-1",
+            "name": " \t "
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "A blank name is none."
+    },
+    {
+      "name": "no name clears it",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ],
+              "name": "Talk"
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rename": {
+            "id": "shortcut-1",
+            "name": null
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "null clears the name."
+    },
+    {
+      "name": "a long name is cut at 40 characters",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rename": {
+            "id": "shortcut-1",
+            "name": "Run the whole test suite and then tell me what broke"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "name": "Run the whole test suite and then tell m"
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "Names are cut at 40 characters (grapheme clusters)."
+    },
+    {
+      "name": "a long emoji name is cut by cluster",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 2
+        },
+        "op": {
+          "rename": {
+            "id": "shortcut-1",
+            "name": "👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-1",
+            "key": "KeyP",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "name": "👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽"
+          }
+        ],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "A cluster is never split."
+    },
+    {
+      "name": "removing takes the mapping with it",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 2,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "op": {
+          "remove": {
+            "id": "shortcut-1"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [],
+        "keyboardShortcutsNextID": 2,
+        "mappings": null
+      },
+      "reason": "The mapping entry goes, and the shortcuts mapping when it ends empty; the counter stays."
+    },
+    {
+      "name": "removing keeps the others' mappings",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              },
+              "shortcut-2": {
+                "interrupt": {}
+              }
+            }
+          }
+        },
+        "op": {
+          "remove": {
+            "id": "shortcut-1"
+          }
+        }
+      },
+      "expected": {
+        "id": null,
+        "caution": null,
+        "refusal": null,
+        "text": null,
+        "keyboardShortcuts": [
+          {
+            "id": "shortcut-2",
+            "key": "KeyO",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ]
+          }
+        ],
+        "keyboardShortcutsNextID": 3,
+        "mappings": {
+          "shortcut-2": {
+            "interrupt": {}
+          }
+        }
+      },
+      "reason": "Only that shortcut's entry goes."
+    }
+  ]
+}

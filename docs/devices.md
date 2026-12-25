@@ -21,14 +21,18 @@ The device chips at the top of the main window only pick which device's
 picture you edit; they never change the Controller slot. The chip of the
 controller in use says "In use".
 
-Your Mac's own keyboard and mouse sit outside the slots and always work. The
-F13–F20 keys and the media keys can work alongside the Controller. See
-[Buttons & controls](controls.md#foot-pedals-and-macro-pads-f13f20).
+Your computer's own keyboard and mouse sit outside the slots and always
+work. Three key devices can work alongside the Controller: the F13–F24 keys
+of a pedal or macro pad (the **Keys** chip), the media keys (**Media
+Keys**), and the **Shortcuts** you record on your own keyboard, such as
+⌃⌥P or Ctrl+Alt+F9. See
+[Buttons & controls](controls.md#foot-pedals-and-macro-pads-f13f20) and
+[Your own keyboard shortcuts](controls.md#your-own-keyboard-shortcuts).
 
 ## What PowerUp knows already
 
 A **profile** describes a kind of controller: its controls, their names and
-glyphs, and its default layout. PowerUp ships five:
+glyphs, and its default layout. PowerUp ships five built-in profiles:
 
 | Profile | Covers |
 |---|---|
@@ -38,7 +42,11 @@ glyphs, and its default layout. PowerUp ships five:
 | `keyboard` | F13–F20 from pedals and macro pads that type keys |
 | `media-keys` | Play/pause, next, previous, volume and mute |
 
-**Settings → Plugins** lists them, together with anything you added. Each
+Shortcuts isn't one of them: its controls are the shortcuts you record,
+so it has no file and no default layout, and the id `shortcuts` is kept
+for it (a profile file or registered device can't use it).
+
+**Settings → Plugins** lists the profiles, together with anything you added. Each
 row says where it came from, whether it's on and, for a file that didn't
 load, why. Turning a profile off hides it from the pickers. This is a list,
 not a store: nothing is downloaded or installed from it.

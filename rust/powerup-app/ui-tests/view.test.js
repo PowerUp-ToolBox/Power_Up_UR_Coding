@@ -17,7 +17,8 @@ import {
   registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
   harnessRows, ACP_AGENT_NAMES, ACP_HARNESS_NOTE,
   SETTINGS_SECTIONS, CONTROL_MODE_CARDS, PICTURE_HINT, pictureHint, statusLine, deviceChips, profileOff, actionHelp,
-  isCloseKey, modeChip, controllerChip,
+  isCloseKey, modeChip, controllerChip, shortcutBar, MAX_SHORTCUTS,
+  chordFromEvent, modifierPreview, recorderKeys, shortcutKeycaps, shortcutsState, shortcutsOn, shortcutStatusInput, shortcutStatus,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -506,6 +507,22 @@ test('test mode lights a key on its own profile and a pad only on the slot’s (
   assert.equal(isTestHeld('xbox', 'r2', 'dualsense', down), false, "the Xbox tab doesn't light for the DualSense");
   assert.equal(isTestHeld('dualsense', 'f13', 'dualsense', down), false, "a pad never matches a key's hold id");
   assert.equal(isTestHeld('dualsense', 'r2', 'dualsense', undefined), false);
+  // A shortcut's hold id is shortcuts/<control> (DESIGN v2.74 C).
+  assert.equal(isTestHeld('shortcuts', 'shortcut-1', 'dualsense', ['shortcuts/shortcut-1']), true);
+  assert.equal(isTestHeld('shortcuts', 'shortcut-2', 'dualsense', ['shortcuts/shortcut-1']), false);
+  assert.equal(isTestHeld('shortcuts', 'shortcut-1', 'dualsense', ['shortcut-1']), false, 'a raw id is a pad control, never a shortcut');
+});
+
+test('the Shortcuts chip sits after Media Keys and the bar caps the list at twelve (DESIGN v2.74)', () => {
+  assert.deepEqual(Object.keys(PROFILE_TABS).slice(-3), ['keyboard', 'media-keys', 'shortcuts']);
+  assert.equal(PROFILE_TABS.shortcuts, 'Shortcuts');
+  assert.equal(PROFILE_TABS.keyboard, 'Keys', 'the F13–F24 chip keeps its name');
+  assert.equal(MAX_SHORTCUTS, 12);
+  const at = (count) => shortcutBar({ platform: 'windows', count, recording: false, refusal: null, caution: null, waited: false, available: true, secureInput: false });
+  assert.equal(at(11).buttonDisabled, false);
+  assert.equal(at(12).buttonDisabled, true);
+  assert.equal(shortcutBar({ platform: 'beos', count: 0, recording: false, refusal: null, caution: null, waited: false, available: true, secureInput: false }).help,
+    'Needs Ctrl, Alt or Super. Works in any app once it has an action.', 'an unknown platform reads as Linux, as the core does');
 });
 
 test('test mode names the action in the menu’s words and says nothing is sent', () => {
@@ -859,4 +876,122 @@ test('Escape closes a drawer, never mid-composition (DESIGN v2.72 F)', () => {
   assert.equal(isCloseKey({ key: 'Escape', metaKey: true }), false);
   assert.equal(isCloseKey({ key: 'Enter' }), false);
   assert.equal(isCloseKey(null), false);
+});
+
+// MARK: The Shortcuts recorder and list (#301)
+
+const keyDown = (key, code, held = {}, states = {}) => ({
+  key, code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...held,
+  getModifierState: (name) => Boolean(states[name]),
+});
+
+test('the recorder names a chord as the core reads it (#301 plan §4.3, item 18)', () => {
+  const ctrlAlt = { ctrlKey: true, altKey: true };
+  assert.deepEqual(chordFromEvent(keyDown('p', 'KeyP', ctrlAlt), 'windows'), { modifiers: ['ctrl', 'alt'], key: 'KeyP' });
+  assert.deepEqual(chordFromEvent(keyDown('P', 'KeyP', { ...ctrlAlt, shiftKey: true }), 'linux'),
+    { modifiers: ['ctrl', 'alt', 'shift'], key: 'KeyP' }, "Shift's capital is the same letter");
+  // On a French AZERTY layout the A key sits where US has Q: Windows and
+  // X11 register the letter the layout types.
+  assert.deepEqual(chordFromEvent(keyDown('a', 'KeyQ', ctrlAlt), 'windows').key, 'KeyA');
+  assert.deepEqual(chordFromEvent(keyDown('a', 'KeyQ', ctrlAlt), 'linux').key, 'KeyA');
+  // macOS registers the key's place (Carbon's key codes), and ⌥ changes
+  // the character anyway.
+  assert.deepEqual(chordFromEvent(keyDown('π', 'KeyP', { ctrlKey: true, altKey: true }), 'macos'), { modifiers: ['ctrl', 'alt'], key: 'KeyP' });
+  assert.deepEqual(chordFromEvent(keyDown('a', 'KeyQ', { metaKey: true }), 'macos').key, 'KeyQ');
+  // Digits and punctuation by the layout's character when it is one of
+  // the table's; a shifted one falls back to the key's place.
+  assert.equal(chordFromEvent(keyDown('1', 'Digit1', { ctrlKey: true }), 'windows').key, 'Digit1');
+  assert.equal(chordFromEvent(keyDown('!', 'Digit1', { ctrlKey: true, shiftKey: true }), 'windows').key, 'Digit1');
+  assert.equal(chordFromEvent(keyDown('-', 'Slash', { ctrlKey: true }), 'linux').key, 'Minus', 'German: - is where US has /');
+  assert.equal(chordFromEvent(keyDown(' ', 'Space', ctrlAlt), 'windows').key, 'Space');
+  assert.equal(chordFromEvent(keyDown('F5', 'F5', { metaKey: true }), 'linux').key, 'F5');
+  // A modifier on its own, a lock or a dead key is no chord yet.
+  for (const [key, code] of [['Control', 'ControlLeft'], ['Alt', 'AltRight'], ['Shift', 'ShiftLeft'], ['Meta', 'MetaLeft'],
+    ['AltGraph', 'AltRight'], ['CapsLock', 'CapsLock'], ['Dead', 'Quote'], ['OS', 'OSLeft']]) {
+    assert.equal(chordFromEvent(keyDown(key, code, { ctrlKey: true }), 'windows'), null, key);
+  }
+  assert.deepEqual(chordFromEvent(keyDown('Escape', 'Escape', { ctrlKey: true }), 'macos'), { cancel: true }, 'Escape cancels, with a modifier too');
+  assert.deepEqual(chordFromEvent(keyDown('a', 'KeyA'), 'windows'), { modifiers: [], key: 'KeyA' }, 'the core refuses plain typing in its own words');
+  assert.equal(chordFromEvent(keyDown('', '', { ctrlKey: true }), 'windows').key, 'Unidentified');
+  assert.equal(chordFromEvent(null, 'windows'), null);
+});
+
+test('AltGr reads as Ctrl+Alt on Windows, and Super through the modifier state on Linux', () => {
+  assert.deepEqual(chordFromEvent(keyDown('@', 'KeyQ', {}, { AltGraph: true }), 'windows'),
+    { modifiers: ['ctrl', 'alt'], key: 'KeyQ' }, 'so the core refuses it as AltGr');
+  assert.deepEqual(chordFromEvent(keyDown('p', 'KeyP', { ctrlKey: true }, { Super: true }), 'linux'),
+    { modifiers: ['ctrl', 'meta'], key: 'KeyP' });
+  assert.deepEqual(chordFromEvent(keyDown('p', 'KeyP', { ctrlKey: true }, { Super: true }), 'windows').modifiers, ['ctrl'],
+    'only Linux reads Super from the state');
+});
+
+test('the recorder swallows only the keys of the chord it sent, and a fresh key is a new chord', () => {
+  const keys = recorderKeys();
+  const ctrl = { ctrlKey: true };
+  // A modifier on its own previews and leaves the timer running.
+  assert.deepEqual(keys.down(keyDown('Control', 'ControlLeft', ctrl), 'windows'), { type: 'preview', preview: 'Ctrl+…' });
+  // ⌃C is sent (the core refuses it); only the keys down are swallowed.
+  assert.equal(keys.down(keyDown('c', 'KeyC', ctrl), 'windows').type, 'chord');
+  assert.deepEqual(keys.swallowed(), ['ControlLeft', 'KeyC']);
+  assert.equal(keys.down({ ...keyDown('c', 'KeyC', ctrl), repeat: true }, 'windows').type, 'ignore', 'autorepeat');
+  assert.equal(keys.up('KeyC'), true, 'C comes up swallowed');
+  // ⌃ still held, J pressed: a new chord, recorded.
+  assert.deepEqual(keys.down(keyDown('j', 'KeyJ', ctrl), 'windows'), { type: 'chord', chord: { modifiers: ['ctrl'], key: 'KeyJ' } });
+  assert.equal(keys.up('KeyJ'), true);
+  assert.equal(keys.up('ControlLeft'), true);
+  // Never-pressed modifiers aren't swallowed: Shift's first press previews.
+  assert.equal(keys.down(keyDown('Shift', 'ShiftLeft', { shiftKey: true }), 'windows').type, 'preview');
+  assert.equal(keys.up('ShiftLeft'), false);
+  // A key whose key-up went to another window: start forgets it once
+  // it's no longer down, and a blur forgets everything.
+  keys.down(keyDown('p', 'KeyP', ctrl), 'macos');
+  keys.reset();
+  assert.deepEqual(keys.swallowed(), []);
+  keys.track(keyDown('Control', 'ControlLeft', ctrl));
+  keys.down(keyDown('q', 'KeyQ', ctrl), 'linux');
+  keys.up('KeyQ');
+  keys.start();
+  assert.deepEqual(keys.swallowed(), ['ControlLeft'], 'still down, so still swallowed');
+  keys.up('ControlLeft');
+  assert.deepEqual(keys.down(keyDown('Escape', 'Escape'), 'linux'), { type: 'cancel' });
+});
+
+test('a modifier down then 3 s quiet shows the Nothing arrived hint', () => {
+  const keys = recorderKeys();
+  const step = keys.down(keyDown('Alt', 'AltLeft', { ctrlKey: true, altKey: true }), 'windows');
+  assert.equal(step.type, 'preview', 'the timer is left running, so waited becomes true after 3 s');
+  const bar = shortcutBar({ platform: 'windows', count: 2, recording: true, refusal: null, caution: null, waited: true, available: true, secureInput: false });
+  assert.equal(bar.hint, 'Nothing arrived? Another app or the system may already use that shortcut.');
+});
+
+test('the recorder previews the modifiers held, in each OS’s words', () => {
+  assert.equal(modifierPreview(keyDown('Control', 'ControlLeft', { ctrlKey: true, altKey: true }), 'macos'), '⌃⌥…');
+  assert.equal(modifierPreview(keyDown('Alt', 'AltLeft', { ctrlKey: true, altKey: true }), 'windows'), 'Ctrl+Alt+…');
+  assert.equal(modifierPreview(keyDown('Meta', 'MetaLeft', { shiftKey: true, metaKey: true }), 'linux'), 'Shift+Super+…');
+  assert.equal(modifierPreview(keyDown('Shift', 'ShiftLeft'), 'windows'), '', 'none held');
+  assert.equal(modifierPreview(null, 'windows'), '');
+});
+
+test('a recorded shortcut is drawn as keycaps split from the core’s label', () => {
+  assert.deepEqual(shortcutKeycaps({ platform: 'macos', modifiers: ['ctrl', 'alt'], label: '⌃⌥P' }), ['⌃', '⌥', 'P']);
+  assert.deepEqual(shortcutKeycaps({ platform: 'windows', modifiers: ['ctrl', 'shift', 'meta'], label: 'Ctrl+Shift+Win+Page Down' }),
+    ['Ctrl', 'Shift', 'Win', 'Page Down']);
+  assert.deepEqual(shortcutKeycaps({ platform: 'linux', modifiers: ['meta', 'alt'], label: 'Alt+Super+=' }), ['Alt', 'Super', '=']);
+  assert.deepEqual(shortcutKeycaps({ platform: 'macos', modifiers: ['meta'], label: '⌃⌥P' }), ['⌃⌥P'],
+    'a label the modifiers don’t start is one cap');
+  assert.deepEqual(shortcutKeycaps({ platform: 'linux', modifiers: ['ctrl', 'alt'], label: 'Ctrl+Alt+P', trigger: 'Ctrl+Alt+O' }), ['Ctrl+Alt+O'],
+    'the desktop’s own trigger once Wayland bound it');
+});
+
+test('the Shortcuts chip, the Settings count and the card read Settings’ shortcuts', () => {
+  const item = (claim, mapped, extra = {}) => ({ id: claim, label: 'Ctrl+Alt+P', modifiers: ['ctrl', 'alt'], claim, mapped, trigger: null, ...extra });
+  assert.deepEqual(shortcutsState({ available: true, enabled: true, items: [] }), { unavailable: false, off: false, notSetUp: true });
+  assert.deepEqual(shortcutsState({ available: false, enabled: false, items: [item('on', true)] }), { unavailable: true, off: true, notSetUp: false });
+  assert.deepEqual(shortcutsState(undefined), { unavailable: false, off: false, notSetUp: true });
+  assert.equal(shortcutsOn({ items: [item('on', true), item('desktop', true), item('taken', true), item('notMapped', false)] }), 2);
+  const taken = shortcutStatusInput(item('taken', true, { modifiers: ['meta', 'ctrl'] }), 'windows');
+  assert.equal(shortcutStatus(taken).text, "Couldn't claim Ctrl+Alt+P: Windows keeps it, or another app uses it.");
+  const bound = shortcutStatusInput(item('desktop', true, { trigger: 'Ctrl+Alt+O' }), 'linux');
+  assert.equal(bound.label, 'Ctrl+Alt+O', 'the desktop has the final say');
+  assert.equal(shortcutStatus(bound).text, 'On: your desktop set it to Ctrl+Alt+O.');
 });

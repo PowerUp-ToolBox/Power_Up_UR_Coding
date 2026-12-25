@@ -335,11 +335,22 @@ final class ButtonsEditorState: ObservableObject {
     @Published var selectedControlID: String?
     /// Show as list (DESIGN v2.54).
     @Published var showsList = false
+    /// The last `AppState.EditorRequest` applied.
+    private var appliedRequest = 0
 
     func pick(_ profileID: String) {
         guard profileID != pickedProfileID else { return }
         pickedProfileID = profileID
         selectedControlID = nil
+    }
+
+    /// Picks what AppState asked for (Show Shortcuts, a shortcut just
+    /// recorded), once per ask.
+    func apply(_ request: AppState.EditorRequest?) {
+        guard let request, request.serial != appliedRequest else { return }
+        appliedRequest = request.serial
+        pick(request.profileID)
+        if let control = request.controlID { selectedControlID = control }
     }
 }
 
@@ -352,8 +363,8 @@ struct EditorProfiles {
 
     init(controller: ControllerService, config: AppConfig, picked: String?) {
         let active = controller.active?.profileID
-        var ids = ViewLogic.shownMappingProfiles(ViewLogic.profileTabs.map(\.id), keep: [active, picked],
-                                                 config: config)
+        let tabs = ViewLogic.profileTabs.map(\.id)
+        var ids = ViewLogic.shownMappingProfiles(tabs, keep: [active, picked], config: config)
         // A registered device in the slot gets its own chip.
         if let active, !ViewLogic.profileTabs.contains(where: { $0.id == active }) {
             ids.append(active)
@@ -364,15 +375,21 @@ struct EditorProfiles {
                 inUse: id == active,
                 connected: controller.connected.contains { $0.profileID == id },
                 off: (id == DeviceProfile.keyboardID && !config.keyboardKeysEnabled)
-                    || (id == DeviceProfile.mediaKeysID && !config.mediaKeysEnabled),
-                unavailable: false)
+                    || (id == DeviceProfile.mediaKeysID && !config.mediaKeysEnabled)
+                    || (id == DeviceProfile.shortcutsID && !config.keyboardShortcutsEnabled),
+                unavailable: false,
+                // Shortcuts: none has an action yet (DESIGN v2.74 E.1).
+                notSetUp: id == DeviceProfile.shortcutsID && !config.keyboardShortcuts.contains {
+                    config.action(onProfile: DeviceProfile.shortcutsID, control: $0.id) != .none
+                })
         }
         let battery = controller.isConnected
             ? ViewLogic.BatteryReading(level: controller.batteryLevel.map(Double.init),
                                        charging: controller.isCharging, wired: false)
             : nil
         chips = ViewLogic.deviceChips(inputs, picked: picked, battery: battery)
-        profile = DeviceProfile.shown(forProfileID: chips.first(where: \.selected)?.id ?? picked ?? active)
+        profile = DeviceProfile.shown(forProfileID: chips.first(where: \.selected)?.id ?? picked ?? active,
+                                      config: config)
     }
 
     /// The controls the editor shows: on the keyboard profile, only the keys
@@ -505,7 +522,17 @@ struct PictureColumn: View {
         VStack(alignment: .leading, spacing: 12) {
             PictureNotice(profileID: profile.id)
 
-            if editorMode.mode == .picture, let picture {
+            if profile.id == DeviceProfile.shortcutsID {
+                // The Shortcuts editor is the list (DESIGN v2.74 E.3).
+                ShortcutsEditor(mapping: mapping, selectedID: editorMode.selected,
+                                isHeld: { isTestHeld(profile.id, $0) },
+                                ownsHold: { ownsTestHold(profile.id, $0) },
+                                select: { editor.selectedControlID = $0 })
+                Text(ViewLogic.pictureHint(testMode: testing))
+                    .font(Theme.Fonts.control)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if editorMode.mode == .picture, let picture {
                 DevicePictureView(picture: picture, controls: controls, selectedID: editorMode.selected,
                                   heldControlIDs: Set(controls.map(\.id).filter { isTestHeld(profile.id, $0) }),
                                   ownerControlID: controls.map(\.id).first { ownsTestHold(profile.id, $0) },
@@ -523,22 +550,35 @@ struct PictureColumn: View {
                                select: { editor.selectedControlID = $0 })
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(ViewLogic.pictureHint(testMode: testing))
-                    .font(Theme.Fonts.control)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button(editorMode.mode == .picture || !canShowPicture ? "Show as list" : "Show picture") {
-                    editor.showsList.toggle()
-                }
-                .buttonStyle(.powerUp(.text, small: true))
-                .disabled(!canShowPicture)
-                .help(canShowPicture ? "Switch between the picture and a list of every control."
-                                     : "This device has no picture, so its controls are listed.")
+            if profile.id != DeviceProfile.shortcutsID {
+                pictureHint(testing: testing, editorMode: editorMode, canShowPicture: canShowPicture)
+                PadProfileStrip(profileID: profile.id)
             }
+        }
+        .onAppear { editor.apply(appState.editorRequest) }
+        .onChange(of: appState.editorRequest) { _, request in editor.apply(request) }
+        // Switching to another chip ends a recording (DESIGN v2.74 E.6).
+        .onChange(of: editor.pickedProfileID) { _, picked in
+            if picked != DeviceProfile.shortcutsID { appState.cancelShortcutRecording() }
+        }
+    }
 
-            PadProfileStrip(profileID: profile.id)
+    /// The line under the picture and Show as list.
+    private func pictureHint(testing: Bool, editorMode: (mode: ViewLogic.MappingEditorMode, selected: String?),
+                             canShowPicture: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(ViewLogic.pictureHint(testMode: testing))
+                .font(Theme.Fonts.control)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(editorMode.mode == .picture || !canShowPicture ? "Show as list" : "Show picture") {
+                editor.showsList.toggle()
+            }
+            .buttonStyle(.powerUp(.text, small: true))
+            .disabled(!canShowPicture)
+            .help(canShowPicture ? "Switch between the picture and a list of every control."
+                                 : "This device has no picture, so its controls are listed.")
         }
     }
 
@@ -585,7 +625,8 @@ private struct PictureNotice: View {
     var body: some View {
         let config = configStore.config
         let off = profileID == DeviceProfile.keyboardID ? !config.keyboardKeysEnabled
-            : profileID == DeviceProfile.mediaKeysID ? !config.mediaKeysEnabled : false
+            : profileID == DeviceProfile.mediaKeysID ? !config.mediaKeysEnabled
+            : profileID == DeviceProfile.shortcutsID ? !config.keyboardShortcutsEnabled : false
         VStack(alignment: .leading, spacing: 8) {
             if let notice = ViewLogic.profileOff(profileID: profileID, off: off, unavailable: false) {
                 WarnBox(notice.text) {
@@ -626,6 +667,7 @@ private struct PictureNotice: View {
         switch setting {
         case "keyboardKeysEnabled": configStore.config.keyboardKeysEnabled = true
         case "mediaKeysEnabled": configStore.config.mediaKeysEnabled = true
+        case "keyboardShortcutsEnabled": configStore.config.keyboardShortcutsEnabled = true
         default: break
         }
     }
@@ -799,6 +841,273 @@ private struct AllButtonsGrid: View {
     }
 }
 
+// MARK: The Shortcuts editor (ADR 0020, DESIGN v2.74 E)
+
+/// A chord drawn as keycaps: one per modifier glyph, then the key.
+struct ShortcutKeycaps: View {
+    let chord: CoreBridge.Chord
+    var small = false
+
+    var body: some View {
+        HStack(spacing: small ? 3 : 4) {
+            ForEach(Array(ShortcutKeys.keycaps(chord).enumerated()), id: \.offset) { _, cap in
+                Text(cap)
+                    .font(.system(size: small ? 11 : 12, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, small ? 5 : 7)
+                    .frame(minWidth: small ? 20 : 24, minHeight: small ? 20 : 24)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.glyph, style: .continuous)
+                        .fill(Theme.keyMapped))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.glyph, style: .continuous)
+                        .strokeBorder(Theme.keyBorder.opacity(0.6), lineWidth: 1))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(CoreBridge.shortcutLabel(chord))
+    }
+}
+
+/// The Shortcuts device's editor: the bar (Record Shortcut, its help and
+/// its lines), then the list of recorded shortcuts, each a row of keycaps,
+/// its name and what it does; with none recorded, the empty state holds
+/// the bar. There is no picture (DESIGN v2.74).
+@MainActor
+private struct ShortcutsEditor: View {
+    let mapping: DeviceMapping
+    let selectedID: String?
+    let isHeld: (String) -> Bool
+    let ownsHold: (String) -> Bool
+    let select: (String) -> Void
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var configStore: ConfigStore
+    @EnvironmentObject private var shortcuts: ShortcutService
+
+    var body: some View {
+        let list = configStore.config.keyboardShortcuts
+        let bar = ViewLogic.shortcutBar(platform: "macos", count: list.count, recording: shortcuts.isRecording,
+                                        refusal: shortcuts.refusal, caution: shortcuts.caution,
+                                        waited: shortcuts.waited, available: true,
+                                        secureInput: shortcuts.secureInput)
+        VStack(alignment: .leading, spacing: 12) {
+            if let empty = bar.empty {
+                Text(empty)
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ShortcutBarView(bar: bar)
+            if !list.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(list) { shortcut in
+                        row(shortcut)
+                    }
+                }
+            }
+        }
+        .padding(Theme.Space.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            .strokeBorder(Theme.cardBorder, lineWidth: 1))
+        .task {
+            // Secure keyboard entry, checked while the editor shows.
+            while !Task.isCancelled {
+                shortcuts.refreshSecureInput()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func row(_ shortcut: RecordedShortcut) -> some View {
+        let action = mapping[shortcut.id] ?? .none
+        let selected = shortcut.id == selectedID
+        let held = isHeld(shortcut.id)
+        let owns = ownsHold(shortcut.id)
+        let label = CoreBridge.shortcutLabel(shortcut.chord)
+        let status = ViewLogic.shortcutStatus(claim: appState.shortcutClaim(shortcut), label: label, trigger: nil,
+                                              platform: "macos", winChord: false)
+        let name = CoreBridge.shortcutDisplayName(shortcut)
+        return Button { select(shortcut.id) } label: {
+            HStack(spacing: 12) {
+                ShortcutKeycaps(chord: shortcut.chord)
+                    .frame(minWidth: 110, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                    Text(ActionKind.summary(of: action))
+                        .font(Theme.Fonts.control)
+                        .foregroundStyle(action == .none ? Theme.textSecondary : Theme.textPill)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                if owns {
+                    Text("Would record")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.statusWorking)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                .fill(held ? Theme.accent.opacity(0.3) : selected ? Theme.accentWash : Color.clear))
+            .overlay {
+                if owns || held || selected {
+                    RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                        .strokeBorder(owns ? Theme.statusWorking : Theme.accentText,
+                                      lineWidth: owns ? 3 : held ? 2 : 1)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            .powerUpFocusRing()
+        }
+        .buttonStyle(.plain)
+        .help(status?.text ?? label)
+        .accessibilityLabel(name == label ? label : "\(name), \(label)")
+        .accessibilityValue(owns ? "\(ActionKind.summary(of: action)), would record"
+                            : held ? "\(ActionKind.summary(of: action)), held"
+                            : ActionKind.summary(of: action))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The Shortcuts bar (`ViewLogic.shortcutBar`): Record Shortcut, the live
+/// preview of the modifiers held while recording, the help line, and the
+/// refusal, hint, caution and secure input lines.
+@MainActor
+private struct ShortcutBarView: View {
+    let bar: ViewLogic.ShortcutBar
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var shortcuts: ShortcutService
+
+    var body: some View {
+        let recording = shortcuts.isRecording
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Button(bar.button) {
+                    if recording { appState.cancelShortcutRecording() } else { appState.beginShortcutRecording() }
+                }
+                .buttonStyle(.powerUp(recording ? .secondary : .primary, small: true))
+                .disabled(bar.buttonDisabled)
+                .help(bar.buttonHelp ?? (recording ? "Press the keys of your shortcut, or Esc to stop." : bar.help))
+                .accessibilityAddTraits(recording ? .isSelected : [])
+                if recording, !shortcuts.preview.isEmpty {
+                    Text(previewText)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accentText)
+                        .accessibilityLabel("Holding \(previewText)")
+                }
+            }
+            NoteText(bar.help)
+            if let alert = bar.alert {
+                NoteText(alert, color: Theme.warnText)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            if let hint = bar.hint {
+                NoteText(hint)
+            }
+            if let note = bar.note {
+                NoteText(note, color: Theme.warnText)
+            }
+            if let notice = bar.notice {
+                NoteText(notice, color: Theme.warnText)
+            }
+        }
+        .onChange(of: shortcuts.refusal) { _, text in
+            guard let text else { return }
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: text,
+                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+    }
+
+    /// The modifiers held now, then an ellipsis (`⌃⌥…`).
+    private var previewText: String {
+        let glyphs = ["ctrl": "⌃", "alt": "⌥", "shift": "⇧", "meta": "⌘"]
+        return shortcuts.preview.compactMap { glyphs[$0] }.joined() + "…"
+    }
+}
+
+/// The Selected button card's Shortcut fields (`ViewLogic.shortcutCard`):
+/// the chord with Record Again, the Name field and the claim's status line.
+@MainActor
+private struct ShortcutFields: View {
+    let shortcut: RecordedShortcut
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var shortcuts: ShortcutService
+    @State private var name: String
+    @FocusState private var nameFocused: Bool
+
+    init(shortcut: RecordedShortcut) {
+        self.shortcut = shortcut
+        _name = State(initialValue: shortcut.name ?? "")
+    }
+
+    var body: some View {
+        let label = CoreBridge.shortcutLabel(shortcut.chord)
+        let card = ViewLogic.shortcutCard(label: label, name: shortcut.name)
+        let rerecording = shortcuts.recording?.id == shortcut.id
+        let status = ViewLogic.shortcutStatus(claim: appState.shortcutClaim(shortcut), label: label, trigger: nil,
+                                              platform: "macos", winChord: false)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text(card.row)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                ShortcutKeycaps(chord: shortcut.chord, small: true)
+                Spacer(minLength: 0)
+                Button(rerecording ? "Press your shortcut… (Esc cancels)" : card.rerecord) {
+                    if rerecording {
+                        appState.cancelShortcutRecording()
+                    } else {
+                        appState.beginShortcutRecording(rerecording: shortcut.id)
+                    }
+                }
+                .buttonStyle(.powerUp(.secondary, small: true))
+                .accessibilityAddTraits(rerecording ? .isSelected : [])
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(card.nameLabel)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                TextField(card.placeholder, text: $name)
+                    .textFieldStyle(.plain)
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.text)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                        .fill(Theme.window))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                        .strokeBorder(Theme.controlBorder, lineWidth: 1))
+                    .focused($nameFocused)
+                    .onSubmit { commit() }
+                    .onChange(of: nameFocused) { _, focused in if !focused { commit() } }
+                    .accessibilityLabel("\(card.nameLabel) of \(label)")
+            }
+            // While recording every hot key is let go, so no claim line is
+            // true: none shows (DESIGN v2.74 E.4).
+            if let status, shortcuts.recording == nil {
+                NoteText(status.text, color: ["taken", "failed", "unsupported", "layout"].contains(appState.shortcutClaim(shortcut))
+                         ? Theme.warnText : Theme.textSecondary)
+            }
+        }
+    }
+
+    private func commit() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != (shortcut.name ?? "") else { return }
+        appState.renameShortcut(shortcut.id, to: trimmed.isEmpty ? nil : trimmed)
+    }
+}
+
 // MARK: Selected button card
 
 /// The Selected button card (DESIGN v2.72 C.6): the control's name, its
@@ -809,6 +1118,7 @@ struct ButtonEditorCard: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
     @EnvironmentObject private var controller: ControllerService
+    @EnvironmentObject private var shortcuts: ShortcutService
     @ObservedObject var editor: ButtonsEditorState
 
     var body: some View {
@@ -822,11 +1132,19 @@ struct ButtonEditorCard: View {
                                                listChosen: editor.showsList).selected
         let fileDefault = appState.profileLibrary.profile(id: profile.id)?.file.defaultMapping
         VStack(alignment: .leading, spacing: Theme.Space.cardGap) {
+            if profile.id == DeviceProfile.shortcutsID, let removed = shortcuts.removedLabel {
+                NoteText(ViewLogic.shortcutCard(label: removed, name: nil).removed)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
             if let control = controls.first(where: { $0.id == selected }) {
                 // One identity per profile and control, so a prompt field
                 // being edited never writes its text into the next control.
-                SelectedControlEditor(control: control, profileID: profile.id, fallback: fileDefault)
+                SelectedControlEditor(control: control, profileID: profile.id, fallback: fileDefault,
+                                      shortcut: profile.id == DeviceProfile.shortcutsID
+                                          ? configStore.config.keyboardShortcuts.first { $0.id == control.id } : nil)
                     .id("\(profile.id)/\(control.id)")
+            } else if profile.id == DeviceProfile.shortcutsID {
+                NoteText("Record a shortcut, then pick what it does here.")
             } else {
                 NoteText("Click a button on the picture, or pick one from the list.")
             }
@@ -838,6 +1156,8 @@ struct ButtonEditorCard: View {
                 .help("Puts every control of \(ViewLogic.profileTabTitle(id: profile.id, displayName: profile.displayName)) back to its default action.")
         }
         .deviceFirstCard()
+        // The caption goes once another shortcut is picked or recorded.
+        .onChange(of: editor.selectedControlID) { _, _ in shortcuts.clearRemoved() }
     }
 }
 
@@ -849,6 +1169,8 @@ private struct SelectedControlEditor: View {
     let control: ControlDescriptor
     let profileID: String
     var fallback: DeviceMapping?
+    /// The shortcut this control is, on the Shortcuts device.
+    var shortcut: RecordedShortcut?
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
 
@@ -876,15 +1198,23 @@ private struct SelectedControlEditor: View {
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 10) {
-                    Image(systemName: Theme.symbol(for: control, profileID: profileID))
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Theme.accentText)
-                        .accessibilityHidden(true)
+                    // A shortcut's name is often its chord (⌃⌥P); a ⌘-shaped
+                    // glyph in front would read as part of it (⌘⌃⌥P), so a
+                    // shortcut shows its name alone, as the Tauri card does.
+                    if shortcut == nil {
+                        Image(systemName: Theme.symbol(for: control, profileID: profileID))
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Theme.accentText)
+                            .accessibilityHidden(true)
+                    }
                     Text(control.displayName)
                         .font(Theme.Fonts.controlName)
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if let shortcut {
+                ShortcutFields(shortcut: shortcut)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("What it does")
@@ -897,6 +1227,13 @@ private struct SelectedControlEditor: View {
             }
             if let help = ViewLogic.actionHelp(kind: kind.rawValue, controlMode: configStore.config.controlMode) {
                 NoteText(help)
+            }
+            if let shortcut {
+                Button(ViewLogic.shortcutCard(label: CoreBridge.shortcutLabel(shortcut.chord), name: shortcut.name).remove) {
+                    appState.removeShortcut(shortcut.id)
+                }
+                .buttonStyle(.powerUp(.danger, small: true))
+                .help("Removes this shortcut and what it does. Other apps get the keys back.")
             }
         }
     }
@@ -1024,7 +1361,7 @@ private struct TestRow: View {
     }
 
     private func testLine(_ press: TestPress) -> String {
-        let pressed = DeviceProfile.shown(forProfileID: press.profileID)
+        let pressed = DeviceProfile.shown(forProfileID: press.profileID, config: appState.configStore.config)
         let name = pressed.controls.first { $0.id == press.control }?.displayName ?? press.control
         let action = press.action == .none ? nil : ActionKind.summary(of: press.action)
         return "\(pressed.displayName) · \(name) — "

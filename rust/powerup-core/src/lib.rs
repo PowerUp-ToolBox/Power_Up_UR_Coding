@@ -27,6 +27,7 @@ pub mod protocol;
 pub mod session;
 mod sha1;
 mod sha256;
+pub mod shortcuts;
 pub mod slots;
 pub mod speech;
 pub mod status;

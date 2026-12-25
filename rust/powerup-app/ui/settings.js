@@ -15,14 +15,16 @@ import {
   remoteTargetRows, remoteWorkspaceRows, readBackRows, profilesFolderView,
   registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
   harnessRows, ACP_HARNESS_NOTE, ACP_CUSTOM_PLACEHOLDER, CONTROL_MODE_CARDS, statusLabel,
+  shortcutsRow, shortcutsOn,
 } from './view.js';
 import {
   $, element, button, note, row, plainRow, group, switchBox, selectBox, textBox, inline, renderRoot, ownDialog,
 } from './dom.js';
 import {
   initEditor, renderEditor, editorStatus, showTestMode as editorTestMode, stopTestMode, pairing, lightBarDot,
+  cancelRecording, showShortcuts,
 } from './editor.js';
-import { initDrawer, openDrawer, shownSection } from './drawer.js';
+import { initDrawer, openDrawer, closeDrawer, shownSection } from './drawer.js';
 
 let tauri = null;
 let send = () => {};
@@ -144,8 +146,34 @@ function devices(settings) {
       media.note ? note(media.note, 'settings-problem') : null,
       mediaTaken ? note(mediaTaken, 'settings-problem') : null,
       note('A headset button or a keyboard’s media keys work like controller buttons; set what each does by picking Media Keys at the top of the window. A media key given an action is taken from every other app while this is on, even when PowerUp is in the background. One left at None keeps playing music and changing the volume.')),
+    keyboardShortcuts(settings),
   ];
 }
+
+/** Devices → Keyboard Shortcuts (DESIGN v2.74 E.5): the switch, how many
+ * are recorded and held, and Show Shortcuts, which closes the drawer and
+ * picks the chip. */
+function keyboardShortcuts(settings) {
+  const shortcuts = settings.shortcuts ?? { items: [], enabled: true, available: true };
+  const view = shortcutsRow({
+    recorded: (shortcuts.items ?? []).length,
+    on: shortcutsOn(shortcuts),
+    enabled: shortcuts.enabled !== false,
+    available: shortcuts.available !== false,
+  });
+  const show = button(view.button, () => {
+    closeDrawer();
+    showShortcuts();
+  }, 'secondary small');
+  show.dataset.key = 'show-shortcuts';
+  const needs = SHORTCUT_NEEDS[settings.platform] ?? SHORTCUT_NEEDS.linux;
+  return group('Keyboard Shortcuts',
+    row(view.title, toggle('keyboardShortcutsEnabled', settings.values.keyboardShortcutsEnabled, { disabled: view.disabled }), view.text),
+    plainRow('Your shortcuts', show, 'Record them and choose what each does by picking Shortcuts at the top of the window.'),
+    note(`Your own key combinations work like controller buttons, in any app. Each needs ${needs}, so plain typing never sets one off. A shortcut given an action is taken from every other app while this is on; one left at None stays theirs.`));
+}
+
+const SHORTCUT_NEEDS = { macos: '⌃, ⌥ or ⌘', windows: 'Ctrl, Alt or Win', linux: 'Ctrl, Alt or Super' };
 
 // MARK: Voice
 
@@ -581,6 +609,9 @@ export function showTestMode(test) {
 }
 
 export { stopTestMode };
+export {
+  cancelRecording, isRecording, recorderBlurred, recorderKeyDown, recorderKeyUp, shortcutRecorded, shortcutRefused,
+} from './editor.js';
 
 /** A download's progress, drawn without a round trip. */
 export function showDownload(download) {
@@ -598,14 +629,19 @@ export function initSettings(api, sender) {
     send,
     draw: () => drawerRoot.redraw(),
     opened: (id) => {
-      // Opening a drawer ends test mode (DESIGN v2.72 H.4); Where Input
-      // Goes is a visit, so cmux is checked again (v2.56 F).
+      // Opening a drawer ends test mode (DESIGN v2.72 H.4) and recording
+      // a shortcut (v2.74 E.6); Where Input Goes is a visit, so cmux is
+      // checked again (v2.56 F).
       stopTestMode();
+      cancelRecording();
       if (id === 'input') send({ type: 'refreshRemote' });
     },
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') stopTestMode();
+    if (document.visibilityState === 'hidden') {
+      stopTestMode();
+      cancelRecording();
+    }
   });
   refreshSettings();
 }

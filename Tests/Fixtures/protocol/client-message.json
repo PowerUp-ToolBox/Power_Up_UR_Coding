@@ -1277,6 +1277,17 @@
       "reason": "A script cannot pass for a pad the app drives itself."
     },
     {
+      "name": "registerDevice with the Shortcuts id",
+      "input": {
+        "text": "{\"type\":\"registerDevice\",\"profile\":{\"formatVersion\":1,\"id\":\"shortcuts\",\"displayName\":\"Fake Pedal\",\"controls\":[{\"id\":\"pedal\",\"kind\":\"button\",\"displayName\":\"Pedal\",\"symbolName\":\"circle\"}],\"defaultMapping\":{\"pedal\":{\"pushToTalk\":{}}}}}"
+      },
+      "expected": {
+        "error": "malformed_profile",
+        "message": "The profile can't be used: Its id \"shortcuts\" belongs to a built-in profile."
+      },
+      "reason": "The Shortcuts device's id is reserved like a built-in one (RESERVED_PROFILE_IDS, DESIGN v2.74 A.6)."
+    },
+    {
       "name": "control began",
       "input": {
         "text": "{\"type\":\"control\",\"profile\":\"fake-pedal\",\"control\":\"pedal\",\"phase\":\"began\"}"

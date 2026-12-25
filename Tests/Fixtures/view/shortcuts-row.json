@@ -1,0 +1,88 @@
+{
+  "description": "Settings → Devices' Keyboard Shortcuts row (ADR 0020, DESIGN v2.74 E): the switch's title, how many are recorded and on (or none yet, all off, or why they can't work here, with the switch disabled), and Show Shortcuts, which closes the drawer and picks the chip.",
+  "function": "ViewLogic.shortcutsRow(recorded:on:enabled:available:) (Tauri: shortcutsRow) — input {recorded, on, enabled, available}; expected {title, text, button, disabled}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testShortcutsRowTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.74).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "none recorded",
+      "input": {
+        "recorded": 0,
+        "on": 0,
+        "enabled": true,
+        "available": true
+      },
+      "expected": {
+        "title": "Keyboard Shortcuts",
+        "text": "None recorded yet.",
+        "button": "Show Shortcuts",
+        "disabled": false
+      },
+      "reason": "Show Shortcuts opens the chip to record one."
+    },
+    {
+      "name": "one recorded",
+      "input": {
+        "recorded": 1,
+        "on": 0,
+        "enabled": true,
+        "available": true
+      },
+      "expected": {
+        "title": "Keyboard Shortcuts",
+        "text": "1 recorded, 0 on.",
+        "button": "Show Shortcuts",
+        "disabled": false
+      },
+      "reason": "On counts the ones held now."
+    },
+    {
+      "name": "some on",
+      "input": {
+        "recorded": 3,
+        "on": 2,
+        "enabled": true,
+        "available": true
+      },
+      "expected": {
+        "title": "Keyboard Shortcuts",
+        "text": "3 recorded, 2 on.",
+        "button": "Show Shortcuts",
+        "disabled": false
+      },
+      "reason": "One has no action yet."
+    },
+    {
+      "name": "switched off",
+      "input": {
+        "recorded": 3,
+        "on": 0,
+        "enabled": false,
+        "available": true
+      },
+      "expected": {
+        "title": "Keyboard Shortcuts",
+        "text": "3 recorded, all off.",
+        "button": "Show Shortcuts",
+        "disabled": false
+      },
+      "reason": "The switch off holds none."
+    },
+    {
+      "name": "unavailable",
+      "input": {
+        "recorded": 2,
+        "on": 0,
+        "enabled": true,
+        "available": false
+      },
+      "expected": {
+        "title": "Keyboard Shortcuts",
+        "text": "This desktop doesn’t let apps use shortcuts from the background.",
+        "button": "Show Shortcuts",
+        "disabled": true
+      },
+      "reason": "Wayland without the portal."
+    }
+  ]
+}
