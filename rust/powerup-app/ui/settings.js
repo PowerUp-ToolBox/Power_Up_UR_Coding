@@ -15,7 +15,7 @@ import {
   remoteTargetRows, remoteWorkspaceRows, readBackRows, profilesFolderView,
   registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
   harnessRows, ACP_HARNESS_NOTE, ACP_CUSTOM_PLACEHOLDER, CONTROL_MODE_CARDS, statusLabel,
-  shortcutsRow, shortcutsOn,
+  shortcutsRow, shortcutsOn, deviceGroupTitle,
 } from './view.js';
 import {
   $, element, button, note, row, plainRow, group, switchBox, selectBox, textBox, inline, renderRoot, ownDialog,
@@ -136,21 +136,21 @@ function devices(settings) {
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
     registeredDevices(settings),
-    group('Pedals and Macro Keys',
+    group(deviceGroupTitle('keyboard'),
       row('Use F13–F24 keys (pedals and macro pads)', toggle('keyboardKeysEnabled', values.keyboardKeysEnabled, { disabled: keys.disabled })),
       keys.note ? note(keys.note, 'settings-problem') : null,
       keysTaken ? note(keysTaken, 'settings-problem') : null,
-      note('Foot pedals and macro pads that send F13–F24 work like controller buttons, beside the controller in use; set what each key does by picking Keys at the top of the window. While this is on, PowerUp takes F13–F24 from every other app, even when its window is in the background.')),
-    group('Media Keys',
+      note('Foot pedals and macro pads that send F13–F24 work like controller buttons, beside the controller in use; set what each key does by picking Macro Pad at the top of the window. While this is on, PowerUp takes F13–F24 from every other app, even when its window is in the background.')),
+    group(deviceGroupTitle('media-keys'),
       row('Use media keys (play/pause, track and volume)', toggle('mediaKeysEnabled', values.mediaKeysEnabled, { disabled: media.disabled })),
       media.note ? note(media.note, 'settings-problem') : null,
       mediaTaken ? note(mediaTaken, 'settings-problem') : null,
-      note('A headset button or a keyboard’s media keys work like controller buttons; set what each does by picking Media Keys at the top of the window. A media key given an action is taken from every other app while this is on, even when PowerUp is in the background. One left at None keeps playing music and changing the volume.')),
+      note('A headset button or a keyboard’s media keys work like controller buttons; set what each does by picking Media Remote at the top of the window. A media key given an action is taken from every other app while this is on, even when PowerUp is in the background. One left at None keeps playing music and changing the volume.')),
     keyboardShortcuts(settings),
   ];
 }
 
-/** Devices → Keyboard Shortcuts (DESIGN v2.74 E.5): the switch, how many
+/** Devices → Keyboard (DESIGN v2.74 E.5, v2.75): the switch, how many
  * are recorded and held, and Show Shortcuts, which closes the drawer and
  * picks the chip. */
 function keyboardShortcuts(settings) {
@@ -167,9 +167,9 @@ function keyboardShortcuts(settings) {
   }, 'secondary small');
   show.dataset.key = 'show-shortcuts';
   const needs = SHORTCUT_NEEDS[settings.platform] ?? SHORTCUT_NEEDS.linux;
-  return group('Keyboard Shortcuts',
+  return group(deviceGroupTitle('shortcuts'),
     row(view.title, toggle('keyboardShortcutsEnabled', settings.values.keyboardShortcutsEnabled, { disabled: view.disabled }), view.text),
-    plainRow('Your shortcuts', show, 'Record them and choose what each does by picking Shortcuts at the top of the window.'),
+    plainRow('Your shortcuts', show, 'Record them and choose what each does by picking Keyboard at the top of the window.'),
     note(`Your own key combinations work like controller buttons, in any app. Each needs ${needs}, so plain typing never sets one off. A shortcut given an action is taken from every other app while this is on; one left at None stays theirs.`));
 }
 

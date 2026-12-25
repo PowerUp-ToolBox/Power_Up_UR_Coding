@@ -503,9 +503,11 @@ final class ViewLogicTests: XCTestCase {
     }
 
     func testProfileTabTitlesMatchTheEditorsTabs() {
-        XCTAssertEqual(ViewLogic.profileTabs.map(\.title), ["DualSense", "Xbox", "Other gamepad", "Keys", "Media Keys", "Shortcuts"],
-                       "Shortcuts sits after Media Keys; the F13–F24 chip keeps its name (DESIGN v2.74).")
-        XCTAssertEqual(ViewLogic.profileTabTitle(id: DeviceProfile.keyboardID, displayName: "Keyboard Keys"), "Keys")
+        XCTAssertEqual(ViewLogic.profileTabs.map(\.title), ["DualSense", "Xbox", "Other gamepad", "Macro Pad", "Media Remote", "Keyboard"],
+                       "The Keyboard (`shortcuts`) sits after the Media Remote; the F13–F24 chip is the Macro Pad (DESIGN v2.75).")
+        XCTAssertEqual(ViewLogic.profileTabTitle(id: DeviceProfile.keyboardID, displayName: "F13–F24 Keys"), "Macro Pad",
+                       "The id `keyboard` is the Macro Pad, whatever its display name.")
+        XCTAssertEqual(ViewLogic.profileTabTitle(id: DeviceProfile.shortcutsID, displayName: "Shortcuts"), "Keyboard")
         XCTAssertEqual(ViewLogic.profileTabTitle(id: "fake-pedal", displayName: "Fake Pedal"), "Fake Pedal",
                        "A registered device's chip uses its own name.")
     }

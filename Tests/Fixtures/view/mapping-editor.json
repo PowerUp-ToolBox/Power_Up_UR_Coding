@@ -126,7 +126,7 @@
         "mode": "picture",
         "selected": "f13"
       },
-      "reason": "macOS shows only F13–F20 of the Keys picture; keys it leaves out don't stop the picture."
+      "reason": "macOS shows only F13–F20 of the Macro Pad picture; keys it leaves out don't stop the picture."
     },
     {
       "name": "Show as list wins and keeps the pick",

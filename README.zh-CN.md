@@ -74,7 +74,7 @@ open build/PowerUp.app    # 务必以 App 包方式启动（macOS 的权限
 
 手边没有手柄？同样的循环用键盘就能完成：**⌘D** 听写到输入框（点击麦克风
 按钮效果相同），**⇧⌘D** 直接对 Claude 说，**⌘↩** 发送。想在任何应用里操作，
-可以在 **Shortcuts** 设备标签里录制自己的快捷键（比如按住 ⌃⌥P 说话），并像
+可以在 **Keyboard** 设备标签里录制自己的快捷键（比如按住 ⌃⌥P 说话），并像
 任何按键一样给它指定动作；见
 **[你自己的键盘快捷键](docs/controls.md#your-own-keyboard-shortcuts)**。
 

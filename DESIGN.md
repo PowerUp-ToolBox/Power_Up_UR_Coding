@@ -4311,8 +4311,9 @@ apart, the keyboard source hands the tracker its control id prefixed with
 its profile id (`keyboard/f13`, `media-keys/play-pause`), which no gamepad
 control id can be (#189 wires it).
 
-**A. Profiles (core data).** `keyboard` ("Keyboard (F13–F24)"): `f13` …
-`f24`; `media-keys` ("Media Keys"): `play-pause next-track previous-track
+**A. Profiles (core data).** `keyboard` ("Keyboard (F13–F24)"; **renamed by
+v2.75**: "Macro Pad"): `f13` …
+`f24`; `media-keys` ("Media Keys"; **renamed by v2.75**: "Media Remote"): `play-pause next-track previous-track
 volume-up volume-down mute`. Every control's kind is `key`. Both are
 returned by `profile::built_in_profile`; `BUILT_IN_PROFILE_IDS` now lists
 all five, and `GAMEPAD_PROFILE_IDS` the three a slot controller can have
@@ -10967,9 +10968,9 @@ titles are Title Case in code and drawn uppercase by style.
 | Controller | Controller select; controller note; controller problem; Pair a Controller: Open Bluetooth Settings, pairing line, the "Open your desktop's Bluetooth settings, or run bluetoothctl." fallback, Bluetooth problem; the pairing steps for the shown profile | Controller picker and its note; the pairing steps (from the sidebar); Open Bluetooth Settings |
 | Microphone and Speaker | Input select; the input level meter; Output select with Play Test Sound; output note; speaker problem; the Input/Output note | Input picker; the meter; Check Microphone; Open Privacy Settings; Output picker with Play Test Sound |
 | Registered Devices | `REGISTERED_DEVICES_NOTE`; `NO_REGISTERED_DEVICE`; each device with Remove | the same rows with "May start the microphone" |
-| Pedals and Macro Keys | Use F13–F24 keys toggle; the Linux note; the taken-keys note; the help note (I) | Use F13–F20 keys toggle; Input Monitoring state; Allow Input Monitoring…; Check Again; the help (I) |
-| Media Keys | Use media keys toggle; the Linux note; the taken-keys note; the help note (I) | Use the media keys toggle; Grant Access; the help (I) |
-| Keyboard Shortcuts (**added by v2.74 E.5**) | the Keyboard Shortcuts switch and its line; Show Shortcuts | the same rows |
+| Pedals and Macro Keys (**renamed by v2.75**: Macro Pad) | Use F13–F24 keys toggle; the Linux note; the taken-keys note; the help note (I) | Use F13–F20 keys toggle; Input Monitoring state; Allow Input Monitoring…; Check Again; the help (I) |
+| Media Keys (**renamed by v2.75**: Media Remote) | Use media keys toggle; the Linux note; the taken-keys note; the help note (I) | Use the media keys toggle; Grant Access; the help (I) |
+| Keyboard Shortcuts (**added by v2.74 E.5**; **renamed by v2.75**: Keyboard) | the Keyboard Shortcuts switch and its line; Show Shortcuts | the same rows |
 
 *Voice*
 
@@ -11071,7 +11072,7 @@ Registered Devices).
 | "…put the same password in PowerUp’s Remote settings." | "…put the same password in PowerUp, under Settings → Where Input Goes." | `text_safety.rs`, `text-safety/failure-message.json` (7) |
 | "No controller connected — see the pairing steps in the sidebar" | "No controller connected — pair one in Settings → Devices" | `controllerChip` / `controllerChipHelp`, `view/controller-chip.json` |
 | "Edit in Settings → Buttons", "Open Settings → Buttons to assign them." | removed with the sidebar's Controls card and the empty-mapping card; the picture hint (`pictureHint` / `PICTURE_HINT`, "Click a button to change what it does.") replaces them | `ComponentViews.swift:690`, `MainView.swift:515` (M) |
-| "…in Buttons → Keys" / "…in Buttons → Media Keys" / "…Settings → Buttons → Media Keys…" | "…by picking Keys / Media Keys at the top of the window" | `settings.js:240/245` (T), `SettingsView.swift:686/736` (M) |
+| "…in Buttons → Keys" / "…in Buttons → Media Keys" / "…Settings → Buttons → Media Keys…" | "…by picking Keys / Media Keys at the top of the window" (**renamed by v2.75**: "…by picking Macro Pad / Media Remote at the top of the window") | `settings.js:240/245` (T), `SettingsView.swift:686/736` (M) |
 | "Off — turn on in Settings → Devices" in `MappingView.swift:81` | removed: C.1's `profileOff` notice with its Turn On button replaces the caption | (M) |
 | "PowerUp checks for cmux when this tab opens." (v2.56 E, before the first cmux check) | "PowerUp checks for cmux each time Where Input Goes opens." | `powerup-app/src/remote.rs` (`remote_targets`, and its test) |
 
@@ -11099,7 +11100,8 @@ docs change of the same stack.
   `ViewLogic.deviceChips(_:picked:battery:)` →
   `[{id, label, selected, dot, status, battery, name}]`. `label` is the
   profile's tab name (`PROFILE_TABS` / `ViewLogic.profileTabs`, else its
-  display name); `selected` follows `shownProfile` (the pick, else the
+  display name; **renamed by v2.75**: `keyboard` is "Macro Pad" and
+  `media-keys` "Media Remote"); `selected` follows `shownProfile` (the pick, else the
   in-use one, else the DualSense, else the first). Gamepads and
   registered devices: in use → `live` "In use"; connected → `idle`
   "Connected, not in use"; else `off` "Not connected". The keys profiles
@@ -11499,7 +11501,8 @@ Windows and Linux, which draw F13–F24).
 Issue #301; no spec step. **The change:** the ordinary keyboard becomes a
 device, chip **Shortcuts** (profile id `shortcuts`), beside Keys
 (F13–F24, profile `keyboard`, not renamed) and Media Keys, outside the
-Controller slot. Its controls are shortcuts the person records; each
+Controller slot. (**Renamed by v2.75**: the three chips are now Keyboard,
+Macro Pad and Media Remote; the ids are unchanged.) Its controls are shortcuts the person records; each
 needs ⌃, ⌥ or ⌘ (Ctrl, Alt or Win/Super), is global, and delivers press
 and release, so holds work. The core owns every rule (`powerup_core::
 shortcuts`); the shells only capture. #301 ships it in one branch: the
@@ -11561,7 +11564,8 @@ built-in profile, and a profile with no picture gets the list (HK-434).
    refused", `client-message.json` "registerDevice with the Shortcuts
    id"). `docs/profile-schema.json` lists it.
 6. `shortcuts_profile(list, os)` is the editor's profile: id `shortcuts`,
-   display name "Shortcuts", one `key` control per shortcut in list order,
+   display name "Shortcuts" (**renamed by v2.75**: "Keyboard"), one `key`
+   control per shortcut in list order,
    named by `display_name` (the name, else the label), symbol `command`.
 
 **B. Which chords may be recorded.** `check_shortcut(chord, existing,
@@ -11725,7 +11729,8 @@ may never come.
 **E. The editor and Settings.**
 
 1. Chip: `PROFILE_TABS` / `ViewLogic.profileTabs` gain `shortcuts:
-   "Shortcuts"` after Media Keys. `deviceChips` takes `notSetUp`
+   "Shortcuts"` after Media Keys (**renamed by v2.75**: `shortcuts:
+   "Keyboard"` after Media Remote). `deviceChips` takes `notSetUp`
    (Shortcuts only, absent is false): unavailable → `off` "Unavailable
    here"; off (the switch) → `off` "Off"; not set up (none has an
    action) → `off` "Not set up"; else `live` "On"; never a battery.
@@ -11760,7 +11765,8 @@ may never come.
    the refusal and the "Nothing arrived?" hint show (on macOS on the bar,
    in the Tauri app on the card under Record Again).
 5. Settings → Devices gains a **Keyboard Shortcuts** group after Media
-   Keys (`shortcutsRow`, `view/shortcuts-row.json`): the switch titled
+   Keys (**renamed by v2.75**: the **Keyboard** group after Media Remote;
+   the switch keeps its title) (`shortcutsRow`, `view/shortcuts-row.json`): the switch titled
    "Keyboard Shortcuts"; its text "None recorded yet." / "{n} recorded,
    {m} on." / "{n} recorded, all off." (switch off) / the unavailable
    words (switch disabled); and "Show Shortcuts", which closes the
@@ -11907,3 +11913,95 @@ a Mac where "Select next source in Input menu" is on, PowerUp refuses it
 and says how to free it; the hand check uses ⌃⌥P, or ⌃⌥Space with that
 shortcut off. A picture for the Shortcuts device is an open point; v1 is
 the list.
+
+# v2.75 addendum — The keyboard-type devices are named after the device (#303)
+
+Issue #303; no spec step, no ADR (it amends ADR 0020's Decision 1 in a
+note). **The change:** the three keyboard-type devices were named after
+what they send (Keys, Media Keys, Shortcuts), while the other chips
+(DualSense, Xbox, Other gamepad) name hardware. The maintainer chose
+names for the device you hold. Only user-facing names change.
+
+**A. The names.** One table, pinned by `view/device-names.json` (new;
+played by `ViewFixtureTests.testDeviceNamesTable`, `view-fixtures.test.js`
+and `rust/powerup-core/tests/device.rs` `device_name_cases`):
+
+| Profile id (unchanged) | Chip and tab (`PROFILE_TABS` / `ViewLogic.profileTabs`) | Display name (core) | Settings → Devices group | Was |
+|---|---|---|---|---|
+| `keyboard` | Macro Pad | "Macro Pad" | Macro Pad | Keys; "Keyboard (F13–F24)"; Pedals and Macro Keys |
+| `media-keys` | Media Remote | "Media Remote" | Media Remote | Media Keys; "Media Keys"; Media Keys |
+| `shortcuts` | Keyboard | "Keyboard" | Keyboard | Shortcuts; "Shortcuts"; Keyboard Shortcuts |
+
+1. The display names are the core's: `profile::keyboard_profile`,
+   `profile::media_keys_profile` and `shortcuts::shortcuts_profile` (on
+   every OS). The Swift fallbacks (`DeviceProfile.keyboard`,
+   `.mediaKeys`, `.shortcuts(_:)`) say the same. The Macro Pad's display
+   name drops "(F13–F24)", so it equals the chip, and the macOS test-mode
+   line (which uses the display name) and the Tauri one (which uses
+   `PROFILE_TABS`) both read "Macro Pad · F13 — …".
+2. A keys profile's Settings → Devices group is titled with its chip's
+   name: `ViewLogic.deviceGroupTitle(id:)` / `deviceGroupTitle(id)`
+   (new, in `view.js`), in the same order (after Registered Devices) and
+   with the same rows.
+3. The help notes say where to map: "…Map them by picking Macro Pad at
+   the top of the window." and "…by picking Media Remote at the top of
+   the window…" (macOS `SettingsView` help), "…set what each key does by
+   picking Macro Pad at the top of the window…", "…set what each does by
+   picking Media Remote at the top of the window…" and "Record them and
+   choose what each does by picking Keyboard at the top of the window."
+   (Tauri `settings.js`).
+4. Everything built from the tab name follows: the chips' labels and
+   accessible names ("Macro Pad, Off", "Keyboard, Not set up"), the
+   editor's "<tab> controls" and "Reset <tab> to defaults" labels, the
+   test-mode line, "Uses: …" and the Controller menu's rows for a
+   built-in.
+
+**B. Unchanged.** The profile ids, hold ids (`keyboard/…`,
+`media-keys/…`, `shortcuts/…`), Wayland portal ids, config keys
+(`keyboardKeysEnabled`, `mediaKeysEnabled`, `keyboardShortcuts*`,
+`deviceMappings.keyboard` / `["media-keys"]` / `.shortcuts`), so nothing
+migrates and every mapping keeps working; fixture, picture and file
+names; Rust and Swift identifiers. Every string that names the keys
+rather than the device stays too: "Use F13–F24 keys (pedals and macro
+pads)", "Use media keys (…)", the Keyboard group's switch "Keyboard
+Shortcuts" and its "Show Shortcuts" button (`view/shortcuts-row.json` is
+unchanged), Record Shortcut, Remove Shortcut, the `profileOff` texts,
+"Shortcuts are off. Turn them on to use {label}.", the Devices intro and
+the OS's own paths (System Settings › Keyboard › Keyboard Shortcuts).
+
+**C. Supersedes** (inline marks at each place): v2.21 A (the display
+names), the v2.72 G Devices table (the group titles), the v2.72 H
+wording row ("by picking Keys / Media Keys"), v2.72 J `device-chips.json`
+(the labels), the v2.74 introduction, v2.74 A.6 (the display name
+"Shortcuts"), v2.74 E.1 (`shortcuts: "Shortcuts"`) and v2.74 E.5 (the
+group's title), and ADR 0020's Decision 1 (an Amendment note). Older
+addenda that name the Keys tab, the Media Keys section or the Shortcuts
+chip are history and read as the new names.
+
+**D. The trap.** The id `keyboard` is the Macro Pad, and the device now
+called Keyboard is `shortcuts`. Code, comments, DESIGN text and the
+ledger keep calling `shortcuts` "the Shortcuts device" (it matches the
+id and the `Shortcut*` / `shortcuts_*` identifiers), and "the keyboard
+profile" means the id `keyboard`. Text never writes "the Keyboard
+device" without its id; CONTEXT.md has an entry for each name. The user
+guides put the id beside "Keyboard" wherever ids appear
+(`docs/configuration.md`, `docs/devices.md`, `docs/protocol.md`).
+
+**E. Layout.** The labels add six characters in all (Keys → Macro Pad
++5, Media Keys → Media Remote +2, Shortcuts → Keyboard −1). Neither
+window truncates a chip: the macOS header's `ViewThatFits` falls back
+to the wrapping chip row a little sooner, and the Tauri header's chips
+wrap. Two Settings group titles are shorter (Pedals and Macro Keys →
+Macro Pad, Keyboard Shortcuts → Keyboard) and Media Keys → Media
+Remote is two characters longer; no title is cut off in either window
+(checked on screenshots of both).
+
+**F. Tests, fixtures, ledger.** `view/device-names.json` (A);
+`device-chips.json` (labels, names and the profiles' display names),
+`device/built-in-profiles.json` and `device/plugin-inventory.json` (the
+display names); `ViewLogicTests.testProfileTabTitlesMatchTheEditorsTabs`,
+`AppStateShortcutTests`, `ShortcutFixtureTests`,
+`rust/powerup-app/tests/shortcuts.rs`, `view.test.js`. Ledger HK-457
+records the id/name split, which a rewrite that "tidies" the ids to
+match the names would break (every saved mapping lives under the old
+ids).

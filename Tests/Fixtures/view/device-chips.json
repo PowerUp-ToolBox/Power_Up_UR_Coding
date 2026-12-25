@@ -34,7 +34,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Keyboard (F13–F24)",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -42,7 +42,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -92,24 +92,24 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
-      "reason": "The slot's profile is selected and carries the battery; the keys are off."
+      "reason": "The slot's profile is selected and carries the battery; the keys are off. A built-in chip is labelled by its id, not its display name (`keyboard` is the Macro Pad whatever the profile calls itself)."
     },
     {
       "name": "nothing connected",
@@ -141,7 +141,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -149,7 +149,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -189,21 +189,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
       "reason": "The DualSense is shown first when the slot is empty, and every gamepad chip is off."
@@ -238,7 +238,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -246,7 +246,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -296,21 +296,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
       "reason": "Picking a chip shows that picture; the battery stays on the in-use chip."
@@ -345,7 +345,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -353,7 +353,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -403,21 +403,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
       "reason": "A connected pad not in the slot is idle, not live."
@@ -452,7 +452,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": false,
@@ -460,7 +460,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": false,
@@ -500,21 +500,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": true,
           "dot": "live",
           "status": "On",
           "battery": null,
-          "name": "Keys, On"
+          "name": "Macro Pad, On"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "live",
           "status": "On",
           "battery": null,
-          "name": "Media Keys, On"
+          "name": "Media Remote, On"
         }
       ],
       "reason": "The keys work beside the slot, so they are live while on."
@@ -549,7 +549,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": false,
@@ -557,7 +557,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -597,21 +597,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Unavailable here",
           "battery": null,
-          "name": "Keys, Unavailable here"
+          "name": "Macro Pad, Unavailable here"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": true,
           "dot": "off",
           "status": "Unavailable here",
           "battery": null,
-          "name": "Media Keys, Unavailable here"
+          "name": "Media Remote, Unavailable here"
         }
       ],
       "reason": "A Wayland desktop without the portal cannot deliver them, whatever the switch says."
@@ -646,7 +646,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -654,7 +654,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -704,21 +704,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
       "reason": "A pick no longer listed falls back to the slot's profile; a low battery is red."
@@ -753,7 +753,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -761,7 +761,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -809,21 +809,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         },
         {
           "id": "fake-pedal",
@@ -867,7 +867,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -875,7 +875,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -925,21 +925,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
       "reason": "A cable pad with no reading says wired in its name."
@@ -974,7 +974,7 @@
           },
           {
             "id": "keyboard",
-            "displayName": "Keyboard Keys",
+            "displayName": "Macro Pad",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -982,7 +982,7 @@
           },
           {
             "id": "media-keys",
-            "displayName": "Media Keys",
+            "displayName": "Media Remote",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -1032,21 +1032,21 @@
         },
         {
           "id": "keyboard",
-          "label": "Keys",
+          "label": "Macro Pad",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Keys, Off"
+          "name": "Macro Pad, Off"
         },
         {
           "id": "media-keys",
-          "label": "Media Keys",
+          "label": "Media Remote",
           "selected": false,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Media Keys, Off"
+          "name": "Media Remote, Off"
         }
       ],
       "reason": "Charging is said in the name as the gauge shows its bolt."
@@ -1075,7 +1075,7 @@
           },
           {
             "id": "shortcuts",
-            "displayName": "Shortcuts",
+            "displayName": "Keyboard Shortcuts",
             "inUse": false,
             "connected": false,
             "off": false,
@@ -1098,15 +1098,15 @@
         },
         {
           "id": "shortcuts",
-          "label": "Shortcuts",
+          "label": "Keyboard",
           "selected": true,
           "dot": "live",
           "status": "On",
           "battery": null,
-          "name": "Shortcuts, On"
+          "name": "Keyboard, On"
         }
       ],
-      "reason": "The Shortcuts device works beside the slot, so it is live while one has an action."
+      "reason": "The Keyboard (`shortcuts`) works beside the slot, so it is live while one has an action; its label comes from its id, not the display name."
     },
     {
       "name": "Shortcuts with none set up",
@@ -1122,7 +1122,7 @@
           },
           {
             "id": "shortcuts",
-            "displayName": "Shortcuts",
+            "displayName": "Keyboard",
             "inUse": false,
             "connected": false,
             "off": false,
@@ -1145,12 +1145,12 @@
         },
         {
           "id": "shortcuts",
-          "label": "Shortcuts",
+          "label": "Keyboard",
           "selected": true,
           "dot": "off",
           "status": "Not set up",
           "battery": null,
-          "name": "Shortcuts, Not set up"
+          "name": "Keyboard, Not set up"
         }
       ],
       "reason": "Recorded or not, none has an action yet, so none is held."
@@ -1169,7 +1169,7 @@
           },
           {
             "id": "shortcuts",
-            "displayName": "Shortcuts",
+            "displayName": "Keyboard",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -1192,12 +1192,12 @@
         },
         {
           "id": "shortcuts",
-          "label": "Shortcuts",
+          "label": "Keyboard",
           "selected": true,
           "dot": "off",
           "status": "Off",
           "battery": null,
-          "name": "Shortcuts, Off"
+          "name": "Keyboard, Off"
         }
       ],
       "reason": "The switch off wins over not set up."
@@ -1216,7 +1216,7 @@
           },
           {
             "id": "shortcuts",
-            "displayName": "Shortcuts",
+            "displayName": "Keyboard",
             "inUse": false,
             "connected": false,
             "off": true,
@@ -1239,12 +1239,12 @@
         },
         {
           "id": "shortcuts",
-          "label": "Shortcuts",
+          "label": "Keyboard",
           "selected": true,
           "dot": "off",
           "status": "Unavailable here",
           "battery": null,
-          "name": "Shortcuts, Unavailable here"
+          "name": "Keyboard, Unavailable here"
         }
       ],
       "reason": "A desktop that can't deliver them wins over everything."

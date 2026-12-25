@@ -169,9 +169,9 @@ a Pair a Controller row (DESIGN v2.53). On Windows or Linux:
 The main window shows a picture of the pad (DESIGN v2.54, v2.72, v2.73). On
 Windows or Linux:
 
-- [ ] Each device chip (DualSense, Xbox, Other gamepad, Keys) shows a
+- [ ] Each device chip (DualSense, Xbox, Other gamepad, Macro Pad) shows a
       picture with every control, and nothing is cut off or overlapping.
-      Keys shows F13–F24. Picking a chip doesn't change the controller in
+      Macro Pad shows F13–F24. Picking a chip doesn't change the controller in
       use. Every label is readable and inside or beside its control.
 - [ ] Click ✕ (or A): it lights up and the **Selected button** card names
       it, with its **What it does** menu. Change the action, then press the
@@ -201,7 +201,7 @@ and a project folder chosen:
       Approve (Yes)", "Would run Send Prompt: …") and nothing appears in
       the Activity feed or on the Last reply card. **Send now** is off
       while test mode is on.
-- [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Keys picture
+- [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Macro Pad picture
       lights that key.
 - [ ] Turn test mode off, or open a Settings drawer, switch to another
       app, minimize the window or close it to the tray: test mode is off,
@@ -212,23 +212,23 @@ and a project folder chosen:
 
 ### Media keys checks
 
-Settings → Devices → Media Keys (DESIGN v2.62) works on Windows and on
+Settings → Devices → Media Remote (DESIGN v2.62, v2.75) works on Windows and on
 Linux X11. Turn it on, and play music in any player.
 
-- [ ] The Media Keys chip shows six keys, all at None. Give Play/Pause
+- [ ] The Media Remote chip shows six keys, all at None. Give Play/Pause
       **Approve** and press it: it approves, and the music doesn't pause.
 - [ ] Volume Up, left at None, still changes the volume and records
       nothing in the Activity feed.
-- [ ] With the Media Keys chip picked and **Test buttons** on, Volume Up
+- [ ] With the Media Remote chip picked and **Test buttons** on, Volume Up
       left at None doesn't light (unlike on a Mac) and still changes the
       volume.
 - [ ] While you hold a mapped media key or an F13 pedal to talk, change
       another media key's action on the picture: PowerUp keeps answering.
 - [ ] On GNOME or KDE on X11, if the desktop keeps a key, Settings →
-      Devices → Media Keys names it; on Xfce a mapped key fires. Write down
+      Devices → Media Remote names it; on Xfce a mapped key fires. Write down
       the desktop.
 - [ ] On Wayland (Sway, GNOME, KDE): the switch is off with the reason,
-      the Media Keys chip says "Unavailable here", and Plugins shows why.
+      the Media Remote chip says "Unavailable here", and Plugins shows why.
 
 ### Remote Control checks
 
@@ -395,8 +395,8 @@ from.
 - [ ] Every function once: Send, Enter and ⌘↩ (Ctrl+Enter), dictation;
       Replay and Stop; Interrupt and New Session in the prompt bar; the
       project chip opens the folder picker in one click; picking a device
-      chip leaves the controller in use alone; **Turn On** above the Keys
-      and Media Keys pictures; Send now (off in test mode); the input meter
+      chip leaves the controller in use alone; **Turn On** above the Macro Pad
+      and Media Remote pictures; Send now (off in test mode); the input meter
       runs only while Devices is open; opening Where Input Goes checks the
       remote target again; the hooks and settings folder rows; Copy beside
       the token.

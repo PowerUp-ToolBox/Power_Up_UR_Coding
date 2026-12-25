@@ -335,7 +335,7 @@ final class AppStateShortcutTests: XCTestCase {
             EditorProfiles(controller: controller, config: config, picked: DeviceProfile.shortcutsID)
                 .chips.first { $0.id == DeviceProfile.shortcutsID }
         }
-        XCTAssertEqual(chip()?.label, "Shortcuts")
+        XCTAssertEqual(chip()?.label, "Keyboard", "the `shortcuts` chip is the Keyboard (DESIGN v2.75)")
         XCTAssertEqual(chip()?.status, "On")
         XCTAssertEqual(chip()?.selected, true)
         let profile = EditorProfiles(controller: controller, config: config, picked: DeviceProfile.shortcutsID).profile

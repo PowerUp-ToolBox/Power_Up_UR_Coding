@@ -95,17 +95,17 @@ This runs a real Claude Code session under your login.
 ## Media keys in the PowerUp app (#272, DESIGN v2.62)
 
 In the PowerUp app itself, not `powerup-dev`: Settings → Devices → Media
-Keys on, a project folder chosen, Spotify (or another player) playing.
+Remote on, a project folder chosen, Spotify (or another player) playing.
 
 | # | Step | Expected | Result |
 |---|---|---|---|
-| 1 | Pick Media Keys at the top of the window: give Play/Pause **Approve**, leave the rest at None; press Play/Pause | The Activity feed says "Play/Pause · Approve …"; the music doesn't pause | |
+| 1 | Pick Media Remote at the top of the window: give Play/Pause **Approve**, leave the rest at None; press Play/Pause | The Activity feed says "Play/Pause · Approve …"; the music doesn't pause | |
 | 2 | Press Volume Up | The volume goes up and its overlay shows; no Activity line | |
 | 3 | Give Volume Up **Hold to talk**; hold it, speak, let go | It records while held and sends on release (if it ends at once, write down the keyboard: the release is polled with `GetAsyncKeyState`) | |
 | 4 | Set Play/Pause back to None | Play/Pause pauses the music again, without restarting PowerUp | |
 | 5 | A headset's (USB or Bluetooth) play button, mapped to an action | The action runs; write down the headset | |
-| 6 | Turn Media Keys off | Every media key does its usual job again; the F13–F24 keys, if on, still work | |
-| 7 | Pick Media Keys at the top of the window and turn on Test buttons in the Selected button card; press Volume Up, left at None | Nothing lights and the volume changes: Windows only hears the keys PowerUp takes (unlike macOS) | |
+| 6 | Turn Media Remote off (Settings → Devices) | Every media key does its usual job again; the F13–F24 keys, if on, still work | |
+| 7 | Pick Media Remote at the top of the window and turn on Test buttons in the Selected button card; press Volume Up, left at None | Nothing lights and the volume changes: Windows only hears the keys PowerUp takes (unlike macOS) | |
 | 8 | While holding a mapped key (or an F13 pedal) to talk, change another media key's action in Buttons | The window and the tray keep answering; the new key works | |
 
 ## Sign-off

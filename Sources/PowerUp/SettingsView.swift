@@ -174,9 +174,11 @@ struct DevicesSection: View {
             controllerGroup
             audioGroup
             SettingsGroup("Registered Devices") { RegisteredDeviceRows() }
-            SettingsGroup("Pedals and Macro Keys") { PedalKeyRows() }
-            SettingsGroup("Media Keys") { MediaKeyRows(source: appState.mediaKeySource) }
-            SettingsGroup("Keyboard Shortcuts") { ShortcutsRows() }
+            SettingsGroup(ViewLogic.deviceGroupTitle(id: DeviceProfile.keyboardID)) { PedalKeyRows() }
+            SettingsGroup(ViewLogic.deviceGroupTitle(id: DeviceProfile.mediaKeysID)) {
+                MediaKeyRows(source: appState.mediaKeySource)
+            }
+            SettingsGroup(ViewLogic.deviceGroupTitle(id: DeviceProfile.shortcutsID)) { ShortcutsRows() }
         }
         .background(WindowVisibilityObserver { visible in
             meter.setWindowVisible(visible)
@@ -421,7 +423,7 @@ private struct PedalKeyRows: View {
         .onAppear { keySource.refreshPermission() }
     }
 
-    static let help = "Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them by picking Keys at the top of the window. They work alongside the controller."
+    static let help = "Holding F13 talks and F14 dictates to the prompt box, like the controller's triggers, while any app is in front — handy for a foot pedal. PowerUp only listens for these keys: they still reach the app in front, and ⌘ shortcuts are unchanged. Map them by picking Macro Pad at the top of the window. They work alongside the controller."
 }
 
 /// The media-keys profile's switch (DESIGN v2.23): play/pause, next,
@@ -451,7 +453,7 @@ private struct MediaKeyRows: View {
         .onChange(of: remote.axTrusted) { _, _ in source.refreshPermission() }
     }
 
-    static let help = "While this is on, a media key you give an action by picking Media Keys at the top of the window is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back."
+    static let help = "While this is on, a media key you give an action by picking Media Remote at the top of the window is taken from every other app: if play/pause is mapped, it no longer plays or pauses your music, and a mapped volume key no longer changes the volume. Keys left at Nothing keep working as usual. Turn this off to give the keys back."
 }
 
 /// The Shortcuts device's switch (DESIGN v2.74 E.5): how many are recorded

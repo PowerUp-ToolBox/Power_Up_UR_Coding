@@ -96,7 +96,7 @@ The main window is built around a **picture** of the device: a drawing of
 the controller, keypad or media keys with every control on it, labelled ✕,
 L2, F13 and so on. The
 **device chips** at the top of the window (DualSense, Xbox, Other gamepad,
-Keys, Media Keys, Shortcuts, and any device of your own) pick which picture
+Macro Pad, Media Remote, Keyboard, and any device of your own) pick which picture
 is shown;
 they never change which controller is in use. The chip of the controller
 in use says "In use" and carries its battery. Click a control (or Tab to it
@@ -123,10 +123,10 @@ on, and stay grey otherwise.
   with VoiceOver or Narrator. **Show picture** switches back.
 - A device without a picture always uses the list. That covers devices
   that registered over the protocol, profile files and
-  [Shortcuts](#your-own-keyboard-shortcuts), whose list shows each
+  the [Keyboard](#your-own-keyboard-shortcuts), whose list shows each
   shortcut's keys.
-- With the pedal and macro keys or the media keys turned off, the Keys or
-  Media Keys picture says so above it, with a **Turn On** button.
+- With the pedal and macro keys or the media keys turned off, the Macro Pad or
+  Media Remote picture says so above it, with a **Turn On** button.
 
 Edits save the moment you make them, in either view.
 
@@ -149,9 +149,9 @@ control does before you rely on it. While it's on:
   nothing sent", "Would run Approve (Yes)", "Has no job yet" and so on.
   The control that would own the recording is ringed (macOS adds a
   **Would record** badge in the list).
-- Pedals and macro keys (F13–F24) light the Keys picture; on macOS the
-  media keys light the Media Keys picture. Your recorded shortcuts light
-  their row on the Shortcuts list, the ones with no action too (test mode
+- Pedals and macro keys (F13–F24) light the Macro Pad picture; on macOS the
+  media keys light the Media Remote picture. Your recorded shortcuts light
+  their row on the Keyboard list, the ones with no action too (test mode
   holds every shortcut while it's on, and it only runs while PowerUp's
   window is in front).
 
@@ -382,9 +382,9 @@ hold there.
 
 ## Foot pedals and macro pads (F13–F20)
 
-A foot pedal, macro pad or spare keyboard that sends **F13–F20** can work
-alongside the controller. Turn it on in **Settings → Devices → Pedals and
-Macro Keys**. It is off by default.
+A foot pedal, macro pad or spare keyboard that sends **F13–F20** is
+PowerUp's **Macro Pad**, and it works alongside the controller. Turn it on
+in **Settings → Devices → Macro Pad**. It is off by default.
 
 | Key | Default action |
 |---|---|
@@ -396,8 +396,8 @@ Macro Keys**. It is off by default.
 | F18 | Stop speaking |
 | F19, F20 | nothing |
 
-Change these by picking the **Keys** chip at the top of the main window.
-Most pedal makers' apps can be set to send F13–F20. The Keys picture shows
+Change these by picking the **Macro Pad** chip at the top of the main window.
+Most pedal makers' apps can be set to send F13–F20. The Macro Pad picture shows
 F13–F20 on macOS and F13–F24 on Windows and Linux.
 
 - **It works while any app is in front.** PowerUp only *listens* for these
@@ -414,7 +414,8 @@ F13–F20 on macOS and F13–F24 on Windows and Linux.
 
 ## Media keys
 
-The keyboard's media keys can be PowerUp buttons too:
+The media keys of a keyboard, headset or remote can be PowerUp buttons
+too, as the **Media Remote**:
 
 - play/pause
 - next track
@@ -423,8 +424,8 @@ The keyboard's media keys can be PowerUp buttons too:
 - volume down
 - mute
 
-Turn them on in **Settings → Devices → Media Keys**. They are off by
-default. Give a key an action by picking the **Media Keys** chip at the top
+Turn them on in **Settings → Devices → Media Remote**. They are off by
+default. Give a key an action by picking the **Media Remote** chip at the top
 of the main window: every key starts at *Nothing*.
 
 **A media key you give an action is taken from every other app.** If
@@ -435,7 +436,7 @@ pressed with ⌘, ⌃ or ⌥. Turn the switch off to give the keys back.
 Taking a key from other apps needs **Accessibility** access. It is the same
 access Remote Control uses, asked for with the same **Grant Access** button.
 
-On **Windows and Linux** it is the same switch and the same Media Keys
+On **Windows and Linux** it is the same switch and the same Media Remote
 chip:
 
 - There is no access to grant. Each key you give an action is registered as
@@ -443,10 +444,10 @@ chip:
   back to *None* (the macOS app says *Nothing*) or turn the switch off.
 - On Linux this works on X11 only. Wayland desktops, even with the Global
   Shortcuts portal, don't let an app take only the keys you mapped, so the
-  switch is off and says why, and the Media Keys chip says
+  switch is off and says why, and the Media Remote chip says
   "Unavailable here".
 - Your desktop may already keep a key (GNOME's and KDE's media keys on
-  X11). Then Settings → Devices → Media Keys says "Your desktop or another
+  X11). Then Settings → Devices → Media Remote says "Your desktop or another
   app keeps Play/Pause", and the key keeps its usual job. Free it in the
   desktop's keyboard shortcut settings, then turn the switch off and on.
 - On Windows a mapped volume key no longer shows the volume overlay.
@@ -457,7 +458,7 @@ chip:
 ## Your own keyboard shortcuts
 
 Without a pedal you can still drive Claude Code from the keyboard you
-have, from any app, holds included. Pick the **Shortcuts** chip at the top
+have, from any app, holds included. Pick the **Keyboard** chip at the top
 of the main window:
 
 1. Click **Record Shortcut** and press the combination, say ⌃⌥P on a Mac
@@ -502,9 +503,10 @@ reach PowerUp, and the line is hidden until you're done.
 to sleep or switching users ends a held shortcut, so a Talk hold never
 keeps the microphone on.
 
-**One switch for all of them:** Settings → Devices → **Keyboard
-Shortcuts**. Off, PowerUp holds none, other apps get those keys, and the
-chip reads Off. **Show Shortcuts** there opens the chip.
+**One switch for all of them:** **Keyboard Shortcuts** in Settings →
+Devices → **Keyboard**. Off, PowerUp holds none, other apps get those
+keys, and the chip reads Off. **Show Shortcuts** there opens the Keyboard
+chip.
 
 Per system:
 

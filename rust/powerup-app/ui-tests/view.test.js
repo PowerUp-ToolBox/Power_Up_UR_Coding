@@ -352,7 +352,7 @@ test('Media keys: unavailable on Wayland and with no display, said on both Setti
   assert.equal(linuxMediaKeys(gnomePortal).disabled, true, 'the portal can’t take only the mapped keys');
   assert.deepEqual(linuxMediaKeys(x11), { disabled: false, note: '' });
   assert.deepEqual(linuxMediaKeys(null), { disabled: false, note: '' }, 'Windows');
-  assert.equal(PROFILE_TABS['media-keys'], 'Media Keys');
+  assert.equal(PROFILE_TABS['media-keys'], 'Media Remote');
 });
 
 test('the taken-keys note names the keys the desktop keeps, for one profile', () => {
@@ -446,7 +446,7 @@ test('the button editor’s picture shows only the profile’s own controls (DES
   assert.deepEqual(pictureControls(null), []);
   const editor = mappingEditor({ pictureControlIds: null, controlIds: ['f13'], picked: null, listChosen: false });
   assert.equal(editor.mode, 'list', 'a profile with picture: null reads as the list');
-  assert.equal(PROFILE_TABS['media-keys'], 'Media Keys', 'the Media Keys tab is named (v2.62 D)');
+  assert.equal(PROFILE_TABS['media-keys'], 'Media Remote', 'the Media Remote tab is named (v2.62 D, v2.75)');
   assert.equal(PROMPT_STARTERS.length, 5);
   assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });
@@ -513,10 +513,10 @@ test('test mode lights a key on its own profile and a pad only on the slot’s (
   assert.equal(isTestHeld('shortcuts', 'shortcut-1', 'dualsense', ['shortcut-1']), false, 'a raw id is a pad control, never a shortcut');
 });
 
-test('the Shortcuts chip sits after Media Keys and the bar caps the list at twelve (DESIGN v2.74)', () => {
+test('the Keyboard chip sits after the Media Remote and the bar caps the list at twelve (DESIGN v2.74, v2.75)', () => {
   assert.deepEqual(Object.keys(PROFILE_TABS).slice(-3), ['keyboard', 'media-keys', 'shortcuts']);
-  assert.equal(PROFILE_TABS.shortcuts, 'Shortcuts');
-  assert.equal(PROFILE_TABS.keyboard, 'Keys', 'the F13–F24 chip keeps its name');
+  assert.equal(PROFILE_TABS.shortcuts, 'Keyboard', 'the `shortcuts` chip is the Keyboard');
+  assert.equal(PROFILE_TABS.keyboard, 'Macro Pad', 'the F13–F24 chip (`keyboard`) is the Macro Pad');
   assert.equal(MAX_SHORTCUTS, 12);
   const at = (count) => shortcutBar({ platform: 'windows', count, recording: false, refusal: null, caution: null, waited: false, available: true, secureInput: false });
   assert.equal(at(11).buttonDisabled, false);
@@ -838,13 +838,13 @@ test('the status line reads the header chips\' rules, so the two never disagree'
 test('device chips leave the slot alone and say each state in words', () => {
   const profiles = [
     { id: 'dualsense', displayName: 'DualSense', inUse: true, connected: true, off: false, unavailable: false },
-    { id: 'keyboard', displayName: 'Keyboard Keys', inUse: false, connected: false, off: true, unavailable: false },
+    { id: 'keyboard', displayName: 'Macro Pad', inUse: false, connected: false, off: true, unavailable: false },
   ];
   const chips = deviceChips({ profiles, picked: 'keyboard', battery: { level: 0.9, charging: false } });
   assert.deepEqual(chips.map((chip) => chip.selected), [false, true], 'the pick selects the keys picture');
   assert.equal(chips[0].battery.percent, '90%', 'the in-use chip keeps the battery whatever is picked');
   assert.equal(chips[1].battery, null);
-  assert.equal(chips[1].name, 'Keys, Off');
+  assert.equal(chips[1].name, 'Macro Pad, Off');
   assert.deepEqual(deviceChips({ profiles: undefined, picked: null, battery: null }), []);
 });
 
@@ -983,7 +983,7 @@ test('a recorded shortcut is drawn as keycaps split from the core’s label', ()
     'the desktop’s own trigger once Wayland bound it');
 });
 
-test('the Shortcuts chip, the Settings count and the card read Settings’ shortcuts', () => {
+test('the Keyboard chip, the Settings count and the card read Settings’ shortcuts', () => {
   const item = (claim, mapped, extra = {}) => ({ id: claim, label: 'Ctrl+Alt+P', modifiers: ['ctrl', 'alt'], claim, mapped, trigger: null, ...extra });
   assert.deepEqual(shortcutsState({ available: true, enabled: true, items: [] }), { unavailable: false, off: false, notSetUp: true });
   assert.deepEqual(shortcutsState({ available: false, enabled: false, items: [item('on', true)] }), { unavailable: true, off: true, notSetUp: false });
