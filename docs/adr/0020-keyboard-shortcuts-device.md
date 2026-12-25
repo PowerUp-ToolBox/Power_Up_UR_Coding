@@ -67,7 +67,15 @@ Seven things have to be decided:
    `tauri-plugin-global-shortcut` / `global-hotkey` crates already in the
    app, and Wayland through the GlobalShortcuts portal, where the
    recorded combination is only the preferred trigger and the desktop
-   has the final say. PowerUp only ever sees the combinations it
+   has the final say. Each Wayland bind asks the person again, so only a
+   new or re-recorded shortcut, or one removed, rebinds; renaming one
+   doesn't. A letter, digit or punctuation key is named by the
+   character the keyboard layout types on it, on every OS, because that
+   is how each OS's own shortcuts and hot keys match: on a German QWERTZ
+   Mac the key labelled Z is ⌘Z (Undo, refused) wherever it sits. A key
+   whose character PowerUp's table hasn't (ß, é) can't be used, and a
+   shortcut whose character the current layout can't type isn't held
+   ("Your keyboard layout has no key for …"). PowerUp only ever sees the combinations it
    registered, recording happens only inside its window, and nothing is
    logged. A combination another app already holds may never reach the
    recorder; the recorder says so after a few seconds, and a claim that
@@ -120,6 +128,11 @@ Seven things have to be decided:
 - A shortcut recorded on one OS may not be usable on another (Insert on
   a Mac, AltGr chords on Windows); it stays in the file and reads
   "PowerUp can't use this shortcut on this computer".
+- Switching keyboard layout moves a shortcut to the key that types its
+  character now (macOS re-registers on the layout change); a layout
+  with no Latin letters uses the Latin layout macOS keeps for shortcuts.
 - Hand checks: each OS's capture, holds, a taken combination, Secure
-  Keyboard Entry on macOS, the Windows input-language switch, and a
-  GNOME and a KDE Wayland desktop.
+  Keyboard Entry on macOS, a German QWERTZ and a French AZERTY layout on
+  macOS, a screen lock while holding, the Windows input-language
+  switch, and a GNOME and a KDE Wayland desktop (a rename asks
+  nothing).

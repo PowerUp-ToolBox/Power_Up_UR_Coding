@@ -73,7 +73,10 @@ open build/PowerUp.app    # 务必以 App 包方式启动（macOS 的权限
 **[按键与控制](docs/controls.md)**。
 
 手边没有手柄？同样的循环用键盘就能完成：**⌘D** 听写到输入框（点击麦克风
-按钮效果相同），**⇧⌘D** 直接对 Claude 说，**⌘↩** 发送。
+按钮效果相同），**⇧⌘D** 直接对 Claude 说，**⌘↩** 发送。想在任何应用里操作，
+可以在 **Shortcuts** 设备标签里录制自己的快捷键（比如按住 ⌃⌥P 说话），并像
+任何按键一样给它指定动作；见
+**[你自己的键盘快捷键](docs/controls.md#your-own-keyboard-shortcuts)**。
 
 ## 文档
 
@@ -82,7 +85,7 @@ open build/PowerUp.app    # 务必以 App 包方式启动（macOS 的权限
 | [入门指南](docs/getting-started.md) | 环境要求、构建、首次运行、权限 |
 | [Windows 入门指南](docs/getting-started-windows.md) · [Linux 入门指南](docs/getting-started-linux.md) | 安装发布版、听写、配对、udev、第一次解放双手的对话 |
 | [Windows 和 Linux](docs/windows-linux.md) | 各系统和桌面上能用什么、键盘快捷键、自行构建 |
-| [按键与控制](docs/controls.md) | 完整默认映射、听写→检查→发送、切换模型/思考力度/权限、打断 |
+| [按键与控制](docs/controls.md) | 完整默认映射、听写→检查→发送、你自己的键盘快捷键、切换模型/思考力度/权限、打断 |
 | [设备](docs/devices.md) | 三个槽位、用配置文件或脚本添加控制器、插件列表、帮忙测试设备 |
 | [语音与朗读](docs/voice.md) | 多语言朗读、换一个更好的嗓音、朗读长度上限 |
 | [编程工具（harness）](docs/harnesses.md) | 驱动 Claude Code 之外的智能体（opencode 及其他 ACP 智能体）、用手柄按键批准工具调用 |

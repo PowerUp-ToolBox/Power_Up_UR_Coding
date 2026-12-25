@@ -16,7 +16,9 @@ or [Getting started on Linux](getting-started-linux.md).
   other gamepads work too, with their own button names and layout. A
   controller is the best way to drive PowerUp, but not a requirement —
   dictation and every other control also work from the
-  [keyboard and mouse](controls.md#no-controller-keyboard-and-mouse-cover-everything).
+  [keyboard and mouse](controls.md#no-controller-keyboard-and-mouse-cover-everything),
+  and [shortcuts you record](controls.md#your-own-keyboard-shortcuts) (say
+  ⌃⌥P held to talk) work in any app.
 - A full Xcode install (the Command Line Tools alone are not enough: the
   build uses `xcodebuild`).
 - [Rust](https://rustup.rs), installed with rustup. Part of PowerUp's logic
@@ -106,7 +108,7 @@ shows:
 - **the status header** at the top: the status dot and word, one line
   with the controller, its battery and where your presses go (built-in or
   remote, and the target), and a **device chip** for each kind of device
-  (DualSense, Xbox, Other gamepad, Keys, Media Keys). Under it the session
+  (DualSense, Xbox, Other gamepad, Keys, Media Keys, Shortcuts). Under it the session
   strip shows the project, model, effort, permission and cost chips;
 - a **picture of the device**: click a button on it to change what it does,
   in the **Selected button** card beside it. **Show as list** lists every
