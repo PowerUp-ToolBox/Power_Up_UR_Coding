@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import AppKit
+import Carbon.HIToolbox
 
 /// The time source and one-shot timer behind remote-turn expiry and the
 /// remote session registry (DESIGN v1.10, v2.2 A/B), also used to time the
@@ -357,8 +358,9 @@ final class AppState: ObservableObject {
         /// test that turns it on injects a shortcut service with a fake
         /// registrar (`AppStateTestEnvironment` does).
         static let shortcuts = SideEffects(rawValue: 1 << 8)
-        /// The NSWorkspace sleep, screen sleep and session observers that
-        /// release held keys and shortcuts (`releaseHeldKeys()`).
+        /// The sleep, screen sleep, screen lock and session observers that
+        /// release held keys and shortcuts (`releaseHeldKeys()`), on
+        /// `SleepCenters`.
         static let sleepObserver = SideEffects(rawValue: 1 << 9)
 
         static let all: SideEffects = [.startController, .startAudioDevices, .syncListener,
@@ -410,8 +412,10 @@ final class AppState: ObservableObject {
          audioDevices: AudioDeviceStore? = nil,
          transcriptStore: TranscriptStore? = nil,
          clock: (any RemoteTurnClock)? = nil,
+         sleepCenters: SleepCenters? = nil,
          sideEffects: SideEffects) {
         configStore = store
+        self.sleepCenters = sleepCenters ?? .system
         self.controller = controller ?? ControllerService()
         self.speech = speech ?? SpeechService()
         self.tts = tts ?? TTSService()
@@ -1003,25 +1007,64 @@ final class AppState: ObservableObject {
         requestEditor(profileID: DeviceProfile.shortcutsID, controlID: nil)
     }
 
-    /// The Mac slept, the screens slept or the session switched: every held
-    /// key and shortcut is released, since its release may never come.
+    /// The Mac slept, the screens slept, the screen locked or the session
+    /// switched: every held key and shortcut is released, since its release
+    /// may never come.
     func releaseHeldKeys() {
         keySource.releaseHeld()
         mediaKeySource.releaseHeld()
         shortcuts.releaseHeld()
     }
 
+    /// Where the notifications that end every hold come from: NSWorkspace's
+    /// centre (sleep, screen sleep, session switch) and the distributed one
+    /// (`com.apple.screenIsLocked`, and the keyboard layout changing, which
+    /// moves the shortcuts). A test passes plain centres it posts to.
+    struct SleepCenters {
+        let workspace: NotificationCenter
+        let distributed: NotificationCenter
+
+        static var system: SleepCenters {
+            SleepCenters(workspace: NSWorkspace.shared.notificationCenter,
+                         distributed: DistributedNotificationCenter.default())
+        }
+    }
+
+    /// The screen locked (⌃⌘Q, the lock key, a hot corner). With the
+    /// display still on none of NSWorkspace's notifications fire, and the
+    /// release then goes to loginwindow under secure input, so a held Push
+    /// to Talk would keep the microphone on while the Mac is locked.
+    nonisolated static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
+
+    private let sleepCenters: SleepCenters
+
     private func observeSleep() {
-        let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
-                     NSWorkspace.sessionDidResignActiveNotification] {
+        let observed: [(NotificationCenter, Notification.Name)] = [
+            (sleepCenters.workspace, NSWorkspace.willSleepNotification),
+            (sleepCenters.workspace, NSWorkspace.screensDidSleepNotification),
+            (sleepCenters.workspace, NSWorkspace.sessionDidResignActiveNotification),
+            (sleepCenters.distributed, Self.screenLockedNotification),
+        ]
+        for (center, name) in observed {
             sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.releaseHeldKeys()
                 }
             })
         }
+        // Another keyboard layout: each shortcut moves to the key that
+        // types its character now (ShortcutKeys).
+        sleepObservers.append(sleepCenters.distributed.addObserver(
+            forName: Self.layoutChangedNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncShortcuts()
+            }
+        })
     }
+
+    /// The keyboard layout changed (`kTISNotifySelectedKeyboardInputSourceChanged`).
+    nonisolated static let layoutChangedNotification =
+        Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String)
 
     private var sleepObservers: [NSObjectProtocol] = []
 

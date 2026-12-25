@@ -613,6 +613,7 @@ button.recording:hover { background: var(--pu-accent-wash); }
 .shortcut-status[data-claim=layout], .shortcut-status[data-claim=unsupported] { color: var(--pu-warn-text); }
 .shortcut-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 button.link.destructive { color: var(--pu-listening); }
+button.shortcut-remove { align-self: flex-start; }
 
 /* MARK: The Selected button card (DESIGN v2.72 C.6) */
 .control-name { font-size: 20px; font-weight: 600; line-height: 1.25; margin-top: -6px; overflow-wrap: anywhere; }

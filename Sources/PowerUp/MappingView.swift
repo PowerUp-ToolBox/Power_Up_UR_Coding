@@ -1092,8 +1092,10 @@ private struct ShortcutFields: View {
                     .onChange(of: nameFocused) { _, focused in if !focused { commit() } }
                     .accessibilityLabel("\(card.nameLabel) of \(label)")
             }
-            if let status {
-                NoteText(status.text, color: ["taken", "failed", "unsupported"].contains(appState.shortcutClaim(shortcut))
+            // While recording every hot key is let go, so no claim line is
+            // true: none shows (DESIGN v2.74 E.4).
+            if let status, shortcuts.recording == nil {
+                NoteText(status.text, color: ["taken", "failed", "unsupported", "layout"].contains(appState.shortcutClaim(shortcut))
                          ? Theme.warnText : Theme.textSecondary)
             }
         }

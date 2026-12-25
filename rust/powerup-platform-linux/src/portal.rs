@@ -170,6 +170,17 @@ pub fn portal_shortcut(shortcut: &KeyboardShortcut) -> PortalShortcut {
     }
 }
 
+/// Whether two portal lists bind the same: the same portal ids, controls
+/// and preferred triggers, in order. The description is left out, so a
+/// rename never closes the session and asks the person again (the new
+/// name goes with the next bind that does change something).
+pub fn same_binding(a: &[PortalShortcut], b: &[PortalShortcut]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            a.id == b.id && a.control == b.control && a.preferred_trigger == b.preferred_trigger
+        })
+}
+
 /// The portal list for the claimed ids (`claimed_shortcut_ids` with the
 /// portal), in the list's order: what the session should bind.
 pub fn portal_shortcut_list(
@@ -348,8 +359,9 @@ impl ShortcutsSession {
         let mut steps = Vec::new();
         match event {
             PortalEvent::Wanted(list) => {
-                if list != self.wanted {
-                    self.wanted = list;
+                let rebind = !same_binding(&list, &self.wanted);
+                self.wanted = list;
+                if rebind {
                     self.restart(&mut steps);
                 }
             }
@@ -1823,6 +1835,42 @@ mod tests {
             [],
             "the cancelled bind's answer is stale"
         );
+    }
+
+    #[test]
+    fn a_rename_alone_keeps_the_session_and_asks_nothing() {
+        let mut session = bound_session();
+        let mut renamed = wanted(&["shortcut-1", "shortcut-2"]);
+        renamed[0].description = String::from("PowerUp: Talk");
+        assert!(same_binding(
+            &renamed,
+            &wanted(&["shortcut-1", "shortcut-2"])
+        ));
+        assert_eq!(
+            session.handle(PortalEvent::Wanted(renamed.clone())),
+            [],
+            "no session closed, no dialog shown again"
+        );
+        // The new name goes with the next bind that changes something.
+        let mut more = renamed;
+        more.extend(wanted(&["shortcut-3"]));
+        let steps = session.handle(PortalEvent::Wanted(more.clone()));
+        assert!(steps.contains(&PortalStep::CloseSession {
+            session: SESSION.to_owned()
+        }));
+        let steps = session.handle(created("powerup_create_7_3"));
+        assert_eq!(
+            steps[0],
+            PortalStep::BindShortcuts {
+                token: String::from("powerup_bind_7_4"),
+                session: SESSION.to_owned(),
+                shortcuts: more,
+            }
+        );
+        // A new chord is a new portal id and a new trigger: that rebinds.
+        let mut moved = wanted(&["shortcut-1"]);
+        moved[0].preferred_trigger = Some(String::from("CTRL+ALT+q"));
+        assert!(!same_binding(&moved, &wanted(&["shortcut-1"])));
     }
 
     #[test]

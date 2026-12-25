@@ -610,7 +610,7 @@ export function showTestMode(test) {
 
 export { stopTestMode };
 export {
-  cancelRecording, isRecording, recorderKeyDown, recorderKeyUp, shortcutRecorded, shortcutRefused,
+  cancelRecording, isRecording, recorderBlurred, recorderKeyDown, recorderKeyUp, shortcutRecorded, shortcutRefused,
 } from './editor.js';
 
 /** A download's progress, drawn without a round trip. */

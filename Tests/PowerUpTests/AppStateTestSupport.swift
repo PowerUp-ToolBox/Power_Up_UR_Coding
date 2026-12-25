@@ -95,7 +95,8 @@ final class AppStateTestEnvironment {
                       listener: RemoteListener? = nil,
                       audioDevices: AudioDeviceStore? = nil,
                       transcriptStore: TranscriptStore? = nil,
-                      clock: (any RemoteTurnClock)? = nil) -> AppState {
+                      clock: (any RemoteTurnClock)? = nil,
+                      sleepCenters: AppState.SleepCenters? = nil) -> AppState {
         let app = AppState(configStore: configStore ?? makeConfigStore(),
                  controller: controller,
                  keySource: keySource ?? KeySourceService(tap: FakeKeyTap(), access: FakeInputMonitoringAccess(granted: false)),
@@ -117,7 +118,10 @@ final class AppStateTestEnvironment {
                  audioDevices: audioDevices,
                  transcriptStore: transcriptStore,
                  clock: clock ?? ManualRemoteTurnClock(),
-                 sideEffects: [.shortcuts])
+                 // The sleep and lock observers only on centres the test
+                 // posts to, never this Mac's.
+                 sleepCenters: sleepCenters,
+                 sideEffects: sleepCenters == nil ? [.shortcuts] : [.shortcuts, .sleepObserver])
         // No window in a test: never fall back to firing the real app
         // menu's Settings… item (DESIGN v2.72 F.6). A test that counts
         // reopens injects its own.
@@ -128,10 +132,11 @@ final class AppStateTestEnvironment {
     }
 
     /// A shortcut service on a fake registrar that reads nothing from this
-    /// Mac: no system shortcuts (the core's fallback list applies), no
-    /// VoiceOver, no secure input.
+    /// Mac: a US layout (every key by its place), no system shortcuts (the
+    /// core's fallback list applies), no VoiceOver, no secure input.
     static func makeShortcutService(registrar: FakeHotKeys? = nil) -> ShortcutService {
-        ShortcutService(registrar: registrar ?? FakeHotKeys(), systemHotKeys: { nil }, voiceOver: { false },
+        ShortcutService(registrar: registrar ?? FakeHotKeys(), layout: { .positional }, systemHotKeys: { _ in nil },
+                        voiceOver: { false },
                         secureInputCheck: { false })
     }
 

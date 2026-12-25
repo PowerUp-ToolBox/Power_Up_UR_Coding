@@ -13,7 +13,7 @@ import Carbon.HIToolbox
 /// (`CoreBridge.shortcutClaimedIDs`), the recording check and its words, the
 /// list edits and the key dedup. This service keeps the registrations in
 /// step with what AppState says is claimed, turns hot-key events into
-/// control phases, reports each claim (`on`, `taken`, `failed`), and runs the
+/// control phases, reports each claim (`on`, `taken`, `failed`, `layout`), and runs the
 /// recorder's state: what is being recorded, the refusal, the caution, the
 /// "nothing arrived" hint and the secure input notice.
 @MainActor
@@ -28,7 +28,7 @@ final class ShortcutService: ObservableObject {
     }
 
     /// What the hot-key service reported per claimed shortcut id: `on`,
-    /// `taken` or `failed` (DESIGN v2.74 G). A shortcut that isn't claimed
+    /// `taken`, `failed` or `layout` (DESIGN v2.74 G). A shortcut that isn't claimed
     /// has no report; the config's claim covers it.
     @Published private(set) var claims: [String: String] = [:]
     /// The recording under way, nil when none is.
@@ -52,14 +52,17 @@ final class ShortcutService: ObservableObject {
     var onPhase: ((String, ControlPhase) -> Void)?
 
     private let registrar: any HotKeyRegistering
-    private let systemHotKeys: () -> [CoreBridge.Chord]?
+    private let layout: () -> KeyLayout
+    private let systemHotKeys: (KeyLayout) -> [CoreBridge.Chord]?
     private let voiceOver: () -> Bool
     private let secureInputCheck: () -> Bool
 
-    /// One claimed shortcut: its chord, the hot key id while registered,
-    /// and what registering it said.
+    /// One claimed shortcut: its chord, the key that types it on the
+    /// layout it was registered with, the hot key id while registered, and
+    /// what registering it said.
     private struct Entry {
         let chord: CoreBridge.Chord
+        let keyCode: Int?
         let hotKeyID: UInt32?
         let claim: String
     }
@@ -74,14 +77,17 @@ final class ShortcutService: ObservableObject {
     private var quietSerial = 0
 
     /// `registrar` holds the hot keys: `CarbonHotKeys()` in the app, a fake
-    /// in every test. The other seams read this Mac: the system shortcuts
-    /// that are on (nil falls back to the core's list), VoiceOver, and
-    /// secure keyboard entry.
+    /// in every test. The other seams read this Mac: the keyboard layout
+    /// (what each key types, so a chord is named and checked by its
+    /// character), the system shortcuts that are on (nil falls back to the
+    /// core's list), VoiceOver, and secure keyboard entry.
     init(registrar: any HotKeyRegistering,
-         systemHotKeys: @escaping () -> [CoreBridge.Chord]? = { ShortcutKeys.symbolicHotKeys() },
+         layout: @escaping () -> KeyLayout = { KeyLayout.current() },
+         systemHotKeys: @escaping (KeyLayout) -> [CoreBridge.Chord]? = { ShortcutKeys.symbolicHotKeys(layout: $0) },
          voiceOver: @escaping () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled },
          secureInputCheck: @escaping () -> Bool = { IsSecureEventInputEnabled() }) {
         self.registrar = registrar
+        self.layout = layout
         self.systemHotKeys = systemHotKeys
         self.voiceOver = voiceOver
         self.secureInputCheck = secureInputCheck
@@ -92,7 +98,7 @@ final class ShortcutService: ObservableObject {
 
     /// What the recording check knows about this Mac, read fresh each time.
     var host: CoreBridge.ShortcutHost {
-        CoreBridge.ShortcutHost(os: "macos", systemChords: systemHotKeys(), voiceOver: voiceOver())
+        CoreBridge.ShortcutHost(os: "macos", systemChords: systemHotKeys(layout()), voiceOver: voiceOver())
     }
 
     var isRecording: Bool { recording != nil }
@@ -109,27 +115,32 @@ final class ShortcutService: ObservableObject {
     // MARK: Claims
 
     /// Holds exactly the `claimed` shortcuts of `list` as hot keys: a
-    /// shortcut no longer claimed, or claimed with another chord, is let go
+    /// shortcut no longer claimed, claimed with another chord, or whose
+    /// character another key types now (the layout changed), is let go
     /// first (a held one releases), then each new one is registered. A
-    /// shortcut whose registration failed is tried again only when its
-    /// chord changes or it stops being claimed and comes back.
+    /// shortcut whose registration failed is tried again only when one of
+    /// those changes or it stops being claimed and comes back.
     func sync(_ list: [RecordedShortcut], claimed: [String]) {
+        let keys = layout()
         let wanted = Dictionary(list.filter { claimed.contains($0.id) }.map { ($0.id, $0.chord) },
                                 uniquingKeysWith: { first, _ in first })
-        for (id, entry) in entries where wanted[id] != entry.chord {
+        for (id, entry) in entries
+        where wanted[id] != entry.chord || ShortcutKeys.macKeyCode(forCode: entry.chord.key, layout: keys) != entry.keyCode {
             drop(id)
         }
         for shortcut in list where wanted[shortcut.id] != nil && entries[shortcut.id] == nil {
-            entries[shortcut.id] = register(shortcut.chord)
+            entries[shortcut.id] = register(shortcut.chord, layout: keys)
         }
         let reports = entries.mapValues(\.claim)
         if reports != claims { claims = reports }
     }
 
-    /// Lets every hot key go (app quit).
+    /// Lets every hot key go (app quit), and the registrar its event
+    /// handler.
     func stop() {
         for id in entries.keys { drop(id) }
         if !claims.isEmpty { claims = [:] }
+        registrar.stop()
     }
 
     /// Ends every held shortcut with a release, then starts from a fresh
@@ -143,17 +154,23 @@ final class ShortcutService: ObservableObject {
         }
     }
 
-    private func register(_ chord: CoreBridge.Chord) -> Entry {
-        guard let keyCode = ShortcutKeys.macKeyCode(forCode: chord.key) else {
-            return Entry(chord: chord, hotKeyID: nil, claim: "failed")
+    /// Registers the key that types the chord's character on `layout`. No
+    /// key on this Mac at all is `failed`; no key that types it on this
+    /// layout is `layout` (DESIGN v2.74 G).
+    private func register(_ chord: CoreBridge.Chord, layout keys: KeyLayout) -> Entry {
+        guard ShortcutKeys.macKeyCode(forCode: chord.key) != nil else {
+            return Entry(chord: chord, keyCode: nil, hotKeyID: nil, claim: "failed")
+        }
+        guard let keyCode = ShortcutKeys.macKeyCode(forCode: chord.key, layout: keys) else {
+            return Entry(chord: chord, keyCode: nil, hotKeyID: nil, claim: "layout")
         }
         let hotKeyID = nextHotKeyID
         nextHotKeyID &+= 1
         switch registrar.register(id: hotKeyID, keyCode: UInt32(keyCode),
                                   carbonModifiers: ShortcutKeys.carbonModifiers(chord.modifiers)) {
-        case .ok: return Entry(chord: chord, hotKeyID: hotKeyID, claim: "on")
-        case .taken: return Entry(chord: chord, hotKeyID: nil, claim: "taken")
-        case .failed: return Entry(chord: chord, hotKeyID: nil, claim: "failed")
+        case .ok: return Entry(chord: chord, keyCode: keyCode, hotKeyID: hotKeyID, claim: "on")
+        case .taken: return Entry(chord: chord, keyCode: keyCode, hotKeyID: nil, claim: "taken")
+        case .failed: return Entry(chord: chord, keyCode: keyCode, hotKeyID: nil, claim: "failed")
         }
     }
 
@@ -191,7 +208,7 @@ final class ShortcutService: ObservableObject {
         let serial = nextSerial
         nextSerial += 1
         recording = Recording(id: id, serial: serial)
-        recorder.begin()
+        recorder.begin(layout: layout())
         refusal = nil
         caution = nil
         waited = false
@@ -201,8 +218,8 @@ final class ShortcutService: ObservableObject {
         return serial
     }
 
-    /// Ends recording with nothing recorded (Escape, a click away, the
-    /// window losing focus). Keys still down stay swallowed until they are
+    /// Ends recording with nothing recorded (Escape, the Record button
+    /// again, a drawer, the window losing focus). Keys still down stay swallowed until they are
     /// up, unless `forget` (the window lost focus, so their releases go
     /// elsewhere).
     func cancelRecording(forget: Bool = false) {
@@ -279,11 +296,14 @@ final class ShortcutService: ObservableObject {
 // MARK: - The recorder
 
 /// The recorder's key rule (DESIGN v2.74 E.6), pure so it is tested without
-/// an event monitor: the first non-modifier key down is the chord; Escape,
-/// with or without modifiers, cancels; autorepeat is ignored; and after a
-/// chord or a cancel every key event is swallowed until the chord's key and
-/// its modifiers are up, so the Space of ⌃⌥Space never clicks the focused
-/// Record button and a held refused chord never repeats its refusal.
+/// an event monitor: a non-modifier key down is the chord; Escape, with or
+/// without modifiers, cancels; autorepeat is ignored, so a held refused
+/// chord never repeats its refusal; while recording, a fresh key down is a
+/// new chord even with the last one's modifiers still held (⌃C refused,
+/// then ⌃J with ⌃ still down records ⌃J, as the Tauri recorder does); and
+/// once recording ends every key event is swallowed until the chord's key
+/// and its modifiers are up, so the Space of ⌃⌥Space never clicks the
+/// focused Record button.
 struct ShortcutRecorder: Equatable {
     /// One key event, with the modifiers held (`ctrl`, `alt`, `shift`,
     /// `meta`, in that order).
@@ -309,11 +329,17 @@ struct ShortcutRecorder: Equatable {
     private(set) var recording = false
     private var heldKey: UInt16?
     private var heldModifiers: Set<String> = []
+    /// What each key types, read when recording begins: a key is named by
+    /// its character, as macOS's own shortcuts are.
+    private var layout = KeyLayout.positional
 
     var swallowing: Bool { heldKey != nil || !heldModifiers.isEmpty }
     var wantsKeys: Bool { recording || swallowing }
 
-    mutating func begin() { recording = true }
+    mutating func begin(layout: KeyLayout = .positional) {
+        recording = true
+        self.layout = layout
+    }
 
     /// Recording ends; keys still down stay swallowed.
     mutating func end() { recording = false }
@@ -341,11 +367,11 @@ struct ShortcutRecorder: Equatable {
             // A fresh down of the held key: its release went elsewhere.
             if !isRepeat, keyCode == heldKey { heldKey = nil }
             guard recording else { return swallowing || (wanted && isRepeat) ? .swallow : .pass }
-            if isRepeat || swallowing { return .swallow }
+            if isRepeat { return .swallow }
             heldKey = keyCode
             heldModifiers = Set(modifiers)
             if Int(keyCode) == kVK_Escape { return .cancel }
-            let code = ShortcutKeys.code(forMacKeyCode: keyCode) ?? "MacKey\(keyCode)"
+            let code = ShortcutKeys.code(forMacKeyCode: keyCode, layout: layout) ?? "MacKey\(keyCode)"
             return .chord(CoreBridge.Chord(modifiers: modifiers, key: code))
         }
     }
@@ -367,10 +393,50 @@ extension ShortcutRecorder.Event {
 
 // MARK: - Keys
 
+/// What the keys of this Mac's keyboard layout type, by macOS key code,
+/// with no modifier held (`UCKeyTranslate` on the current ASCII-capable
+/// layout, the one macOS matches ⌘ shortcuts against). Empty when macOS
+/// doesn't say: every key is then named by its US place.
+struct KeyLayout: Equatable {
+    var characters: [UInt16: String] = [:]
+
+    /// No layout: every key by its place (the tests' default).
+    static let positional = KeyLayout()
+
+    /// The current layout, read now.
+    static func current() -> KeyLayout {
+        guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+            return .positional
+        }
+        let data = Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue() as Data
+        var characters: [UInt16: String] = [:]
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            guard let keyboard = raw.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return }
+            for keyCode in ShortcutKeys.characterKeyCodes {
+                var deadKeys: UInt32 = 0
+                var length = 0
+                var units = [UniChar](repeating: 0, count: 4)
+                let status = UCKeyTranslate(keyboard, keyCode, UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                                            OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeys, units.count,
+                                            &length, &units)
+                if status == noErr, length > 0 {
+                    characters[keyCode] = String(utf16CodeUnits: units, count: length)
+                }
+            }
+        }
+        return KeyLayout(characters: characters)
+    }
+}
+
 /// The Mac's side of the core's key table: macOS virtual key codes (kVK)
 /// for each W3C code a Mac has, and the modifier masks of NSEvent and
-/// Carbon. Positional: on a non-US layout a key's label names its US
-/// position, a known limit (the person can rename the shortcut).
+/// Carbon. A letter, digit or punctuation key is named by the character the
+/// layout types on it, as macOS's own shortcuts are and as Windows and X11
+/// register them (#301 plan item 18): on a German QWERTZ Mac the key at the
+/// US Y place types z, so it records ⌘Z and is refused as Undo. A key whose
+/// character the table hasn't (ß, é) is unknown, never its US place, so no
+/// two keys share a name. Other keys (F-keys, Space, arrows) by place.
 enum ShortcutKeys {
     /// kVK ↔ W3C `KeyboardEvent.code`, for the 80 keys the core's table has
     /// on a Mac (F21–F24 and Insert are PC only).
@@ -405,15 +471,42 @@ enum ShortcutKeys {
     private static let keyCodeByCode = Dictionary(table.map { ($0.code, $0.keyCode) },
                                                   uniquingKeysWith: { first, _ in first })
 
+    /// The character each character key of the table names (`a` → `KeyA`,
+    /// `1` → `Digit1`, `-` → `Minus`), as the Tauri recorder reads them.
+    static let codeByCharacter: [String: String] = {
+        var map: [String: String] = [
+            "-": "Minus", "=": "Equal", "[": "BracketLeft", "]": "BracketRight", "\\": "Backslash",
+            ";": "Semicolon", "'": "Quote", ",": "Comma", ".": "Period", "/": "Slash", "`": "Backquote",
+        ]
+        for letter in "abcdefghijklmnopqrstuvwxyz" { map[String(letter)] = "Key\(letter.uppercased())" }
+        for digit in 0...9 { map["\(digit)"] = "Digit\(digit)" }
+        return map
+    }()
+
+    /// The table's keys that type a character: named by it.
+    static let characterKeyCodes: [UInt16] = table
+        .filter { Set(codeByCharacter.values).contains($0.code) }
+        .map { UInt16($0.keyCode) }
+
+    private static let characterCodes = Set(codeByCharacter.values)
+
     /// The W3C code of a macOS virtual key code; nil for a key the table
-    /// doesn't have (the keypad, the ISO section key).
-    static func code(forMacKeyCode keyCode: UInt16) -> String? {
-        codeByKeyCode[Int(keyCode)]
+    /// doesn't have (the keypad, the ISO section key) or, on `layout`, a
+    /// character key that types a character the table hasn't.
+    static func code(forMacKeyCode keyCode: UInt16, layout: KeyLayout = .positional) -> String? {
+        guard let place = codeByKeyCode[Int(keyCode)] else { return nil }
+        guard characterCodes.contains(place), let typed = layout.characters[keyCode] else { return place }
+        return codeByCharacter[typed.lowercased()]
     }
 
-    /// The macOS virtual key code of a W3C code; nil for a PC-only key.
-    static func macKeyCode(forCode code: String) -> Int? {
-        keyCodeByCode[code]
+    /// The macOS virtual key code of a W3C code: for a character key, the
+    /// key that types it on `layout`; nil for a PC-only key, or for a
+    /// character no key of `layout` types.
+    static func macKeyCode(forCode code: String, layout: KeyLayout = .positional) -> Int? {
+        guard let place = keyCodeByCode[code] else { return nil }
+        guard characterCodes.contains(code), !layout.characters.isEmpty else { return place }
+        if self.code(forMacKeyCode: UInt16(place), layout: layout) == code { return place }
+        return characterKeyCodes.first { self.code(forMacKeyCode: $0, layout: layout) == code }.map(Int.init)
     }
 
     /// The modifier names NSEvent flags hold, in the core's order.
@@ -451,13 +544,14 @@ enum ShortcutKeys {
     /// entries (`kHISymbolicHotKeyCode`, `…Modifiers`, `…Enabled`): each
     /// enabled one whose key is in the table. An entry that isn't a
     /// dictionary or lacks a field is skipped.
-    static func systemChords(from entries: [Any]) -> [CoreBridge.Chord] {
+    static func systemChords(from entries: [Any], layout: KeyLayout = .positional) -> [CoreBridge.Chord] {
         var chords: [CoreBridge.Chord] = []
         for case let entry as [String: Any] in entries {
             guard (entry[symbolicEnabledKey] as? NSNumber)?.boolValue == true,
                   let keyCode = (entry[symbolicCodeKey] as? NSNumber)?.intValue,
                   let modifiers = (entry[symbolicModifiersKey] as? NSNumber)?.uint32Value,
-                  let code = codeByKeyCode[keyCode], code != "Escape" else { continue }
+                  let code = self.code(forMacKeyCode: UInt16(clamping: keyCode), layout: layout),
+                  code != "Escape" else { continue }
             let chord = CoreBridge.Chord(modifiers: modifierNames(carbon: modifiers), key: code)
             if !chord.modifiers.isEmpty, !chords.contains(chord) { chords.append(chord) }
         }
@@ -471,12 +565,12 @@ enum ShortcutKeys {
     /// The system shortcuts on in System Settings › Keyboard › Keyboard
     /// Shortcuts, read now; nil when macOS doesn't say (the core then uses
     /// its fallback list).
-    static func symbolicHotKeys() -> [CoreBridge.Chord]? {
+    static func symbolicHotKeys(layout: KeyLayout = .positional) -> [CoreBridge.Chord]? {
         var array: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&array) == noErr, let list = array?.takeRetainedValue() as? [Any] else {
             return nil
         }
-        return systemChords(from: list)
+        return systemChords(from: list, layout: layout)
     }
 
     /// A chord as keycaps: one per modifier glyph, then the key's label
@@ -506,6 +600,9 @@ protocol HotKeyRegistering: AnyObject {
     func setHandler(_ handler: @escaping (UInt32, Bool) -> Void)
     func register(id: UInt32, keyCode: UInt32, carbonModifiers: UInt32) -> HotKeyResult
     func unregister(id: UInt32)
+    /// Lets every hot key go and removes whatever event handler holds a
+    /// pointer back to the registrar; a later `register` starts again.
+    func stop()
 }
 
 /// Carbon hot keys on the application event target. Nothing happens when it
@@ -543,6 +640,18 @@ final class CarbonHotKeys: HotKeyRegistering {
     func unregister(id: UInt32) {
         if let ref = refs.removeValue(forKey: id) {
             UnregisterEventHotKey(ref)
+        }
+    }
+
+    /// The handler holds an unretained pointer to this object, so it goes
+    /// before the object can: every hot key unregistered, then the handler
+    /// removed.
+    func stop() {
+        for ref in refs.values { UnregisterEventHotKey(ref) }
+        refs.removeAll()
+        if let eventHandler {
+            RemoveEventHandler(eventHandler)
+            self.eventHandler = nil
         }
     }
 

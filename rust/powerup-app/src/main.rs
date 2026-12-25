@@ -29,7 +29,7 @@ use powerup_core::platform::{
     SpeechSynthesizer,
 };
 use powerup_core::shortcuts::{Chord, ShortcutClaim};
-use powerup_platform_linux::portal::portal_shortcut_list;
+use powerup_platform_linux::portal::{portal_shortcut_list, same_binding};
 use powerup_platform_linux::{KeysPath, PortalShortcut, ShortcutsWorker};
 use powerup_platform_windows::{CurlModelStore, StdProcesses, WhisperRecognizer};
 
@@ -486,7 +486,13 @@ fn bind_portal_shortcuts(app: &AppHandle, list: Vec<PortalShortcut>) {
         return;
     };
     if let Some(worker) = &binding.worker {
-        if binding.bound.as_ref() != Some(&list) {
+        // A rename changes only the description: no new bind, which
+        // would close the session and ask the person again.
+        let rebind = binding
+            .bound
+            .as_ref()
+            .is_none_or(|bound| !same_binding(bound, &list));
+        if rebind {
             worker.bind(list.clone());
             binding.bound = Some(list);
         }

@@ -15,7 +15,7 @@ import {
   showsPairing, padProfileLine, padProfileRows, deviceChips, profileOff, actionHelp, pictureHint,
   headerChips, modeChip,
   shortcutBar, shortcutCard, shortcutStatus, shortcutStatusInput, shortcutKeycaps, shortcutsState,
-  chordFromEvent, modifierPreview,
+  modifierPreview, recorderKeys,
 } from './view.js';
 import { $, element, button, note, switchBox, selectBox, svg, byKey, renderRoot } from './dom.js';
 
@@ -53,7 +53,7 @@ let caution = null;
 let waited = false;
 let waitTimer = null;
 let preview = '';
-const swallowed = new Set();
+const keys = recorderKeys();
 let removedLine = null;
 
 function setAction(profile, control, action) {
@@ -327,7 +327,10 @@ function shortcutItem(settings, id) {
 
 /** A chord as keycaps (`kbd`), each one a cap. */
 function keycaps(settings, item) {
+  // A named image: ARIA doesn't name a plain span, so the chord would be
+  // read as nothing.
   const box = element('span', 'keycaps');
+  box.setAttribute('role', 'img');
   box.setAttribute('aria-label', item.trigger ?? item.label);
   for (const cap of shortcutKeycaps({ platform: settings.platform, modifiers: item.modifiers, label: item.label, trigger: item.trigger })) {
     const node = element('kbd', 'keycap', cap);
@@ -361,6 +364,7 @@ function startRecording(id = null) {
   caution = null;
   preview = '';
   removedLine = null;
+  keys.start();
   startWaiting();
   send(id === null ? { type: 'setShortcutRecording', on: true } : { type: 'setShortcutRecording', on: true, id });
   root.redraw();
@@ -394,29 +398,30 @@ function recordKey(id) {
 
 /** One key down while recording (a capture-phase listener in app.js, so
  * the window's own shortcuts, Escape-closes-the-drawer and typing never
- * see it): autorepeat and the keys of a chord just sent are ignored; a
- * modifier updates the preview; Escape cancels; any other key is the
+ * see it), as `recorderKeys` says: autorepeat and the keys of a chord just
+ * sent are ignored; a modifier updates the preview and leaves the
+ * "Nothing arrived?" timer running; Escape cancels; any other key is the
  * chord, which the runtime checks. True when the recorder took it. */
 export function recorderKeyDown(event) {
-  if (recording === null || !current) return false;
+  if (recording === null || !current) {
+    keys.track(event);
+    return false;
+  }
   event.preventDefault();
   event.stopPropagation();
-  if (event.isComposing || event.repeat || swallowed.has(event.code)) return true;
-  const chord = chordFromEvent(event, current.platform);
-  if (chord === null) {
-    preview = modifierPreview(event, current.platform);
-    stopWaiting();
+  const step = keys.down(event, current.platform);
+  if (step.type === 'ignore') return true;
+  if (step.type === 'preview') {
+    preview = step.preview;
     drawBar();
     return true;
   }
-  if (chord.cancel) {
+  if (step.type === 'cancel') {
     cancelRecording();
     return true;
   }
-  for (const code of [event.code, 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']) {
-    if (code) swallowed.add(code);
-  }
   stopWaiting();
+  const { chord } = step;
   const { id } = recording;
   send(id === null
     ? { type: 'addShortcut', modifiers: chord.modifiers, key: chord.key }
@@ -424,10 +429,17 @@ export function recorderKeyDown(event) {
   return true;
 }
 
+/** The window lost focus: its key-ups may go to another window, so the
+ * recorder forgets every key it saw down, and recording ends. */
+export function recorderBlurred() {
+  keys.reset();
+  cancelRecording();
+}
+
 /** A key up: the swallowed keys come up one by one (so the Space of a
  * chord never clicks the focused button), and the preview follows. */
 export function recorderKeyUp(event) {
-  const was = swallowed.delete(event.code);
+  const was = keys.up(event.code);
   if (recording === null) {
     if (was) event.preventDefault();
     return was;
@@ -556,9 +568,14 @@ function shortcutFields(settings, item) {
   const view = shortcutCard({ label: item.label, name: item.name ?? null });
   const parts = [];
   const again = recording !== null && recording.id === item.id;
+  // Recording again reads the bar's own words: its button, and the
+  // "Nothing arrived?" hint after 3 s with no key.
+  const againBar = again
+    ? shortcutBar({ platform: settings.platform, count: 0, recording: true, refusal, caution: null, waited, available: true, secureInput: false })
+    : null;
   const chordRow = element('div', 'shortcut-row');
   chordRow.append(element('span', 'field-label', view.row), keycaps(settings, item));
-  const rerecord = button(again ? shortcutBar({ platform: settings.platform, count: 0, recording: true }).button : view.rerecord,
+  const rerecord = button(again ? againBar.button : view.rerecord,
     () => (again ? cancelRecording() : startRecording(item.id)), again ? 'recording small' : 'secondary small');
   rerecord.dataset.key = recordKey(item.id);
   rerecord.setAttribute('aria-pressed', String(again));
@@ -569,6 +586,11 @@ function shortcutFields(settings, item) {
     const alert = element('p', 'shortcut-alert', refusal);
     alert.setAttribute('role', 'alert');
     parts.push(alert);
+  }
+  if (againBar?.hint) {
+    const hint = element('p', 'shortcut-note', againBar.hint);
+    hint.setAttribute('role', 'status');
+    parts.push(hint);
   }
   const field = element('div', 'field');
   const label = element('label', 'field-label', view.nameLabel);
@@ -592,7 +614,9 @@ function shortcutFields(settings, item) {
   });
   field.append(label, name);
   parts.push(field);
-  const status = shortcutStatus(shortcutStatusInput(item, settings.platform));
+  // While recording the claims are let go (or, on Wayland, presses are
+  // ignored), so no claim line is true: none shows (DESIGN v2.74 E.4).
+  const status = recording === null ? shortcutStatus(shortcutStatusInput(item, settings.platform)) : null;
   if (status) {
     const line = element('p', 'shortcut-status', status.text);
     line.dataset.claim = item.claim;
@@ -784,6 +808,14 @@ function selectedCard(settings, profile, rows, editor) {
     if (control.kind === 'sendPrompt') card.append(promptBlock(profile, control, settings.values));
     const help = actionHelp({ kind: control.kind, controlMode: settings.values?.controlMode });
     if (help) card.append(element('p', 'action-help', help));
+    // Remove Shortcut closes the shortcut's own fields, above Test
+    // buttons, where macOS has it.
+    if (shortcut && shortcutView) {
+      const remove = button(shortcutView.remove, () => removeShortcut(shortcut, shortcutView), 'link destructive shortcut-remove');
+      remove.dataset.key = `remove-shortcut:${shortcut.id}`;
+      remove.setAttribute('aria-label', `${shortcutView.remove}: ${shortcutView.title}`);
+      card.append(remove);
+    }
   } else if (profile.id === 'shortcuts') {
     card.append(element('p', 'action-help', 'Record a shortcut, then choose what it does.'));
   } else {
@@ -791,12 +823,6 @@ function selectedCard(settings, profile, rows, editor) {
   }
   card.append(testStrip());
   const foot = element('div', 'card-foot');
-  if (shortcut && shortcutView) {
-    const remove = button(shortcutView.remove, () => removeShortcut(shortcut, shortcutView), 'link destructive');
-    remove.dataset.key = `remove-shortcut:${shortcut.id}`;
-    remove.setAttribute('aria-label', `${shortcutView.remove}: ${shortcutView.title}`);
-    foot.append(remove);
-  }
   const reset = button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'link');
   reset.setAttribute('aria-label', `Reset ${PROFILE_TABS[profile.id] ?? profile.displayName} to defaults`);
   foot.append(reset, element('span', 'settings-help', 'Edits apply immediately and save automatically.'));

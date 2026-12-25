@@ -12,7 +12,7 @@ import {
 } from './view.js';
 import {
   initSettings, openSettings, settingsOpen, refreshSettings, showDownload, showInputLevel, showTestMode, showStatus, stopTestMode,
-  cancelRecording, recorderKeyDown, recorderKeyUp, shortcutRecorded, shortcutRefused,
+  cancelRecording, recorderBlurred, recorderKeyDown, recorderKeyUp, shortcutRecorded, shortcutRefused,
 } from './settings.js';
 import { $, ownDialog, ownDialogOpen, whenOwnDialogCloses } from './dom.js';
 
@@ -340,7 +340,7 @@ async function watchFocus() {
   const recheck = () => setTimeout(() => {
     if (!ownDialogOpen() && !document.hasFocus()) {
       stopTestMode();
-      cancelRecording();
+      recorderBlurred();
     }
   }, BLUR_RECHECK_MS);
   whenOwnDialogCloses(recheck);

@@ -39,6 +39,12 @@ final class FakeHotKeys: HotKeyRegistering {
         registered.removeAll { $0.id == id }
     }
 
+    private(set) var stopped = false
+
+    func stop() {
+        stopped = true
+    }
+
     /// The registered chord's hot key, by its macOS key code and modifiers.
     func registration(keyCode: Int, modifiers: [String]) -> Registration? {
         registered.first {
@@ -166,6 +172,7 @@ final class ShortcutServiceTests: XCTestCase {
         service.stop()
         XCTAssertTrue(fake.registered.isEmpty)
         XCTAssertEqual(service.claims, [:])
+        XCTAssertTrue(fake.stopped, "the registrar's event handler goes too")
     }
 
     // MARK: Keys
@@ -218,14 +225,118 @@ final class ShortcutServiceTests: XCTestCase {
     }
 
     func testALiveSystemShortcutIsRefusedWithTheSystemSettingsWords() {
-        let service = ShortcutService(registrar: FakeHotKeys(),
-                                      systemHotKeys: { [CoreBridge.Chord(modifiers: ["ctrl", "alt"], key: "KeyK")] },
+        let service = ShortcutService(registrar: FakeHotKeys(), layout: { .positional },
+                                      systemHotKeys: { _ in [CoreBridge.Chord(modifiers: ["ctrl", "alt"], key: "KeyK")] },
                                       voiceOver: { false }, secureInputCheck: { false })
         let check = CoreBridge.shortcutCheck(CoreBridge.Chord(modifiers: ["ctrl", "alt"], key: "KeyK"), existing: [],
                                              host: service.host)
         XCTAssertEqual(check?.refusal, "systemShortcut")
         XCTAssertEqual(check?.text, "⌃⌥K is a macOS shortcut that's on in System Settings › Keyboard › Keyboard "
                        + "Shortcuts. Turn it off there, or pick another.")
+    }
+
+    // MARK: Other layouts
+
+    /// A German QWERTZ Mac: the keys at the US Y and Z places swap, the key
+    /// at US Minus types ß and the one at US Slash types -.
+    static let qwertz: KeyLayout = {
+        var characters: [UInt16: String] = [:]
+        for (keyCode, code) in ShortcutKeys.table where ShortcutKeys.characterKeyCodes.contains(UInt16(keyCode)) {
+            if code.hasPrefix("Key") { characters[UInt16(keyCode)] = code.dropFirst(3).lowercased() }
+            if code.hasPrefix("Digit") { characters[UInt16(keyCode)] = String(code.dropFirst(5)) }
+        }
+        characters[UInt16(kVK_ANSI_Y)] = "z"
+        characters[UInt16(kVK_ANSI_Z)] = "y"
+        characters[UInt16(kVK_ANSI_Minus)] = "ß"
+        characters[UInt16(kVK_ANSI_Slash)] = "-"
+        characters[UInt16(kVK_ANSI_Grave)] = "^"
+        return KeyLayout(characters: characters)
+    }()
+
+    /// A French AZERTY Mac: A and Q swap, Z and W swap, M sits at US
+    /// Semicolon and the US M place types a comma.
+    static let azerty: KeyLayout = {
+        var characters = qwertz.characters
+        characters[UInt16(kVK_ANSI_Y)] = "y"
+        characters[UInt16(kVK_ANSI_Z)] = "w"
+        characters[UInt16(kVK_ANSI_W)] = "z"
+        characters[UInt16(kVK_ANSI_A)] = "q"
+        characters[UInt16(kVK_ANSI_Q)] = "a"
+        characters[UInt16(kVK_ANSI_Semicolon)] = "m"
+        characters[UInt16(kVK_ANSI_M)] = ","
+        return KeyLayout(characters: characters)
+    }()
+
+    func testOnQWERTZAKeyIsNamedAndCheckedByTheCharacterItTypes() {
+        var recorder = ShortcutRecorder()
+        recorder.begin(layout: Self.qwertz)
+        // ⌘ and the key at the US Z place, which types y: ⌘Y, not Undo.
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_Z, ["meta"])),
+                       .chord(CoreBridge.Chord(modifiers: ["meta"], key: "KeyY")))
+        recorder.begin(layout: Self.qwertz)
+        // The key at the US Y place types z: ⌘Z, refused as Undo.
+        guard case .chord(let undo) = recorder.step(down(kVK_ANSI_Y, ["meta"])) else { return XCTFail("a chord") }
+        XCTAssertEqual(undo, CoreBridge.Chord(modifiers: ["meta"], key: "KeyZ"))
+        XCTAssertEqual(CoreBridge.shortcutCheck(undo, existing: [])?.refusal, "everydayShortcut")
+        XCTAssertEqual(CoreBridge.shortcutLabel(undo), "⌘Z")
+        // ß has no name in the table: unknown, never "Minus" twice.
+        recorder.begin(layout: Self.qwertz)
+        guard case .chord(let eszett) = recorder.step(down(kVK_ANSI_Minus, ["ctrl", "alt"])) else { return XCTFail("a chord") }
+        XCTAssertEqual(CoreBridge.shortcutCheck(eszett, existing: [])?.refusal, "unknownKey")
+        recorder.begin(layout: Self.qwertz)
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_Slash, ["ctrl", "alt"])),
+                       .chord(CoreBridge.Chord(modifiers: ["ctrl", "alt"], key: "Minus")))
+        // Keys that type no character stay by place.
+        recorder.begin(layout: Self.qwertz)
+        XCTAssertEqual(recorder.step(down(kVK_Space, ["ctrl", "alt"])),
+                       .chord(CoreBridge.Chord(modifiers: ["ctrl", "alt"], key: "Space")))
+    }
+
+    func testOnAZERTYTheMacsOwnShortcutsAreRefusedWhereTheyAre() {
+        // ⌘ with the key at the US Q place types a: ⌘A (Select All), not
+        // ⌘Q; ⌘ with the key at US A types q: ⌘Q (Quit).
+        XCTAssertEqual(ShortcutKeys.code(forMacKeyCode: UInt16(kVK_ANSI_Q), layout: Self.azerty), "KeyA")
+        XCTAssertEqual(ShortcutKeys.code(forMacKeyCode: UInt16(kVK_ANSI_A), layout: Self.azerty), "KeyQ")
+        XCTAssertEqual(ShortcutKeys.code(forMacKeyCode: UInt16(kVK_ANSI_Z), layout: Self.azerty), "KeyW")
+        XCTAssertEqual(ShortcutKeys.code(forMacKeyCode: UInt16(kVK_ANSI_Semicolon), layout: Self.azerty), "KeyM")
+        XCTAssertEqual(ShortcutKeys.code(forMacKeyCode: UInt16(kVK_ANSI_M), layout: Self.azerty), "Comma")
+        for (keyCode, refusal) in [(kVK_ANSI_A, "systemShortcut"), (kVK_ANSI_Z, "systemShortcut"),
+                                   (kVK_ANSI_Semicolon, "systemShortcut")] {
+            let code = ShortcutKeys.code(forMacKeyCode: UInt16(keyCode), layout: Self.azerty) ?? "?"
+            XCTAssertEqual(CoreBridge.shortcutCheck(CoreBridge.Chord(modifiers: ["meta"], key: code), existing: [])?.refusal,
+                           refusal, "⌘ with \(code)")
+        }
+    }
+
+    func testAChordIsRegisteredOnTheKeyThatTypesItAndMovesWithTheLayout() {
+        var layout = Self.qwertz
+        let fake = FakeHotKeys()
+        let service = ShortcutService(registrar: fake, layout: { layout }, systemHotKeys: { _ in nil },
+                                      voiceOver: { false }, secureInputCheck: { false })
+        let ctrlAltZ = RecordedShortcut(id: "shortcut-1", name: nil, modifiers: ["ctrl", "alt"], key: "KeyZ")
+        service.sync([ctrlAltZ], claimed: ["shortcut-1"])
+        XCTAssertNotNil(fake.registration(keyCode: kVK_ANSI_Y, modifiers: ["ctrl", "alt"]), "z is at the US Y place")
+        XCTAssertEqual(service.claims, ["shortcut-1": "on"])
+        // Switched to US: the same chord moves to the key that types z now.
+        layout = .positional
+        service.sync([ctrlAltZ], claimed: ["shortcut-1"])
+        XCTAssertNil(fake.registration(keyCode: kVK_ANSI_Y, modifiers: ["ctrl", "alt"]))
+        XCTAssertNotNil(fake.registration(keyCode: kVK_ANSI_Z, modifiers: ["ctrl", "alt"]))
+        // A character no key of the layout types reads `layout`.
+        layout = Self.qwertz
+        let backquote = RecordedShortcut(id: "shortcut-2", name: nil, modifiers: ["ctrl", "alt"], key: "Backquote")
+        service.sync([ctrlAltZ, backquote], claimed: ["shortcut-1", "shortcut-2"])
+        XCTAssertEqual(service.claims["shortcut-2"], "layout")
+    }
+
+    func testSystemShortcutsAreReadByTheLayoutsCharacters() {
+        let entries: [Any] = [[
+            ShortcutKeys.symbolicCodeKey: NSNumber(value: kVK_ANSI_Y),
+            ShortcutKeys.symbolicModifiersKey: NSNumber(value: UInt32(cmdKey | shiftKey)),
+            ShortcutKeys.symbolicEnabledKey: NSNumber(value: true),
+        ]]
+        XCTAssertEqual(ShortcutKeys.systemChords(from: entries, layout: Self.qwertz),
+                       [CoreBridge.Chord(modifiers: ["shift", "meta"], key: "KeyZ")])
     }
 
     func testKeycapsAreTheModifierGlyphsThenTheKey() {
@@ -265,18 +376,38 @@ final class ShortcutServiceTests: XCTestCase {
         XCTAssertEqual(recorder.step(down(kVK_ANSI_D, ["meta"])), .pass)
     }
 
-    func testARefusedChordHeldDownIsNotTriedAgainUntilItsKeysAreUp() {
+    func testARefusedChordHeldDownIsNotTriedAgainButAFreshKeyIs() {
         var recorder = ShortcutRecorder()
         recorder.begin()
         XCTAssertEqual(recorder.step(down(kVK_ANSI_C, ["meta"])),
                        .chord(CoreBridge.Chord(modifiers: ["meta"], key: "KeyC")))
-        // Refused: recording stays on.
+        // Refused: recording stays on, and the held chord doesn't repeat.
         XCTAssertEqual(recorder.step(down(kVK_ANSI_C, ["meta"], repeat: true)), .swallow)
-        XCTAssertEqual(recorder.step(down(kVK_ANSI_X, ["meta"])), .swallow, "⌘ is still down")
         XCTAssertEqual(recorder.step(up(kVK_ANSI_C, ["meta"])), .swallow)
         XCTAssertEqual(recorder.step(.flagsChanged(modifiers: [])), .preview([]))
         XCTAssertEqual(recorder.step(down(kVK_ANSI_P, ["ctrl", "alt"])),
                        .chord(CoreBridge.Chord(modifiers: ["ctrl", "alt"], key: "KeyP")))
+    }
+
+    func testAFreshKeyWithTheRefusedChordsModifierStillHeldRecords() {
+        var recorder = ShortcutRecorder()
+        recorder.begin()
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_C, ["ctrl"])),
+                       .chord(CoreBridge.Chord(modifiers: ["ctrl"], key: "KeyC")))
+        // ⌃C refused; C comes up with ⌃ still down, then ⌃J.
+        XCTAssertEqual(recorder.step(up(kVK_ANSI_C, ["ctrl"])), .swallow)
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_J, ["ctrl"])),
+                       .chord(CoreBridge.Chord(modifiers: ["ctrl"], key: "KeyJ")), "a new try, not swallowed")
+        // ⌘X while C is still down is a new chord too.
+        recorder.begin()
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_C, ["meta"])),
+                       .chord(CoreBridge.Chord(modifiers: ["meta"], key: "KeyC")))
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_X, ["meta"])),
+                       .chord(CoreBridge.Chord(modifiers: ["meta"], key: "KeyX")))
+        // Recorded: J's and ⌃'s releases stay the recorder's.
+        recorder.end()
+        XCTAssertEqual(recorder.step(down(kVK_ANSI_X, ["meta"], repeat: true)), .swallow)
+        XCTAssertTrue(recorder.wantsKeys)
     }
 
     func testEscapeCancelsWithOrWithoutModifiers() {
@@ -354,8 +485,8 @@ final class ShortcutServiceTests: XCTestCase {
 
     func testSecureInputIsReadWhenAsked() {
         var on = false
-        let service = ShortcutService(registrar: FakeHotKeys(), systemHotKeys: { nil }, voiceOver: { false },
-                                      secureInputCheck: { on })
+        let service = ShortcutService(registrar: FakeHotKeys(), layout: { .positional }, systemHotKeys: { _ in nil },
+                                      voiceOver: { false }, secureInputCheck: { on })
         service.refreshSecureInput()
         XCTAssertFalse(service.secureInput)
         on = true

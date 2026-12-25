@@ -1864,6 +1864,57 @@ export function chordFromEvent(event, platform) {
   return { modifiers, key: named || 'Unidentified' };
 }
 
+/** The recorder's key bookkeeping (DESIGN v2.74 E.3, #301 plan items 4
+ * and 12), the same as macOS's `ShortcutRecorder`: which keys are down,
+ * and which of them belong to a chord just sent (swallowed until they come
+ * up, so the Space of a chord never clicks the focused button). `down`
+ * says what one key down while recording does:
+ * - `ignore`: autorepeat, composing, or a key of the chord just sent;
+ * - `preview`: a modifier on its own (the "Nothing arrived?" timer keeps
+ *   running, as it does on the Mac, because a chord another app holds
+ *   still lets its modifiers through);
+ * - `cancel`: Escape;
+ * - `chord`: a new chord (`chord` is `chordFromEvent`'s), whose keys
+ *   that are down now are swallowed. A fresh key with the last chord's
+ *   modifiers still held is a new chord.
+ * `track` keeps the down set while not recording; `up` says whether the
+ * key was swallowed; `start` forgets swallowed keys that are no longer
+ * down; `reset` (the window lost focus, so its key-ups may go elsewhere)
+ * forgets everything. */
+export function recorderKeys() {
+  const down = new Set();
+  const swallowed = new Set();
+  const isModifierCode = (code) => /^(Control|Alt|Shift|Meta|OS)(Left|Right)$/.test(code);
+  return {
+    track(event) {
+      if (typeof event?.code === 'string' && event.code) down.add(event.code);
+    },
+    down(event, platform) {
+      this.track(event);
+      if (event.isComposing || event.repeat || swallowed.has(event.code)) return { type: 'ignore' };
+      const chord = chordFromEvent(event, platform);
+      if (chord === null) return { type: 'preview', preview: modifierPreview(event, platform) };
+      if (chord.cancel) return { type: 'cancel' };
+      for (const code of down) {
+        if (code === event.code || isModifierCode(code)) swallowed.add(code);
+      }
+      return { type: 'chord', chord };
+    },
+    up(code) {
+      down.delete(code);
+      return swallowed.delete(code);
+    },
+    start() {
+      for (const code of [...swallowed]) if (!down.has(code)) swallowed.delete(code);
+    },
+    reset() {
+      down.clear();
+      swallowed.clear();
+    },
+    swallowed: () => [...swallowed].sort(),
+  };
+}
+
 /** The recorder's live preview: the modifiers held now as this OS writes
  * them, then an ellipsis (`⌃⌥…`, `Ctrl+Alt+…`); '' with none. */
 export function modifierPreview(event, platform) {

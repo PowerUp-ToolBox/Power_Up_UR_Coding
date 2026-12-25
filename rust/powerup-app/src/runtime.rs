@@ -612,6 +612,9 @@ pub struct Runtime<
     /// last reported it.
     shortcut_recording: Option<String>,
     shortcut_claims: BTreeMap<String, ShortcutClaim>,
+    /// Whose shortcut rules apply (labels, refusals, what's usable):
+    /// this system's, unless a test or the visual check sets another.
+    shortcut_os: ShortcutOs,
     /// The recorded shortcuts down now (press and release dedup,
     /// `KeyState::step_known`), so each hold is one press and one release
     /// and a forced release can end every one.
@@ -805,6 +808,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             keys_taken: Vec::new(),
             shortcut_recording: None,
             shortcut_claims: BTreeMap::new(),
+            shortcut_os: ShortcutOs::current(),
             shortcut_held: KeyState::default(),
             slot: None,
             registered: BTreeMap::new(),
@@ -955,6 +959,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     // MARK: The Shortcuts device (ADR 0020, DESIGN v2.74)
 
+    /// Applies another system's shortcut rules (labels, refusals, what's
+    /// usable), so a test on one system can read Settings as another
+    /// would; whether shortcuts can be held at all stays this build's.
+    pub fn set_shortcut_os(&mut self, os: ShortcutOs) {
+        self.shortcut_os = os;
+    }
+
     /// Shortcuts can work here: anywhere but a Wayland desktop with no
     /// GlobalShortcuts portal, and not in the macOS dev build, which leaves
     /// them to the Mac app.
@@ -970,7 +981,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     fn claimed_shortcuts(&self) -> Vec<&powerup_core::shortcuts::KeyboardShortcut> {
         let ids = claimed_shortcut_ids(
             &self.config,
-            ShortcutOs::current(),
+            self.shortcut_os,
             ClaimInput {
                 portal: false,
                 recording: self.shortcut_recording.is_some(),
@@ -994,7 +1005,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.shortcuts_portal().then(|| {
             claimed_shortcut_ids(
                 &self.config,
-                ShortcutOs::current(),
+                self.shortcut_os,
                 ClaimInput {
                     portal: true,
                     ..ClaimInput::default()
@@ -1133,7 +1144,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         key: String,
         out: &mut Vec<UiEvent>,
     ) {
-        let os = ShortcutOs::current();
+        let os = self.shortcut_os;
         let Some(modifiers) = modifiers_from_names(modifiers) else {
             out.push(UiEvent::ShortcutRefused {
                 text: ShortcutRefusal::UnknownKey.text(os),
@@ -1168,7 +1179,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// Settings' and the editor's view of the shortcuts: a claim the
     /// config decides first, then the shell's report, else `pending`.
     fn shortcuts_view(&self) -> crate::ipc::UiShortcuts {
-        let os = ShortcutOs::current();
+        let os = self.shortcut_os;
         let portal = self.shortcuts_portal();
         let items = self
             .config
@@ -2433,7 +2444,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .iter()
                 .find(|shortcut| shortcut.id == control)
             {
-                return display_name(shortcut, ShortcutOs::current());
+                return display_name(shortcut, self.shortcut_os);
             }
         }
         let file = self.own_profile(profile_id).and_then(|file| {
@@ -4487,7 +4498,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         // The Shortcuts device after the media keys (DESIGN v2.74 E.1):
         // one control per recorded shortcut, each with its action or None,
         // and no picture, so the editor shows the list.
-        let recorded = shortcuts_profile(&self.config.keyboard_shortcuts, ShortcutOs::current());
+        let recorded = shortcuts_profile(&self.config.keyboard_shortcuts, self.shortcut_os);
         let stored = self.config.device_mappings.get(SHORTCUTS_PROFILE_ID);
         let shortcuts = crate::ipc::UiProfile {
             mapping: recorded

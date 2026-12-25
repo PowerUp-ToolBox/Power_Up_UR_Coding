@@ -57,7 +57,7 @@ final class AppStateShortcutTests: XCTestCase {
         let clock: ManualRemoteTurnClock
     }
 
-    private func makeRig(remote: Bool = false) async throws -> Rig {
+    private func makeRig(remote: Bool = false, sleepCenters: AppState.SleepCenters? = nil) async throws -> Rig {
         if remote {
             env.tearDown()
             env = try AppStateTestEnvironment(config: Self.config(projectDir: projectDir.path, remote: true))
@@ -70,7 +70,7 @@ final class AppStateShortcutTests: XCTestCase {
         let clock = ManualRemoteTurnClock()
         let app = env.makeAppState(controller: controller,
                                    shortcuts: AppStateTestEnvironment.makeShortcutService(registrar: hotKeys),
-                                   speech: speech, harness: harness, clock: clock)
+                                   speech: speech, harness: harness, clock: clock, sleepCenters: sleepCenters)
         controller.simulateConnect()
         await settle(until: app.status == .idle)
         return Rig(app: app, hotKeys: hotKeys, controller: controller, engine: engine, speech: speech,
@@ -142,6 +142,21 @@ final class AppStateShortcutTests: XCTestCase {
         await settle(until: rig.speech.isListening)
         rig.app.releaseHeldKeys()
         XCTAssertFalse(rig.app.isPTTActive)
+    }
+
+    func testAScreenLockReleasesAHeldShortcut() async throws {
+        let centers = AppState.SleepCenters(workspace: NotificationCenter(), distributed: NotificationCenter())
+        let rig = try await makeRig(sleepCenters: centers)
+        _ = press(rig, true)
+        await settle(until: rig.speech.isListening)
+        XCTAssertTrue(rig.app.isPTTActive)
+        centers.distributed.post(name: AppState.screenLockedNotification, object: nil)
+        await settle(until: !rig.app.isPTTActive)
+        XCTAssertFalse(rig.app.isPTTActive, "the lock ends the hold, so the microphone stops")
+        // The press after unlocking starts a fresh hold.
+        _ = press(rig, false)
+        XCTAssertTrue(press(rig, true))
+        await settle(until: rig.app.isPTTActive)
     }
 
     func testTheSwitchOffLetsEveryShortcutGo() async throws {

@@ -620,3 +620,74 @@ fn the_shortcuts_profile_follows_the_media_keys() {
     assert_eq!(profile["mapping"]["shortcut-1"]["kind"], "none");
     assert_eq!(profile["mapping"]["shortcut-2"]["kind"], "approve");
 }
+
+/// Three shortcuts as config.json holds them: Ctrl+Alt+P named Talk with
+/// Push to Talk, Ctrl+Alt+Shift+F9 with no action, and Ctrl+Alt+Meta+Y
+/// named Approve.
+fn three_shortcuts(config: &mut AppConfig) {
+    use powerup_core::shortcuts::KeyboardShortcut;
+    for (n, (text, name)) in [
+        ("ctrl+alt+KeyP", Some("Talk")),
+        ("ctrl+alt+shift+F9", None),
+        ("ctrl+alt+meta+KeyY", Some("Approve")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        config.keyboard_shortcuts.push(KeyboardShortcut {
+            id: format!("shortcut-{}", n + 1),
+            name: name.map(str::to_owned),
+            chord: parse_chord_text(text).unwrap_or_else(|| panic!("{text}")),
+            generation: 1,
+        });
+    }
+    config.keyboard_shortcuts_next_id = 4;
+}
+
+#[test]
+fn each_system_reads_its_own_labels_claims_and_refusals() {
+    let (mut runtime, _store) = runtime("each-os", three_shortcuts);
+    for (id, kind) in [("shortcut-1", "pushToTalk"), ("shortcut-3", "approve")] {
+        command(
+            &mut runtime,
+            json!({"type": "setAction", "profile": "shortcuts", "control": id, "action": {"kind": kind}}),
+        );
+    }
+    runtime.set_shortcut_claims(BTreeMap::from([
+        (String::from("shortcut-1"), ShortcutClaim::On),
+        (String::from("shortcut-3"), ShortcutClaim::Taken),
+    ]));
+
+    // Windows: Ctrl+Alt+P is AltGr+P there, so a stored copy can't be used.
+    runtime.set_shortcut_os(ShortcutOs::Windows);
+    let view = shortcuts(&mut runtime);
+    let labels: Vec<&Value> = (0..3).map(|n| &view["items"][n]["label"]).collect();
+    assert_eq!(
+        labels,
+        ["Ctrl+Alt+P", "Ctrl+Alt+Shift+F9", "Ctrl+Alt+Win+Y"]
+    );
+    assert_eq!(
+        view["items"][0]["claim"], "unsupported",
+        "never the macOS report"
+    );
+    assert_eq!(view["items"][1]["claim"], "notMapped");
+    assert_eq!(view["items"][2]["claim"], "taken");
+    assert_eq!(view["items"][1]["displayName"], "Ctrl+Alt+Shift+F9");
+    let refused = add(&mut runtime, "ctrl+alt+KeyQ");
+    let text = of_type(&refused, "shortcutRefused").map(|event| event["text"].clone());
+    assert_eq!(
+        text,
+        Some(json!("Ctrl+Alt+Q is also AltGr+Q on Windows, which types characters like @ and € on many keyboards. Add Win, or pick another."))
+    );
+
+    // Linux: the same chords in its words, Ctrl+Alt+P usable.
+    runtime.set_shortcut_os(ShortcutOs::Linux);
+    let view = shortcuts(&mut runtime);
+    assert_eq!(view["items"][0]["label"], "Ctrl+Alt+P");
+    assert_eq!(view["items"][0]["claim"], "on");
+    assert_eq!(view["items"][2]["label"], "Ctrl+Alt+Super+Y");
+
+    // macOS: glyphs.
+    runtime.set_shortcut_os(ShortcutOs::MacOs);
+    assert_eq!(shortcuts(&mut runtime)["items"][0]["label"], "⌃⌥P");
+}

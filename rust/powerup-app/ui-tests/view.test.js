@@ -18,7 +18,7 @@ import {
   harnessRows, ACP_AGENT_NAMES, ACP_HARNESS_NOTE,
   SETTINGS_SECTIONS, CONTROL_MODE_CARDS, PICTURE_HINT, pictureHint, statusLine, deviceChips, profileOff, actionHelp,
   isCloseKey, modeChip, controllerChip, shortcutBar, MAX_SHORTCUTS,
-  chordFromEvent, modifierPreview, shortcutKeycaps, shortcutsState, shortcutsOn, shortcutStatusInput, shortcutStatus,
+  chordFromEvent, modifierPreview, recorderKeys, shortcutKeycaps, shortcutsState, shortcutsOn, shortcutStatusInput, shortcutStatus,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -923,6 +923,45 @@ test('AltGr reads as Ctrl+Alt on Windows, and Super through the modifier state o
     { modifiers: ['ctrl', 'meta'], key: 'KeyP' });
   assert.deepEqual(chordFromEvent(keyDown('p', 'KeyP', { ctrlKey: true }, { Super: true }), 'windows').modifiers, ['ctrl'],
     'only Linux reads Super from the state');
+});
+
+test('the recorder swallows only the keys of the chord it sent, and a fresh key is a new chord', () => {
+  const keys = recorderKeys();
+  const ctrl = { ctrlKey: true };
+  // A modifier on its own previews and leaves the timer running.
+  assert.deepEqual(keys.down(keyDown('Control', 'ControlLeft', ctrl), 'windows'), { type: 'preview', preview: 'Ctrl+…' });
+  // ⌃C is sent (the core refuses it); only the keys down are swallowed.
+  assert.equal(keys.down(keyDown('c', 'KeyC', ctrl), 'windows').type, 'chord');
+  assert.deepEqual(keys.swallowed(), ['ControlLeft', 'KeyC']);
+  assert.equal(keys.down({ ...keyDown('c', 'KeyC', ctrl), repeat: true }, 'windows').type, 'ignore', 'autorepeat');
+  assert.equal(keys.up('KeyC'), true, 'C comes up swallowed');
+  // ⌃ still held, J pressed: a new chord, recorded.
+  assert.deepEqual(keys.down(keyDown('j', 'KeyJ', ctrl), 'windows'), { type: 'chord', chord: { modifiers: ['ctrl'], key: 'KeyJ' } });
+  assert.equal(keys.up('KeyJ'), true);
+  assert.equal(keys.up('ControlLeft'), true);
+  // Never-pressed modifiers aren't swallowed: Shift's first press previews.
+  assert.equal(keys.down(keyDown('Shift', 'ShiftLeft', { shiftKey: true }), 'windows').type, 'preview');
+  assert.equal(keys.up('ShiftLeft'), false);
+  // A key whose key-up went to another window: start forgets it once
+  // it's no longer down, and a blur forgets everything.
+  keys.down(keyDown('p', 'KeyP', ctrl), 'macos');
+  keys.reset();
+  assert.deepEqual(keys.swallowed(), []);
+  keys.track(keyDown('Control', 'ControlLeft', ctrl));
+  keys.down(keyDown('q', 'KeyQ', ctrl), 'linux');
+  keys.up('KeyQ');
+  keys.start();
+  assert.deepEqual(keys.swallowed(), ['ControlLeft'], 'still down, so still swallowed');
+  keys.up('ControlLeft');
+  assert.deepEqual(keys.down(keyDown('Escape', 'Escape'), 'linux'), { type: 'cancel' });
+});
+
+test('a modifier down then 3 s quiet shows the Nothing arrived hint', () => {
+  const keys = recorderKeys();
+  const step = keys.down(keyDown('Alt', 'AltLeft', { ctrlKey: true, altKey: true }), 'windows');
+  assert.equal(step.type, 'preview', 'the timer is left running, so waited becomes true after 3 s');
+  const bar = shortcutBar({ platform: 'windows', count: 2, recording: true, refusal: null, caution: null, waited: true, available: true, secureInput: false });
+  assert.equal(bar.hint, 'Nothing arrived? Another app or the system may already use that shortcut.');
 });
 
 test('the recorder previews the modifiers held, in each OS’s words', () => {
