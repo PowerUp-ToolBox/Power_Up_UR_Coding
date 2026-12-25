@@ -92,7 +92,8 @@ extension CoreBridge {
 // Every field by name, both ways, so a field added on one side and not the
 // other is a compile error in the memberwise initializer.
 
-fileprivate extension AppConfig {
+extension AppConfig {
+    /// The app's config from the core's record (every field by name).
     init(_ core: CoreAppConfig) {
         self.init(
             projectDir: core.projectDir,
@@ -117,6 +118,9 @@ fileprivate extension AppConfig {
             lightEnabled: core.lightEnabled,
             keyboardKeysEnabled: core.keyboardKeysEnabled,
             mediaKeysEnabled: core.mediaKeysEnabled,
+            keyboardShortcuts: core.keyboardShortcuts.map(RecordedShortcut.init),
+            keyboardShortcutsEnabled: core.keyboardShortcutsEnabled,
+            keyboardShortcutsNextID: core.keyboardShortcutsNextId,
             effort: core.effort,
             modelCycle: core.modelCycle,
             harnessKind: core.harnessKind,
@@ -139,6 +143,7 @@ fileprivate extension AppConfig {
         )
     }
 
+    /// The core's record of this config.
     var core: CoreAppConfig {
         CoreAppConfig(
             projectDir: projectDir,
@@ -163,6 +168,9 @@ fileprivate extension AppConfig {
             lightEnabled: lightEnabled,
             keyboardKeysEnabled: keyboardKeysEnabled,
             mediaKeysEnabled: mediaKeysEnabled,
+            keyboardShortcuts: keyboardShortcuts.map(\.core),
+            keyboardShortcutsEnabled: keyboardShortcutsEnabled,
+            keyboardShortcutsNextId: keyboardShortcutsNextID,
             effort: effort,
             modelCycle: modelCycle,
             harnessKind: harnessKind,

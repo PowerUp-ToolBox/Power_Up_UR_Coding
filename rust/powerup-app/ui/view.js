@@ -1024,7 +1024,7 @@ export const ACTION_GROUPS = [
   ['App', [['showWindow', 'Show Window'], ['none', 'None']]],
 ];
 
-export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys', 'media-keys': 'Media Keys' };
+export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys', 'media-keys': 'Media Keys', shortcuts: 'Shortcuts' };
 
 /** The editor's tab: the one picked, else the slot's controller's profile,
  * else the DualSense (macOS `MappingView.profile`). */
@@ -1228,7 +1228,7 @@ export function testPressInput(press) {
   };
 }
 
-const KEY_PROFILES = new Set(['keyboard', 'media-keys']);
+const KEY_PROFILES = new Set(['keyboard', 'media-keys', 'shortcuts']);
 
 /** Whether test mode has a control down (macOS `ViewLogic.isTestHeld`).
  * `down` holds hold ids: a key profile's control is `<profile>/<control>`;
@@ -1591,7 +1591,7 @@ export function shownProfiles(profiles, plugins, pickedId) {
  * `ViewLogic.settingsSections`, pinned by view/settings-sections.json).
  * The ids are what Ctrl+, remembers and what the drawer opens. */
 export const SETTINGS_SECTIONS = [
-  { id: 'devices', title: 'Devices', intro: 'PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys and media keys work beside the controller.' },
+  { id: 'devices', title: 'Devices', intro: 'PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys, media keys and your own shortcuts work beside the controller.' },
   { id: 'voice', title: 'Voice', intro: 'How PowerUp hears you and how it reads replies back.' },
   { id: 'input', title: 'Where Input Goes', intro: 'Choose what your presses and your voice drive.' },
   { id: 'feedback', title: 'Feedback', intro: 'How the controller tells you what is happening.' },
@@ -1645,16 +1645,17 @@ export function statusLine({ status, controllerName, isConnected, isDualSense, p
   return { line: `${chip.name}${words ? ` · ${words.line}` : ''} → ${target}`, dot, help: chip.help };
 }
 
-const KEY_PROFILE_IDS = ['keyboard', 'media-keys'];
+const KEY_PROFILE_IDS = ['keyboard', 'media-keys', 'shortcuts'];
 
 /** The header's device chips (DESIGN v2.72 A; macOS `ViewLogic.deviceChips`,
  * pinned by view/device-chips.json). A chip only picks which picture the
  * editor shows; it never changes the Controller slot. `profiles` is the
  * shown list (shownProfiles already left out the plugin-off ones), each
- * {id, displayName, inUse, connected, off, unavailable}: `inUse` is the
- * slot's controller using it, `connected` any connected controller using
- * it, `off` the keys' switch off, `unavailable` a desktop that can't
- * deliver the keys. The keys profiles work beside the slot, so they are
+ * {id, displayName, inUse, connected, off, unavailable, notSetUp}: `inUse`
+ * is the slot's controller using it, `connected` any connected controller
+ * using it, `off` the keys' switch off, `unavailable` a desktop that can't
+ * deliver the keys, `notSetUp` (Shortcuts only) none of its shortcuts has
+ * an action yet (DESIGN v2.74 E). The keys profiles work beside the slot, so they are
  * live while on. Only the in-use controller's chip carries the battery,
  * the whole gauge (`battery` is its input or null). `name` is the chip's
  * accessible label: the dot's state in words, so it isn't colour alone. */
@@ -1668,6 +1669,7 @@ export function deviceChips({ profiles, picked, battery }) {
     if (KEY_PROFILE_IDS.includes(profile.id)) {
       if (profile.unavailable) [dot, status] = ['off', 'Unavailable here'];
       else if (profile.off) [dot, status] = ['off', 'Off'];
+      else if (profile.notSetUp) [dot, status] = ['off', 'Not set up'];
       else [dot, status] = ['live', 'On'];
     } else if (profile.inUse) [dot, status] = ['live', 'In use'];
     else if (profile.connected) [dot, status] = ['idle', 'Connected, not in use'];
@@ -1700,7 +1702,107 @@ export function profileOff({ profileId, off, unavailable }) {
     if (unavailable) return { text: 'This desktop doesn’t let apps take the media keys, so they can’t be used here. They work on X11 and on Windows.', setting: null, button: null };
     if (off) return { text: 'Media keys are off, so these keys work as usual.', setting: 'mediaKeysEnabled', button: 'Turn On' };
   }
+  if (profileId === 'shortcuts') {
+    if (unavailable) return { text: SHORTCUTS_UNAVAILABLE_NOTICE, setting: null, button: null };
+    if (off) return { text: 'Your shortcuts are off, so other apps get those keys.', setting: 'keyboardShortcutsEnabled', button: 'Turn On' };
+  }
   return null;
+}
+
+// MARK: The Shortcuts device (ADR 0020, DESIGN v2.74 E and G)
+
+const SHORTCUTS_UNAVAILABLE = 'This desktop doesn’t let apps use shortcuts from the background.';
+const SHORTCUTS_UNAVAILABLE_NOTICE = 'This desktop doesn’t let apps use shortcuts from the background, so they can’t be used here.';
+
+/** The modifiers a shortcut needs, in each OS's words. */
+const SHORTCUT_COMMAND_WORDS = { macos: '⌃, ⌥ or ⌘', windows: 'Ctrl, Alt or Win', linux: 'Ctrl, Alt or Super' };
+
+/** The empty state's example per OS: one with no refusal and no caution
+ * (⌃⌥Space is the Input Sources shortcut on many Macs, and Ctrl+Alt with a
+ * letter is AltGr on Windows). */
+const SHORTCUT_EXAMPLE = { macos: '⌃⌥P', windows: 'Ctrl+Alt+F9', linux: 'Ctrl+Alt+P' };
+
+const SHORTCUT_OS_NAME = { macos: 'macOS', windows: 'Windows', linux: 'your desktop' };
+
+/** At most this many shortcuts (the core's MAX_SHORTCUTS). */
+export const MAX_SHORTCUTS = 12;
+
+/** A shortcut's status line and its button (macOS `ViewLogic.shortcutStatus`,
+ * pinned by view/shortcut-status.json). `label` is the chord's label, or
+ * the desktop's trigger once Wayland bound it; `winChord` says the chord
+ * holds Win (Windows' own Win chords fail as already registered). Null for
+ * a claim it doesn't know. */
+export function shortcutStatus({ claim, label, trigger, platform, winChord }) {
+  const line = (text, button = null) => ({ text, button });
+  switch (claim) {
+    case 'notMapped': return line(`Give it an action to turn it on. Until then other apps keep ${label}.`);
+    case 'off': return line(`Shortcuts are off. Turn them on to use ${label}.`);
+    case 'pending': return line('Turning it on…');
+    case 'asking': return line('Waiting for your desktop to confirm…');
+    case 'on': return line('On: works in any app.');
+    case 'taken':
+      return line(platform === 'windows' && winChord
+        ? `Couldn't claim ${label}: Windows keeps it, or another app uses it.`
+        : `Couldn't claim ${label}: another app uses it.`);
+    case 'failed': return line(`Couldn't claim ${label}: ${SHORTCUT_OS_NAME[platform] ?? SHORTCUT_OS_NAME.linux} refused it.`);
+    case 'desktop': return line(`On: your desktop set it to ${trigger}.`);
+    case 'unassigned': return line("Your desktop hasn't given it a key yet. Set one in your desktop's keyboard settings.");
+    case 'declined': return line("Your desktop didn't allow this shortcut. Ask Again shows its dialog again.", 'Ask Again');
+    case 'unsupported': return line("PowerUp can't use this shortcut on this computer. Record it again to pick another.");
+    case 'layout': return line(`Your keyboard layout has no key for ${label}, so it can't be claimed. Switch to a Latin layout, or record another.`);
+    default: return null;
+  }
+}
+
+/** The Shortcuts bar above the list (macOS `ViewLogic.shortcutBar`, pinned
+ * by view/shortcut-bar.json): the Record Shortcut button and its state, the
+ * help line, the empty state, a refusal while recording, the last caution,
+ * the "nothing arrived" hint after a few seconds with no key, and macOS's
+ * secure keyboard entry notice. */
+export function shortcutBar({ platform, count, recording, refusal, caution, waited, available, secureInput }) {
+  const words = SHORTCUT_COMMAND_WORDS[platform] ?? SHORTCUT_COMMAND_WORDS.linux;
+  const full = !recording && count >= MAX_SHORTCUTS;
+  let buttonHelp = null;
+  if (!available) buttonHelp = SHORTCUTS_UNAVAILABLE;
+  else if (full) buttonHelp = `PowerUp holds up to ${MAX_SHORTCUTS} shortcuts. Remove one to record another.`;
+  return {
+    button: recording ? 'Press your shortcut… (Esc cancels)' : 'Record Shortcut',
+    buttonDisabled: !available || full,
+    buttonHelp,
+    help: `Needs ${words}. Works in any app once it has an action.`,
+    empty: available && count === 0 && !recording
+      ? `No shortcuts yet. Record one, like ${SHORTCUT_EXAMPLE[platform] ?? SHORTCUT_EXAMPLE.linux}, then choose what it does.`
+      : null,
+    alert: recording && refusal ? refusal : null,
+    note: !recording && caution ? caution : null,
+    hint: recording && waited && !refusal ? 'Nothing arrived? Another app or the system may already use that shortcut.' : null,
+    notice: secureInput ? 'Secure keyboard entry is on in another app, so macOS may hold your shortcuts back until it ends.' : null,
+  };
+}
+
+/** The Selected button card's Shortcut fields (macOS `ViewLogic.shortcutCard`,
+ * pinned by view/shortcut-card.json). */
+export function shortcutCard({ label, name }) {
+  return {
+    title: name ?? label,
+    row: 'Shortcut',
+    rerecord: 'Record Again',
+    nameLabel: 'Name',
+    placeholder: label,
+    remove: 'Remove Shortcut',
+    removed: `Removed ${label}.`,
+  };
+}
+
+/** Settings → Devices' Keyboard Shortcuts row (macOS `ViewLogic.shortcutsRow`,
+ * pinned by view/shortcuts-row.json). */
+export function shortcutsRow({ recorded, on, enabled, available }) {
+  let text;
+  if (!available) text = SHORTCUTS_UNAVAILABLE;
+  else if (recorded === 0) text = 'None recorded yet.';
+  else if (!enabled) text = `${recorded} recorded, all off.`;
+  else text = `${recorded} recorded, ${on} on.`;
+  return { title: 'Keyboard Shortcuts', text, button: 'Show Shortcuts', disabled: !available };
 }
 
 const BUILT_IN_HELP = {

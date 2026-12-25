@@ -9,6 +9,7 @@ import {
   costChip, permissionBanner, effortChip, permissionChip, modeChip, controllerChip, meterFraction,
   mappingEditor, promptEditor, PROMPT_STARTERS, testPressLine, lastReplyCard, batteryGauge, replyLink,
   inlineMarkdown, statusLine, deviceChips, profileOff, actionHelp, settingsSections, pictureHint,
+  shortcutStatus, shortcutBar, shortcutCard, shortcutsRow,
 } from '../ui/view.js';
 
 const folder = fileURLToPath(new URL('../../../Tests/Fixtures/view/', import.meta.url));
@@ -39,6 +40,11 @@ const rules = {
   'action-help.json': (input) => actionHelp(input),
   'settings-sections.json': () => settingsSections(),
   'picture-hint.json': (input) => pictureHint(input),
+  // The Shortcuts device (DESIGN v2.74).
+  'shortcut-status.json': (input) => shortcutStatus(input),
+  'shortcut-bar.json': (input) => shortcutBar(input),
+  'shortcut-card.json': (input) => shortcutCard(input),
+  'shortcuts-row.json': (input) => shortcutsRow(input),
 };
 
 test('every view table has a rule here', () => {

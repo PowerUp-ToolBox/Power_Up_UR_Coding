@@ -17,7 +17,7 @@ import {
   registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
   harnessRows, ACP_AGENT_NAMES, ACP_HARNESS_NOTE,
   SETTINGS_SECTIONS, CONTROL_MODE_CARDS, PICTURE_HINT, pictureHint, statusLine, deviceChips, profileOff, actionHelp,
-  isCloseKey, modeChip, controllerChip,
+  isCloseKey, modeChip, controllerChip, shortcutBar, MAX_SHORTCUTS,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -506,6 +506,22 @@ test('test mode lights a key on its own profile and a pad only on the slot’s (
   assert.equal(isTestHeld('xbox', 'r2', 'dualsense', down), false, "the Xbox tab doesn't light for the DualSense");
   assert.equal(isTestHeld('dualsense', 'f13', 'dualsense', down), false, "a pad never matches a key's hold id");
   assert.equal(isTestHeld('dualsense', 'r2', 'dualsense', undefined), false);
+  // A shortcut's hold id is shortcuts/<control> (DESIGN v2.74 C).
+  assert.equal(isTestHeld('shortcuts', 'shortcut-1', 'dualsense', ['shortcuts/shortcut-1']), true);
+  assert.equal(isTestHeld('shortcuts', 'shortcut-2', 'dualsense', ['shortcuts/shortcut-1']), false);
+  assert.equal(isTestHeld('shortcuts', 'shortcut-1', 'dualsense', ['shortcut-1']), false, 'a raw id is a pad control, never a shortcut');
+});
+
+test('the Shortcuts chip sits after Media Keys and the bar caps the list at twelve (DESIGN v2.74)', () => {
+  assert.deepEqual(Object.keys(PROFILE_TABS).slice(-3), ['keyboard', 'media-keys', 'shortcuts']);
+  assert.equal(PROFILE_TABS.shortcuts, 'Shortcuts');
+  assert.equal(PROFILE_TABS.keyboard, 'Keys', 'the F13–F24 chip keeps its name');
+  assert.equal(MAX_SHORTCUTS, 12);
+  const at = (count) => shortcutBar({ platform: 'windows', count, recording: false, refusal: null, caution: null, waited: false, available: true, secureInput: false });
+  assert.equal(at(11).buttonDisabled, false);
+  assert.equal(at(12).buttonDisabled, true);
+  assert.equal(shortcutBar({ platform: 'beos', count: 0, recording: false, refusal: null, caution: null, waited: false, available: true, secureInput: false }).help,
+    'Needs Ctrl, Alt or Super. Works in any app once it has an action.', 'an unknown platform reads as Linux, as the core does');
 });
 
 test('test mode names the action in the menu’s words and says nothing is sent', () => {

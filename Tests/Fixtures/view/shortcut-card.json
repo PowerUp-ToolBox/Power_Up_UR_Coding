@@ -1,0 +1,42 @@
+{
+  "description": "The Selected button card's Shortcut fields (ADR 0020, DESIGN v2.74 E): its title (the name, else the chord), the Shortcut row with Record Again, the Name field (its placeholder the chord), Remove Shortcut, and the caption after removing it.",
+  "function": "ViewLogic.shortcutCard(label:name:) (Tauri: shortcutCard) — input {label, name}; expected {title, row, rerecord, nameLabel, placeholder, remove, removed}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testShortcutCardTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.74).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "an unnamed shortcut",
+      "input": {
+        "label": "⌃⌥P",
+        "name": null
+      },
+      "expected": {
+        "title": "⌃⌥P",
+        "row": "Shortcut",
+        "rerecord": "Record Again",
+        "nameLabel": "Name",
+        "placeholder": "⌃⌥P",
+        "remove": "Remove Shortcut",
+        "removed": "Removed ⌃⌥P."
+      },
+      "reason": "With no name the card is titled by the chord."
+    },
+    {
+      "name": "a named shortcut",
+      "input": {
+        "label": "Ctrl+Alt+F9",
+        "name": "Talk"
+      },
+      "expected": {
+        "title": "Talk",
+        "row": "Shortcut",
+        "rerecord": "Record Again",
+        "nameLabel": "Name",
+        "placeholder": "Ctrl+Alt+F9",
+        "remove": "Remove Shortcut",
+        "removed": "Removed Ctrl+Alt+F9."
+      },
+      "reason": "The name titles the card; the chord stays in its row and the name field's placeholder."
+    }
+  ]
+}

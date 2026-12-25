@@ -54,6 +54,11 @@ use powerup_core::session::{
     ConfigChange, HarnessSnapshot, HookEvent, PendingPermission, RemoteKey, SessionContext,
     SessionEffect, SessionMachine, SessionSettings, TranscriptKind,
 };
+use powerup_core::shortcuts::{
+    add_shortcut, chord_label, config_claim, display_name, modifier_names, modifiers_from_names,
+    remove_shortcut, rename_shortcut, rerecord_shortcut, Chord, ShortcutClaim, ShortcutHost,
+    ShortcutOs, ShortcutRefusal, MAX_SHORTCUTS, SHORTCUTS_PROFILE_ID,
+};
 use powerup_core::slots::{connection_identity, select_active_controller, ConnectedController};
 use powerup_core::speech::{spoken_reply, summary_prompt, usable_summary, wants_summary};
 use powerup_core::status::{derived_is_working, derived_status, model_chip_label, AppStatus};
@@ -349,6 +354,7 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
         Setting::HapticsEnabled(on) => config.haptics_enabled = on,
         Setting::KeyboardKeysEnabled(on) => config.keyboard_keys_enabled = on,
         Setting::MediaKeysEnabled(on) => config.media_keys_enabled = on,
+        Setting::KeyboardShortcutsEnabled(on) => config.keyboard_shortcuts_enabled = on,
         Setting::LightEnabled(on) => config.light_enabled = on,
         Setting::ControlMode(mode) if CONTROL_MODES.contains(&mode.as_str()) => {
             config.control_mode = mode
@@ -577,6 +583,11 @@ pub struct Runtime<
     link_due: Option<String>,
     /// The keys the shell wanted and couldn't take (DESIGN v2.62 B).
     keys_taken: Vec<String>,
+    /// The Shortcuts device (DESIGN v2.74): recording now (the id recorded
+    /// again, `""` for a new one), and each shortcut's claim as the shell
+    /// last reported it.
+    shortcut_recording: Option<String>,
+    shortcut_claims: BTreeMap<String, ShortcutClaim>,
     /// The controller in the Controller slot.
     slot: Option<String>,
     /// The devices protocol clients registered, by connection (DESIGN
@@ -764,6 +775,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             profiles_folder_problem: None,
             link_due: None,
             keys_taken: Vec::new(),
+            shortcut_recording: None,
+            shortcut_claims: BTreeMap::new(),
             slot: None,
             registered: BTreeMap::new(),
             registration_order: 0,
@@ -898,6 +911,117 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
         self.keys_taken = ids;
         vec![UiEvent::SettingsChanged]
+    }
+
+    // MARK: The Shortcuts device (ADR 0020, DESIGN v2.74)
+
+    /// Shortcuts can work here: anywhere but a Wayland desktop with no
+    /// GlobalShortcuts portal.
+    pub fn shortcuts_available(&self) -> bool {
+        self.keys_path() != Some(powerup_platform_linux::KeysPath::Unavailable)
+    }
+
+    /// The Wayland GlobalShortcuts portal binds the shortcuts here.
+    pub fn shortcuts_portal(&self) -> bool {
+        self.keys_path() == Some(powerup_platform_linux::KeysPath::Portal)
+    }
+
+    /// Recording now: the id recorded again, `""` for a new one.
+    pub fn shortcut_recording(&self) -> Option<&str> {
+        self.shortcut_recording.as_deref()
+    }
+
+    /// The shell's report of each shortcut's claim, by id. Settings
+    /// changes only when the reports do.
+    pub fn set_shortcut_claims(&mut self, claims: BTreeMap<String, ShortcutClaim>) -> Vec<UiEvent> {
+        if claims == self.shortcut_claims {
+            return Vec::new();
+        }
+        self.shortcut_claims = claims;
+        vec![UiEvent::SettingsChanged]
+    }
+
+    /// A chord the window heard while recording, checked by the core: a
+    /// new shortcut, or a new chord for `id`. A refusal keeps recording on.
+    fn record_shortcut(
+        &mut self,
+        id: Option<&str>,
+        modifiers: &[String],
+        key: String,
+        out: &mut Vec<UiEvent>,
+    ) {
+        let os = ShortcutOs::current();
+        let Some(modifiers) = modifiers_from_names(modifiers) else {
+            out.push(UiEvent::ShortcutRefused {
+                text: ShortcutRefusal::UnknownKey.text(os),
+            });
+            return;
+        };
+        let chord = Chord { modifiers, key };
+        let host = ShortcutHost::on(os);
+        let result = match id {
+            None => add_shortcut(&self.config, chord, &host),
+            Some(id) => rerecord_shortcut(&self.config, id, chord, &host),
+        };
+        match result {
+            Ok(change) => {
+                self.config = change.config;
+                self.shortcut_recording = None;
+                // A new chord is a new claim.
+                self.shortcut_claims.remove(&change.id);
+                self.save_config(out);
+                out.push(UiEvent::ShortcutRecorded {
+                    id: change.id,
+                    caution: change.caution,
+                });
+                out.push(UiEvent::SettingsChanged);
+            }
+            Err(refusal) => out.push(UiEvent::ShortcutRefused {
+                text: refusal.text(os),
+            }),
+        }
+    }
+
+    /// Settings' and the editor's view of the shortcuts: a claim the
+    /// config decides first, then the shell's report, else `pending`.
+    fn shortcuts_view(&self) -> crate::ipc::UiShortcuts {
+        let os = ShortcutOs::current();
+        let portal = self.shortcuts_portal();
+        let items = self
+            .config
+            .keyboard_shortcuts
+            .iter()
+            .map(|shortcut| {
+                let claim = config_claim(&self.config, shortcut, os, portal)
+                    .or_else(|| self.shortcut_claims.get(&shortcut.id).cloned())
+                    .unwrap_or(ShortcutClaim::Pending);
+                crate::ipc::UiShortcut {
+                    id: shortcut.id.clone(),
+                    name: shortcut.name.clone(),
+                    label: chord_label(&shortcut.chord, os),
+                    display_name: display_name(shortcut, os),
+                    modifiers: modifier_names(&shortcut.chord.modifiers)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    key: shortcut.chord.key.clone(),
+                    claim: claim.name().to_owned(),
+                    trigger: claim.trigger().map(str::to_owned),
+                    mapped: resolve_action_or_default(
+                        &self.config.device_mappings,
+                        SHORTCUTS_PROFILE_ID,
+                        &shortcut.id,
+                    ) != Action::None,
+                }
+            })
+            .collect();
+        crate::ipc::UiShortcuts {
+            available: self.shortcuts_available(),
+            enabled: self.config.keyboard_shortcuts_enabled,
+            recording: self.shortcut_recording.clone(),
+            max: MAX_SHORTCUTS,
+            items,
+        }
     }
 
     fn media_key_action(&self, control: &str) -> Action {
@@ -1289,6 +1413,49 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 reset_mapping(&mut self.config, &profile);
                 self.save_config(&mut out);
                 out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
+            UiCommand::SetShortcutRecording { on, id } => {
+                let recording = on.then(|| id.unwrap_or_default());
+                if recording != self.shortcut_recording {
+                    self.shortcut_recording = recording;
+                    out.push(UiEvent::SettingsChanged);
+                }
+                Vec::new()
+            }
+            UiCommand::AddShortcut { modifiers, key } => {
+                self.record_shortcut(None, &modifiers, key, &mut out);
+                Vec::new()
+            }
+            UiCommand::RerecordShortcut { id, modifiers, key } => {
+                self.record_shortcut(Some(&id), &modifiers, key, &mut out);
+                Vec::new()
+            }
+            UiCommand::RenameShortcut { id, name } => {
+                self.config = rename_shortcut(&self.config, &id, name.as_deref());
+                self.save_config(&mut out);
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
+            UiCommand::RemoveShortcut { id } => {
+                self.config = remove_shortcut(&self.config, &id);
+                self.shortcut_claims.remove(&id);
+                if self.shortcut_recording.as_deref() == Some(id.as_str()) {
+                    self.shortcut_recording = None;
+                }
+                self.save_config(&mut out);
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
+            UiCommand::AskShortcutsAgain => {
+                // A declined bind reads as asked for again; the shell binds
+                // on its next sync.
+                let before = self.shortcut_claims.len();
+                self.shortcut_claims
+                    .retain(|_, claim| *claim != ShortcutClaim::Declined);
+                if self.shortcut_claims.len() != before {
+                    out.push(UiEvent::SettingsChanged);
+                }
                 Vec::new()
             }
             UiCommand::SetDeviceTrust { profile, trusted } => {
@@ -3171,6 +3338,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             light_enabled: config.light_enabled,
             keyboard_keys_enabled: config.keyboard_keys_enabled,
             media_keys_enabled: config.media_keys_enabled,
+            keyboard_shortcuts_enabled: config.keyboard_shortcuts_enabled,
             control_mode: config.control_mode.clone(),
             remote_target_kind: config.remote_target_kind.clone(),
             remote_auto_submit: config.remote_auto_submit,
@@ -3274,6 +3442,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             keys_taken: self.keys_taken.clone(),
             registered_devices: self.registered_device_rows(),
             remote: self.remote_view(),
+            shortcuts: self.shortcuts_view(),
         }
     }
 

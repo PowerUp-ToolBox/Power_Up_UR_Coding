@@ -1,0 +1,1025 @@
+{
+  "description": "Whether a chord may be recorded on the Shortcuts device, and the caution shown with one that may (ADR 0020, DESIGN v2.74 B). The checks run in order and the first that fails decides: Escape; a key outside the table, or not on this OS; no ctrl, alt or meta (Shift alone is not enough); macOS ⌥ or ⌥⇧ alone; Windows F12; Windows Ctrl+Alt on a letter, digit or punctuation key without Win (AltGr); a chord already recorded; PowerUp's own shortcuts; the system's (macOS: the live symbolic hot keys when given, else the usual ones, plus the menu standards); the everyday editing shortcuts; the terminal's ⌃C and ⌃D. The caution, first match: Windows Ctrl+Alt+Space; the primary modifier alone (⌘ or ⌘⇧ on macOS, Ctrl or Ctrl+Shift elsewhere); macOS ⌃ or ⌃⇧; a Win chord; a Super chord; macOS ⌃⌥ while VoiceOver is on. The words are the recorder's, exactly.",
+  "function": "shortcuts::check_shortcut (Swift: CoreBridge.shortcutCheck) — input {os, modifiers, key, existing?: [{id, modifiers, key, name?}], exceptId?, systemChords?: [{modifiers, key}] (absent: the core's fallback list), voiceOver?}; expected {refusal: the refusal kind or null, text: its words or null, caution: the caution or null}",
+  "verifiedBy": "rust/powerup-core/tests/shortcuts.rs shortcut_check_cases and Tests/PowerUpTests/ShortcutFixtureTests.swift testShortcutCheckTable (through the bridge).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "no modifier on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [],
+        "key": "KeyA"
+      },
+      "expected": {
+        "refusal": "noModifier",
+        "text": "A shortcut needs ⌃, ⌥ or ⌘, so plain typing never sets it off.",
+        "caution": null
+      },
+      "reason": "Plain typing is never captured."
+    },
+    {
+      "name": "no modifier on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [],
+        "key": "KeyA"
+      },
+      "expected": {
+        "refusal": "noModifier",
+        "text": "A shortcut needs Ctrl, Alt or Win, so plain typing never sets it off.",
+        "caution": null
+      },
+      "reason": "The words follow the OS."
+    },
+    {
+      "name": "Shift alone on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "shift"
+        ],
+        "key": "KeyA"
+      },
+      "expected": {
+        "refusal": "shiftOnly",
+        "text": "Shift alone isn't enough: add Ctrl, Alt or Super.",
+        "caution": null
+      },
+      "reason": "Shift alone would capture capitals."
+    },
+    {
+      "name": "Shift alone on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "shift"
+        ],
+        "key": "F5"
+      },
+      "expected": {
+        "refusal": "shiftOnly",
+        "text": "Shift alone isn't enough: add ⌃, ⌥ or ⌘.",
+        "caution": null
+      },
+      "reason": "Shift alone is never enough, even on an F-key."
+    },
+    {
+      "name": "Option alone on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "alt"
+        ],
+        "key": "Space"
+      },
+      "expected": {
+        "refusal": "macOptionOnly",
+        "text": "macOS doesn't let apps use ⌥ alone or ⌥⇧ for a shortcut. Add ⌃ or ⌘.",
+        "caution": null
+      },
+      "reason": "macOS 15 stopped apps registering ⌥-only hot keys."
+    },
+    {
+      "name": "Option-Shift on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "alt",
+          "shift"
+        ],
+        "key": "KeyP"
+      },
+      "expected": {
+        "refusal": "macOptionOnly",
+        "text": "macOS doesn't let apps use ⌥ alone or ⌥⇧ for a shortcut. Add ⌃ or ⌘.",
+        "caution": null
+      },
+      "reason": "⌥⇧ is refused with ⌥."
+    },
+    {
+      "name": "Alt alone on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "alt"
+        ],
+        "key": "KeyP"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "Only macOS refuses Alt alone."
+    },
+    {
+      "name": "Escape",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "Escape"
+      },
+      "expected": {
+        "refusal": "escape",
+        "text": "Escape cancels recording, so it can't be part of a shortcut.",
+        "caution": null
+      },
+      "reason": "Escape cancels the recorder; this is its safety net."
+    },
+    {
+      "name": "a key outside the table",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "NumpadEnter"
+      },
+      "expected": {
+        "refusal": "unknownKey",
+        "text": "PowerUp can't use that key in a shortcut. Try a letter, a number, Space or an F-key.",
+        "caution": null
+      },
+      "reason": "The numeric keypad isn't in the table."
+    },
+    {
+      "name": "F21 on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "F21"
+      },
+      "expected": {
+        "refusal": "notOnThisOs",
+        "text": "This key can't be used on this computer.",
+        "caution": null
+      },
+      "reason": "macOS has no F21–F24."
+    },
+    {
+      "name": "F21 on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "F21"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "Windows has F21–F24."
+    },
+    {
+      "name": "Insert on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Insert"
+      },
+      "expected": {
+        "refusal": "notOnThisOs",
+        "text": "This key can't be used on this computer.",
+        "caution": null
+      },
+      "reason": "macOS has no Insert key."
+    },
+    {
+      "name": "F12 on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "F12"
+      },
+      "expected": {
+        "refusal": "windowsF12",
+        "text": "Windows keeps F12 for debuggers, so it can't be part of a shortcut.",
+        "caution": null
+      },
+      "reason": "RegisterHotKey's documentation reserves F12 for the debugger."
+    },
+    {
+      "name": "F12 on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "alt",
+          "shift"
+        ],
+        "key": "F12"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "Only Windows keeps F12."
+    },
+    {
+      "name": "Ctrl+Alt on a letter on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyQ"
+      },
+      "expected": {
+        "refusal": "altGr",
+        "text": "Ctrl+Alt+Q is also AltGr+Q on Windows, which types characters like @ and € on many keyboards. Add Win, or pick another.",
+        "caution": null
+      },
+      "reason": "Windows reads AltGr as Ctrl+Alt, so the hot key would swallow @ on a German keyboard."
+    },
+    {
+      "name": "Ctrl+Alt+Shift on a digit on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt",
+          "shift"
+        ],
+        "key": "Digit2"
+      },
+      "expected": {
+        "refusal": "altGr",
+        "text": "Ctrl+Alt+Shift+2 is also AltGr+2 on Windows, which types characters like @ and € on many keyboards. Add Win, or pick another.",
+        "caution": null
+      },
+      "reason": "Shift doesn't change AltGr; digits are character keys."
+    },
+    {
+      "name": "Ctrl+Alt+Win on a letter on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt",
+          "meta"
+        ],
+        "key": "KeyQ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Windows keeps many Win shortcuts. If it keeps this one, PowerUp says so."
+      },
+      "reason": "Win makes it not AltGr; a Win chord gets its caution."
+    },
+    {
+      "name": "Ctrl+Alt+Space on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Space"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Ctrl+Alt+Space is also AltGr+Space on Windows. While PowerUp holds it, AltGr+Space won't type."
+      },
+      "reason": "Space is not a character key, so it is allowed, with a caution."
+    },
+    {
+      "name": "the Windows example",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "F9"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "Ctrl+Alt+F9 is the empty state's example on Windows: no refusal, no caution."
+    },
+    {
+      "name": "the Linux example",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyP"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "Ctrl+Alt+P is the empty state's example on Linux."
+    },
+    {
+      "name": "the macOS example",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyP"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "⌃⌥P is the empty state's example on macOS."
+    },
+    {
+      "name": "Ctrl+Alt on a letter on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyQ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "X11 and Wayland keep AltGr apart from Ctrl+Alt."
+    },
+    {
+      "name": "a chord already recorded, named",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyP",
+        "existing": [
+          {
+            "id": "shortcut-1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyP",
+            "name": "Talk"
+          }
+        ]
+      },
+      "expected": {
+        "refusal": "duplicate",
+        "text": "⌃⌥P is already recorded as “Talk”.",
+        "caution": null
+      },
+      "reason": "The same chord twice would be ambiguous; the other shortcut is named."
+    },
+    {
+      "name": "a chord already recorded, unnamed",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "alt",
+          "ctrl"
+        ],
+        "key": "KeyP",
+        "existing": [
+          {
+            "id": "shortcut-1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyP"
+          }
+        ]
+      },
+      "expected": {
+        "refusal": "duplicate",
+        "text": "Ctrl+Alt+P is already recorded.",
+        "caution": null
+      },
+      "reason": "Modifier order doesn't make a different chord."
+    },
+    {
+      "name": "re-recording a shortcut to its own chord",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyP",
+        "existing": [
+          {
+            "id": "shortcut-1",
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "KeyP"
+          }
+        ],
+        "exceptId": "shortcut-1"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "The shortcut being re-recorded is left out of the duplicate check."
+    },
+    {
+      "name": "PowerUp's Dictate on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyD"
+      },
+      "expected": {
+        "refusal": "powerUpShortcut",
+        "text": "⌘D is PowerUp's own shortcut (Dictate). Pick another.",
+        "caution": null
+      },
+      "reason": "A global hot key would take ⌘D from PowerUp's own window."
+    },
+    {
+      "name": "PowerUp's Talk on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "shift",
+          "meta"
+        ],
+        "key": "KeyD"
+      },
+      "expected": {
+        "refusal": "powerUpShortcut",
+        "text": "⇧⌘D is PowerUp's own shortcut (Talk). Pick another.",
+        "caution": null
+      },
+      "reason": "⇧⌘D is Talk."
+    },
+    {
+      "name": "PowerUp's Talk on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "shift"
+        ],
+        "key": "KeyD"
+      },
+      "expected": {
+        "refusal": "powerUpShortcut",
+        "text": "Ctrl+Shift+D is PowerUp's own shortcut (Talk). Pick another.",
+        "caution": null
+      },
+      "reason": "Windows and Linux use Ctrl for ⌘."
+    },
+    {
+      "name": "PowerUp's Settings on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "Comma"
+      },
+      "expected": {
+        "refusal": "powerUpShortcut",
+        "text": "Ctrl+, is PowerUp's own shortcut (Settings). Pick another.",
+        "caution": null
+      },
+      "reason": "Ctrl+, opens the settings drawer."
+    },
+    {
+      "name": "Send on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "Enter"
+      },
+      "expected": {
+        "refusal": "powerUpShortcut",
+        "text": "⌘↩ is PowerUp's own shortcut (Send). Pick another.",
+        "caution": null
+      },
+      "reason": "⌘↩ sends the prompt box."
+    },
+    {
+      "name": "Quit on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyQ"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "⌘Q belongs to macOS. Pick another.",
+        "caution": null
+      },
+      "reason": "The menu standards are always refused."
+    },
+    {
+      "name": "⌃⌥Space with no live list",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Space"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "⌃⌥Space belongs to macOS. Pick another.",
+        "caution": null
+      },
+      "reason": "Without a live list the usual symbolic hot keys are refused; ⌃⌥Space selects the next input source."
+    },
+    {
+      "name": "⌃⌥Space when the live list doesn't have it",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Space",
+        "systemChords": []
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "The live list replaces the fallback: that input source shortcut is off."
+    },
+    {
+      "name": "⌃⌥Space when the live list has it",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Space",
+        "systemChords": [
+          {
+            "modifiers": [
+              "ctrl",
+              "alt"
+            ],
+            "key": "Space"
+          }
+        ]
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "⌃⌥Space is a macOS shortcut that's on in System Settings › Keyboard › Keyboard Shortcuts. Turn it off there, or pick another.",
+        "caution": null
+      },
+      "reason": "A live hit says where to turn it off."
+    },
+    {
+      "name": "⌘Space when the live list doesn't have it",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "Space",
+        "systemChords": []
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Many apps use ⌘Space. While PowerUp holds it, they won't get it."
+      },
+      "reason": "Spotlight's shortcut turned off frees ⌘Space; a ⌘-only chord gets the caution."
+    },
+    {
+      "name": "⌘W with a live list",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyW",
+        "systemChords": []
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "⌘W belongs to macOS. Pick another.",
+        "caution": null
+      },
+      "reason": "The menu standards stay refused with a live list."
+    },
+    {
+      "name": "a Space shortcut with no live list",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "Digit1"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "⌃1 belongs to macOS. Pick another.",
+        "caution": null
+      },
+      "reason": "⌃1–⌃9 switch Spaces when turned on."
+    },
+    {
+      "name": "Alt+Tab on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "alt"
+        ],
+        "key": "Tab"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "Alt+Tab belongs to Windows. Pick another.",
+        "caution": null
+      },
+      "reason": "Windows keeps Alt+Tab."
+    },
+    {
+      "name": "Ctrl+Alt+Tab on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Tab"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "Ctrl+Alt+Tab belongs to Windows. Pick another.",
+        "caution": null
+      },
+      "reason": "Ctrl+Alt+Tab is Windows' sticky task switcher."
+    },
+    {
+      "name": "Win+L on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyL"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "Win+L belongs to Windows. Pick another.",
+        "caution": null
+      },
+      "reason": "Win+L locks the PC."
+    },
+    {
+      "name": "Ctrl+Alt+Delete on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Delete"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "Ctrl+Alt+Delete belongs to Windows. Pick another.",
+        "caution": null
+      },
+      "reason": "The secure attention sequence."
+    },
+    {
+      "name": "a console switch on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "F3"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "Ctrl+Alt+F3 belongs to your desktop. Pick another.",
+        "caution": null
+      },
+      "reason": "Ctrl+Alt+F1–F12 switch consoles."
+    },
+    {
+      "name": "Super+L on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyL"
+      },
+      "expected": {
+        "refusal": "systemShortcut",
+        "text": "Super+L belongs to your desktop. Pick another.",
+        "caution": null
+      },
+      "reason": "Super+L locks the screen."
+    },
+    {
+      "name": "Copy on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyC"
+      },
+      "expected": {
+        "refusal": "everydayShortcut",
+        "text": "⌘C is Copy in every app. Pick another.",
+        "caution": null
+      },
+      "reason": "The everyday editing shortcuts are refused."
+    },
+    {
+      "name": "Redo on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyY"
+      },
+      "expected": {
+        "refusal": "everydayShortcut",
+        "text": "Ctrl+Y is Redo in every app. Pick another.",
+        "caution": null
+      },
+      "reason": "Ctrl+Y is Redo."
+    },
+    {
+      "name": "Copy on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyC"
+      },
+      "expected": {
+        "refusal": "everydayShortcut",
+        "text": "Ctrl+C is Copy in every app. Pick another.",
+        "caution": null
+      },
+      "reason": "On Windows and Linux Ctrl+C is Copy before it is the terminal's."
+    },
+    {
+      "name": "⌃C on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyC"
+      },
+      "expected": {
+        "refusal": "terminalShortcut",
+        "text": "⌃C stops what's running in a terminal and in Claude Code. Pick another.",
+        "caution": null
+      },
+      "reason": "PowerUp drives Claude Code in a terminal, where ⌃C interrupts."
+    },
+    {
+      "name": "⌃D on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyD"
+      },
+      "expected": {
+        "refusal": "terminalShortcut",
+        "text": "⌃D ends the session in a terminal and in Claude Code. Pick another.",
+        "caution": null
+      },
+      "reason": "⌃D ends a shell or Claude Code."
+    },
+    {
+      "name": "Ctrl+D on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyD"
+      },
+      "expected": {
+        "refusal": "powerUpShortcut",
+        "text": "Ctrl+D is PowerUp's own shortcut (Dictate). Pick another.",
+        "caution": null
+      },
+      "reason": "Ctrl+D is PowerUp's Dictate on Windows and Linux."
+    },
+    {
+      "name": "⌘ alone",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyJ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Many apps use ⌘J. While PowerUp holds it, they won't get it."
+      },
+      "reason": "A ⌘-only chord is allowed with a caution."
+    },
+    {
+      "name": "⌘⇧",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "shift",
+          "meta"
+        ],
+        "key": "KeyJ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Many apps use ⇧⌘J. While PowerUp holds it, they won't get it."
+      },
+      "reason": "⌘⇧ counts as the primary modifier alone."
+    },
+    {
+      "name": "Ctrl alone on Linux",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyJ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Many apps use Ctrl+J. While PowerUp holds it, they won't get it."
+      },
+      "reason": "Ctrl is the primary modifier on Linux."
+    },
+    {
+      "name": "Ctrl+Shift on Windows",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "ctrl",
+          "shift"
+        ],
+        "key": "KeyJ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Many apps use Ctrl+Shift+J. While PowerUp holds it, they won't get it."
+      },
+      "reason": "Ctrl+Shift counts as the primary modifier alone."
+    },
+    {
+      "name": "⌃ alone on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "KeyR"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Terminals and Claude Code use ⌃ keys like ⌃R. While PowerUp holds it, they won't get it."
+      },
+      "reason": "⌃R searches Claude Code's history; ⌃ chords are cautioned, not refused."
+    },
+    {
+      "name": "⌃⇧ on macOS",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "shift"
+        ],
+        "key": "KeyR"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Terminals and Claude Code use ⌃ keys like ⌃⇧R. While PowerUp holds it, they won't get it."
+      },
+      "reason": "⌃⇧ is cautioned like ⌃."
+    },
+    {
+      "name": "a Win chord",
+      "input": {
+        "os": "windows",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyJ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Windows keeps many Win shortcuts. If it keeps this one, PowerUp says so."
+      },
+      "reason": "Windows reserves Win combinations it may refuse."
+    },
+    {
+      "name": "a Super chord",
+      "input": {
+        "os": "linux",
+        "modifiers": [
+          "meta"
+        ],
+        "key": "KeyJ"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "Your desktop uses many Super shortcuts. If it keeps this one, PowerUp says so."
+      },
+      "reason": "GNOME and KDE use many Super chords."
+    },
+    {
+      "name": "⌃⌥ with VoiceOver on",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "KeyP",
+        "voiceOver": true
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": "VoiceOver is on and uses ⌃⌥ with other keys, so ⌃⌥P may not reach PowerUp while it runs."
+      },
+      "reason": "VoiceOver takes ⌃⌥ chords first."
+    },
+    {
+      "name": "⌃⌥⌘",
+      "input": {
+        "os": "macos",
+        "modifiers": [
+          "ctrl",
+          "alt",
+          "meta"
+        ],
+        "key": "KeyP"
+      },
+      "expected": {
+        "refusal": null,
+        "text": null,
+        "caution": null
+      },
+      "reason": "Three modifiers: no caution."
+    }
+  ]
+}

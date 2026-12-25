@@ -12,7 +12,8 @@ the docs). Implementation detail belongs in DESIGN.md and the ADRs, not here.
 **Device**:
 Any physical or virtual input source a person uses to drive PowerUp: a gamepad,
 a foot pedal, a macropad, a headset, a phone, a protocol client. The host
-computer's own keyboard and mouse are not a device: they always work and are
+computer's own keyboard is a device only for the shortcuts a person records
+on it (Shortcuts, ADR 0020); otherwise it and the mouse always work and are
 never selected or ignored.
 _Avoid_: controller (as the umbrella), input, peripheral
 
@@ -91,6 +92,17 @@ One thing on a device a person can press, hold, move, or hit: a button, a
 trigger, a stick axis, a key, a pedal. Identified by a stable string id within
 its profile.
 _Avoid_: button (as the general term), input, key (as the general term)
+
+**Shortcut**:
+A key combination a person records on the Shortcuts device (ADR 0020): ⌃, ⌥
+or ⌘ (Ctrl, Alt or Win/Super) with one key. Each is a control with a stable
+id (`shortcut-<n>`) and an action, works from any app, and has a press and a
+release, so it can be held. PowerUp takes it from other apps only while it
+has an action and the Shortcuts switch is on (on Wayland, while it is
+recorded). The fixed window shortcuts (⇧⌘D, ⌘↩, …) are not shortcuts in this
+sense.
+_Avoid_: hotkey (except for the OS service), keybinding, macro, chord (in
+user-facing text)
 
 **Phase**:
 Whether a control just began (pressed) or ended (released).

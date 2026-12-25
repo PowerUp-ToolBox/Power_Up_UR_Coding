@@ -352,8 +352,10 @@ struct EditorProfiles {
 
     init(controller: ControllerService, config: AppConfig, picked: String?) {
         let active = controller.active?.profileID
-        var ids = ViewLogic.shownMappingProfiles(ViewLogic.profileTabs.map(\.id), keep: [active, picked],
-                                                 config: config)
+        // The Shortcuts chip waits for its editor (ADR 0020); until then
+        // the Mac editor lists the other tabs.
+        let tabs = ViewLogic.profileTabs.map(\.id).filter { $0 != DeviceProfile.shortcutsID }
+        var ids = ViewLogic.shownMappingProfiles(tabs, keep: [active, picked], config: config)
         // A registered device in the slot gets its own chip.
         if let active, !ViewLogic.profileTabs.contains(where: { $0.id == active }) {
             ids.append(active)

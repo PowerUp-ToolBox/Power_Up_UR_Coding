@@ -185,6 +185,9 @@ struct DeviceProfile: Codable, Equatable, Identifiable {
     static let genericGamepadID = "generic-gamepad"
     static let keyboardID = "keyboard"
     static let mediaKeysID = "media-keys"
+    /// The Shortcuts device (ADR 0020): its controls are the shortcuts the
+    /// person records, so it is not a built-in profile and has no picture.
+    static let shortcutsID = "shortcuts"
 
     /// The built-in gamepad profiles, DualSense first: what a controller in
     /// the Controller slot can be.
@@ -256,6 +259,21 @@ extension ControlDescriptor {
 /// controlId → action; stored per profile id in `AppConfig.deviceMappings`.
 typealias DeviceMapping = [String: Action]
 
+/// One shortcut recorded on the Shortcuts device (ADR 0020, DESIGN v2.74):
+/// a control whose id stays across a rename and a re-record. The rules
+/// (labels, the check, the list edits) are the core's, through
+/// `CoreBridgeShortcuts.swift`. Not `KeyboardShortcut`, which is SwiftUI's.
+struct RecordedShortcut: Equatable, Hashable, Identifiable {
+    var id: String
+    var name: String?
+    /// `ctrl`, `alt`, `shift`, `meta`, in that order.
+    var modifiers: [String]
+    /// The key's W3C `KeyboardEvent.code` (`KeyP`, `Space`, `F5`).
+    var key: String
+    /// Goes up on each re-record to a new chord.
+    var generation: UInt32 = 1
+}
+
 // MARK: - AppConfig
 
 struct AppConfig: Equatable {
@@ -290,6 +308,14 @@ struct AppConfig: Equatable {
     var keyboardKeysEnabled: Bool = false
     /// The media keys, taken from other apps while on; off by default.
     var mediaKeysEnabled: Bool = false
+    /// The Shortcuts device's recorded shortcuts, in recording order (ADR
+    /// 0020, DESIGN v2.74 A); written only when not empty.
+    var keyboardShortcuts: [RecordedShortcut] = []
+    /// The Shortcuts switch; on by default, written only when off.
+    var keyboardShortcutsEnabled: Bool = true
+    /// The n the next shortcut id may start from (`shortcut-<n>`), so an id
+    /// is never reused; written only when above 1.
+    var keyboardShortcutsNextID: UInt32 = 1
     var effort: String                    // "default" (omit the flag) | "low" | "medium" | "high" | "xhigh"
     var modelCycle: [String]              // aliases the Cycle Model button steps through
 
