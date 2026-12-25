@@ -1198,10 +1198,15 @@ private struct SelectedControlEditor: View {
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 10) {
-                    Image(systemName: Theme.symbol(for: control, profileID: profileID))
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Theme.accentText)
-                        .accessibilityHidden(true)
+                    // A shortcut's name is often its chord (⌃⌥P); a ⌘-shaped
+                    // glyph in front would read as part of it (⌘⌃⌥P), so a
+                    // shortcut shows its name alone, as the Tauri card does.
+                    if shortcut == nil {
+                        Image(systemName: Theme.symbol(for: control, profileID: profileID))
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Theme.accentText)
+                            .accessibilityHidden(true)
+                    }
                     Text(control.displayName)
                         .font(Theme.Fonts.controlName)
                         .foregroundStyle(Theme.text)
