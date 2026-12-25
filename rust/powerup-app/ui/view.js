@@ -1805,6 +1805,120 @@ export function shortcutsRow({ recorded, on, enabled, available }) {
   return { title: 'Keyboard Shortcuts', text, button: 'Show Shortcuts', disabled: !available };
 }
 
+// MARK: The Shortcuts recorder and list (the Tauri app's own rules)
+
+/** Each modifier's keycap per OS, in the core's order (ctrl, alt, shift,
+ * meta), as `chord_label` writes them. */
+const SHORTCUT_MODIFIER_CAPS = {
+  macos: { ctrl: '⌃', alt: '⌥', shift: '⇧', meta: '⌘' },
+  windows: { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Win' },
+  linux: { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Super' },
+};
+const SHORTCUT_MODIFIER_ORDER = ['ctrl', 'alt', 'shift', 'meta'];
+
+/** The keys that are only modifiers (or locks): pressing one while
+ * recording updates the preview, never ends it. */
+const MODIFIER_ONLY = new Set(['Control', 'Alt', 'Shift', 'Meta', 'OS', 'Super', 'Hyper', 'AltGraph', 'CapsLock', 'NumLock',
+  'ScrollLock', 'Fn', 'FnLock', 'Symbol', 'SymbolLock', 'Dead', 'Process', 'Compose']);
+
+/** The characters the core's table names on Windows and Linux, which
+ * register by the layout's character, not the key's place. */
+const SHORTCUT_CHARACTER_CODES = {
+  '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash', ';': 'Semicolon',
+  "'": 'Quote', ',': 'Comma', '.': 'Period', '/': 'Slash', '`': 'Backquote',
+  0: 'Digit0', 1: 'Digit1', 2: 'Digit2', 3: 'Digit3', 4: 'Digit4', 5: 'Digit5', 6: 'Digit6', 7: 'Digit7', 8: 'Digit8', 9: 'Digit9',
+};
+
+function heldModifiers(event, platform) {
+  const state = (name) => typeof event.getModifierState === 'function' && event.getModifierState(name);
+  const held = { ctrl: Boolean(event.ctrlKey), alt: Boolean(event.altKey), shift: Boolean(event.shiftKey), meta: Boolean(event.metaKey) };
+  // AltGr is Ctrl+Alt on Windows: say so, and the core refuses it on a
+  // character key in its own words (DESIGN v2.74 B, altGr).
+  if (platform === 'windows' && state('AltGraph')) [held.ctrl, held.alt] = [true, true];
+  // WebKitGTK may report Super through the modifier state only.
+  if (platform === 'linux' && !held.meta && (state('Super') || state('OS') || state('Meta'))) held.meta = true;
+  return held;
+}
+
+/** The chord a key down makes while recording (#301 plan §4.3, item 18):
+ * Escape cancels (`{cancel: true}`); a modifier on its own is null (the
+ * preview follows it); otherwise `{modifiers, key}`, the modifier names in
+ * the core's order and the key's `KeyboardEvent.code`. On Windows and
+ * Linux a letter, digit or punctuation key is named by the character the
+ * layout types (`event.key`), because the OS registers it by that
+ * character; on macOS it is the key's place (`event.code`), as Carbon's
+ * key codes are. The core checks the rest. */
+export function chordFromEvent(event, platform) {
+  if (!event) return null;
+  const key = typeof event.key === 'string' ? event.key : '';
+  const code = typeof event.code === 'string' ? event.code : '';
+  if (key === 'Escape' || code === 'Escape') return { cancel: true };
+  if (MODIFIER_ONLY.has(key) || /^(Control|Alt|Shift|Meta|OS)(Left|Right)$/.test(code)) return null;
+  const held = heldModifiers(event, platform);
+  const modifiers = SHORTCUT_MODIFIER_ORDER.filter((name) => held[name]);
+  let named = code;
+  if (platform !== 'macos' && [...key].length === 1) {
+    if (/^[a-z]$/i.test(key)) named = `Key${key.toUpperCase()}`;
+    else if (Object.hasOwn(SHORTCUT_CHARACTER_CODES, key)) named = SHORTCUT_CHARACTER_CODES[key];
+  }
+  return { modifiers, key: named || 'Unidentified' };
+}
+
+/** The recorder's live preview: the modifiers held now as this OS writes
+ * them, then an ellipsis (`⌃⌥…`, `Ctrl+Alt+…`); '' with none. */
+export function modifierPreview(event, platform) {
+  if (!event) return '';
+  const held = heldModifiers(event, platform);
+  const caps = SHORTCUT_MODIFIER_CAPS[platform] ?? SHORTCUT_MODIFIER_CAPS.linux;
+  const names = SHORTCUT_MODIFIER_ORDER.filter((name) => held[name]).map((name) => caps[name]);
+  if (!names.length) return '';
+  return platform === 'macos' ? `${names.join('')}…` : `${names.join('+')}+…`;
+}
+
+/** A recorded shortcut as keycaps for its list row and card: each
+ * modifier, then the key, split from the core's label so the key's name
+ * is the core's (`Page Down`, `⇟`). Once a Wayland desktop bound it, its
+ * own trigger is the one cap (it has the final say, DESIGN v2.74 D). */
+export function shortcutKeycaps({ platform, modifiers, label, trigger }) {
+  if (typeof trigger === 'string' && trigger) return [trigger];
+  const caps = SHORTCUT_MODIFIER_CAPS[platform] ?? SHORTCUT_MODIFIER_CAPS.linux;
+  const names = SHORTCUT_MODIFIER_ORDER.filter((name) => (modifiers ?? []).includes(name)).map((name) => caps[name]);
+  const text = label ?? '';
+  const prefix = platform === 'macos' ? names.join('') : names.map((name) => `${name}+`).join('');
+  if (!names.length || !text.startsWith(prefix) || text.length === prefix.length) return [text];
+  return [...names, text.slice(prefix.length)];
+}
+
+/** What the Shortcuts chip and notice read from Settings' `shortcuts`:
+ * unavailable here, the switch off, and none with an action yet. */
+export function shortcutsState(shortcuts) {
+  const items = shortcuts?.items ?? [];
+  return {
+    unavailable: shortcuts?.available === false,
+    off: shortcuts?.enabled === false,
+    notSetUp: !items.some((item) => item.mapped),
+  };
+}
+
+/** How many recorded shortcuts are held now, for Settings → Devices: an
+ * `on` claim, or a Wayland desktop's own trigger. */
+export function shortcutsOn(shortcuts) {
+  return (shortcuts?.items ?? []).filter((item) => item.claim === 'on' || item.claim === 'desktop').length;
+}
+
+/** The status line's input for one recorded shortcut (`shortcutStatus`):
+ * the desktop's trigger in place of the chord once bound, and whether the
+ * chord holds Win. */
+export function shortcutStatusInput(item, platform) {
+  return {
+    claim: item?.claim ?? null,
+    label: item?.trigger ?? item?.label ?? '',
+    trigger: item?.trigger ?? null,
+    platform,
+    winChord: (item?.modifiers ?? []).includes('meta'),
+  };
+}
+
 const BUILT_IN_HELP = {
   pushToTalk: 'Hold to record, let go to send it to the session. Pressing the other voice button while holding cancels both.',
   pushToTalkDraft: 'Hold to dictate into the prompt box. Nothing is sent.',

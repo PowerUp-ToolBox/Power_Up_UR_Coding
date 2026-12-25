@@ -12,6 +12,7 @@ import {
 } from './view.js';
 import {
   initSettings, openSettings, settingsOpen, refreshSettings, showDownload, showInputLevel, showTestMode, showStatus, stopTestMode,
+  cancelRecording, recorderKeyDown, recorderKeyUp, shortcutRecorded, shortcutRefused,
 } from './settings.js';
 import { $, ownDialog, ownDialogOpen, whenOwnDialogCloses } from './dom.js';
 
@@ -292,6 +293,11 @@ function wire() {
   });
   $('prompt').addEventListener('input', renderSend);
   $('mic').addEventListener('click', () => send({ type: 'toggleVoice', mode: 'draft' }));
+  // While a shortcut is being recorded the window takes every key first
+  // (DESIGN v2.74 E.6): capture phase on the window, so the chords below,
+  // the drawer's Escape and typing never see it.
+  window.addEventListener('keydown', (event) => recorderKeyDown(event), true);
+  window.addEventListener('keyup', (event) => recorderKeyUp(event), true);
   document.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
     const shortcut = shortcutFor(event);
@@ -332,7 +338,10 @@ function wire() {
  * open the blur is ignored, and the window is checked once it closes. */
 async function watchFocus() {
   const recheck = () => setTimeout(() => {
-    if (!ownDialogOpen() && !document.hasFocus()) stopTestMode();
+    if (!ownDialogOpen() && !document.hasFocus()) {
+      stopTestMode();
+      cancelRecording();
+    }
   }, BLUR_RECHECK_MS);
   whenOwnDialogCloses(recheck);
   try {
@@ -363,6 +372,14 @@ async function start() {
     }
     if (payload?.type === 'testMode') {
       showTestMode(payload.test ?? null);
+      return;
+    }
+    if (payload?.type === 'shortcutRecorded') {
+      shortcutRecorded(payload);
+      return;
+    }
+    if (payload?.type === 'shortcutRefused') {
+      shortcutRefused(payload);
       return;
     }
     if (payload?.type === 'notice') {

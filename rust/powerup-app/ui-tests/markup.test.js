@@ -199,3 +199,18 @@ test('PowerUp\'s own folder pickers don\'t end test mode, and the chords wait fo
   assert.match(scripts['app.js'], /if \(!ownDialogOpen\(\)\) recheck\(\);/);
   assert.match(scripts['app.js'], /\(shortcut === 'newSession' \|\| shortcut === 'sendDraft'\) && settingsOpen\(\)/);
 });
+
+test('the shortcut recorder takes the window’s keys first, and the runtime’s answers reach it (#301)', () => {
+  const app = scripts['app.js'];
+  assert.match(app, /window\.addEventListener\('keydown', \(event\) => recorderKeyDown\(event\), true\)/, 'capture phase on the window');
+  assert.match(app, /window\.addEventListener\('keyup', \(event\) => recorderKeyUp\(event\), true\)/);
+  assert.ok(app.indexOf("recorderKeyDown(event), true") < app.indexOf('const shortcut = shortcutFor(event)'),
+    'before the window’s own chords');
+  for (const type of ['shortcutRecorded', 'shortcutRefused']) assert.match(app, new RegExp(`payload\\?\\.type === '${type}'`));
+  const editor = scripts['editor.js'];
+  assert.match(editor, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*if \(event\.isComposing \|\| event\.repeat \|\| swallowed\.has\(event\.code\)\) return true;/,
+    'autorepeat and a sent chord’s keys are swallowed');
+  assert.match(editor, /alert\.setAttribute\('role', 'alert'\)/, 'a refusal is announced');
+  assert.match(scripts['settings.js'], /stopTestMode\(\);\s*cancelRecording\(\);/, 'a drawer ends recording');
+  assert.match(css, /\.keycap \{/);
+});

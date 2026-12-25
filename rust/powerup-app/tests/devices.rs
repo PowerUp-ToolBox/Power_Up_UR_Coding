@@ -466,7 +466,8 @@ fn the_buttons_editor_writes_each_profile_mapping_alone() {
             "xbox",
             "generic-gamepad",
             "keyboard",
-            "media-keys"
+            "media-keys",
+            "shortcuts"
         ]
     );
     assert!(
@@ -557,11 +558,19 @@ fn the_buttons_editor_writes_each_profile_mapping_alone() {
 #[test]
 fn each_buttons_profile_carries_a_picture_of_its_controls() {
     let mut runtime = runtime("picture", |_| {});
-    let profiles = runtime.settings(Vec::new()).profiles;
+    let mut profiles = runtime.settings(Vec::new()).profiles;
     assert_eq!(
         profiles.len(),
-        5,
-        "the gamepads, the keys and the media keys (DESIGN v2.62 D)"
+        6,
+        "the gamepads, the keys, the media keys (DESIGN v2.62 D) and Shortcuts (v2.74 E.1)"
+    );
+    let shortcuts = profiles.pop();
+    assert_eq!(
+        shortcuts
+            .as_ref()
+            .map(|p| (p.profile.id.as_str(), p.picture.is_none())),
+        Some(("shortcuts", true)),
+        "Shortcuts has no picture: the editor shows the list"
     );
     for profile in &profiles {
         let Some(picture) = &profile.picture else {
@@ -601,6 +610,34 @@ fn each_buttons_profile_carries_a_picture_of_its_controls() {
     assert_eq!(json["picture"]["controls"][0]["labelX"], 397.5);
     assert_eq!(json["picture"]["width"], 520.0);
     assert_eq!(json["picture"]["body"][0]["geometry"]["kind"], "path");
+}
+
+#[test]
+fn a_held_shortcut_outlives_the_pad_leaving() {
+    // DESIGN v2.74 C.4: a shortcut's hold is a key's (`shortcuts/<id>`),
+    // so the slot's pad going never ends it.
+    let mut runtime = runtime("shortcut-hold", |_| {});
+    connect(&mut runtime, FIRST);
+    command(
+        &mut runtime,
+        json!({"type": "addShortcut", "modifiers": ["ctrl", "alt", "shift"], "key": "F9"}),
+    );
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "shortcuts", "control": "shortcut-1", "action": {"kind": "pushToTalk"}}),
+    );
+    let began = wire(&runtime.shortcut_event("shortcut-1", true));
+    assert!(
+        began
+            .iter()
+            .any(|event| event["type"] == "voice" && event["voice"]["mode"] == "send"),
+        "{began:?}"
+    );
+    press(&mut runtime, FIRST, "r2", false);
+    disconnect(&mut runtime, FIRST);
+    assert!(runtime.take_job().is_none(), "the pad leaving keeps it");
+    runtime.shortcut_event("shortcut-1", false);
+    assert!(runtime.take_job().is_some(), "its own release ends it");
 }
 
 #[test]
@@ -1784,11 +1821,12 @@ fn file_profiles_get_a_buttons_tab() {
             "generic-gamepad",
             "keyboard",
             "media-keys",
+            "shortcuts",
             "pedal"
         ],
-        "media keys after the keyboard, before the files"
+        "media keys after the keyboard, then Shortcuts, before the files"
     );
-    let pedal = &settings.profiles[5];
+    let pedal = &settings.profiles[6];
     assert_eq!(pedal.source, "file");
     assert_eq!(settings.profiles[0].source, "builtIn");
     assert!(pedal.picture.is_none(), "the editor shows the list");
@@ -1824,7 +1862,7 @@ fn file_profiles_get_a_buttons_tab() {
         "the first edit stores the whole file layout, so Right keeps its default"
     );
     assert_eq!(
-        runtime.settings(Vec::new()).profiles[5].mapping["left"].kind,
+        runtime.settings(Vec::new()).profiles[6].mapping["left"].kind,
         "approve"
     );
 
@@ -1834,7 +1872,7 @@ fn file_profiles_get_a_buttons_tab() {
     );
     assert!(!runtime.config().device_mappings.contains_key("pedal"));
     assert_eq!(
-        runtime.settings(Vec::new()).profiles[5].mapping["left"].kind,
+        runtime.settings(Vec::new()).profiles[6].mapping["left"].kind,
         "pushToTalk",
         "the file's defaults come back"
     );
@@ -1862,7 +1900,11 @@ fn no_store_no_profiles_folder() {
     let settings = runtime.settings(Vec::new());
     assert_eq!(settings.profiles_folder, None);
     assert!(!settings.can_show_profiles_folder);
-    assert_eq!(settings.profiles.len(), 5, "the built-ins only");
+    assert_eq!(
+        settings.profiles.len(),
+        6,
+        "the built-ins and Shortcuts only"
+    );
     let plugins = runtime.plugins();
     assert!(
         plugins.iter().all(|plugin| plugin.source == "Built in"),

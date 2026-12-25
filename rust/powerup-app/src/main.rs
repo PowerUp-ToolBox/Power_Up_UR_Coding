@@ -8,7 +8,7 @@
 //! window, tray or store is made.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
@@ -18,7 +18,8 @@ use powerup_app::remote::{
     own_window_check, RemoteJob, RemoteWorker, StdCommandRunner, SystemTypists,
 };
 use powerup_app::runtime::{
-    Platform, Runtime, TranscribeJob, KEY_HOLD_PREFIX, MEDIA_KEY_HOLD_PREFIX,
+    split_shortcut_id, Platform, Runtime, TranscribeJob, KEY_HOLD_PREFIX, MEDIA_KEY_HOLD_PREFIX,
+    SHORTCUT_HOLD_PREFIX,
 };
 use powerup_app::store::{default_root, Store};
 use powerup_app::summary::{SummaryJob, SUMMARY_TIMEOUT};
@@ -27,7 +28,9 @@ use powerup_core::platform::{
     AudioInput, ControllerHost, InputMeter, ModelStore, ProcessHost, SpeechRecognizer,
     SpeechSynthesizer,
 };
-use powerup_platform_linux::KeysPath;
+use powerup_core::shortcuts::{Chord, ShortcutClaim};
+use powerup_platform_linux::portal::portal_shortcut_list;
+use powerup_platform_linux::{KeysPath, PortalShortcut, ShortcutsWorker};
 use powerup_platform_windows::{CurlModelStore, StdProcesses, WhisperRecognizer};
 
 /// The Controller slot's pads: the Linux adapter on Linux (hidraw and
@@ -39,7 +42,7 @@ type Controllers = powerup_platform_windows::WindowsControllers;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent, Wry};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 /// The Output slot's voice: SAPI on Windows, speech-dispatcher on Linux,
 /// none elsewhere.
@@ -270,8 +273,31 @@ const MEDIA_KEYS: [(Code, &str); 6] = [
     (Code::AudioVolumeMute, "mute"),
 ];
 
-/// A hold owner id from `Runtime::shortcut_keys` as its shortcut.
+/// A recorded shortcut's chord as the plugin's hot key (DESIGN v2.74 D):
+/// ctrl, alt, shift and meta (Win, Super) with the key's
+/// `KeyboardEvent.code`, which is the plugin's `Code` name too.
+fn chord_shortcut(chord: &Chord) -> Option<Shortcut> {
+    let mut mods = Modifiers::empty();
+    for (on, flag) in [
+        (chord.modifiers.ctrl, Modifiers::CONTROL),
+        (chord.modifiers.alt, Modifiers::ALT),
+        (chord.modifiers.shift, Modifiers::SHIFT),
+        (chord.modifiers.meta, Modifiers::SUPER),
+    ] {
+        if on {
+            mods |= flag;
+        }
+    }
+    let code: Code = chord.key.parse().ok()?;
+    Some(Shortcut::new(Some(mods), code))
+}
+
+/// A hold owner id from `Runtime::shortcut_keys` as its shortcut: a Keys
+/// key, a media key, or a recorded shortcut (`shortcuts/<id>@<chord>`).
 fn shortcut_for(id: &str) -> Option<Shortcut> {
+    if id.starts_with(SHORTCUT_HOLD_PREFIX) {
+        return split_shortcut_id(id).and_then(|(_, chord)| chord_shortcut(&chord));
+    }
     let (table, control): (&[(Code, &str)], &str) =
         if let Some(control) = id.strip_prefix(KEY_HOLD_PREFIX) {
             (&KEYBOARD_KEYS, control)
@@ -291,14 +317,48 @@ struct Tray {
 }
 
 /// The global shortcuts held now, and the set last asked for (DESIGN
-/// v2.62 B), as hold owner ids.
+/// v2.62 B), as hold owner ids; and each recorded shortcut's claim as its
+/// registration last went (DESIGN v2.74 G), by control id. A claim is
+/// kept while its shortcut isn't wanted (recording, say), so the card
+/// still says how it went; the config's own claims (`notMapped`, `off`)
+/// win over it in the runtime.
 #[derive(Default)]
 struct HeldKeys {
     registered: BTreeSet<String>,
     wanted: Option<BTreeSet<String>>,
+    claims: BTreeMap<String, ShortcutClaim>,
 }
 
+/// A recorded shortcut's claim when the plugin refused it: another app (or
+/// the OS) holds the chord, or it failed for another reason. The plugin
+/// passes `global-hotkey`'s error on as its words.
+fn refused_claim(error: &str) -> ShortcutClaim {
+    if error.contains("already registered") {
+        ShortcutClaim::Taken
+    } else {
+        ShortcutClaim::Failed
+    }
+}
+
+/// Windows: the session watch (#301 plan, item 11), kept for the run; a
+/// lock, a sign-out or a suspend lets every held key go.
+struct SessionWatched(Mutex<Option<powerup_platform_windows::shortcuts::SessionWatch>>);
+
 struct KeysRegistered(Mutex<HeldKeys>);
+
+/// Wayland: the Shortcuts device's GlobalShortcuts session (DESIGN v2.74
+/// D). Its worker starts once a run, off the main thread, the first time
+/// the portal has shortcuts to bind; the list it was last given is kept so
+/// a sync that changes nothing sends nothing.
+#[derive(Default)]
+struct ShortcutsPortal(Mutex<PortalBinding>);
+
+#[derive(Default)]
+struct PortalBinding {
+    worker: Option<ShortcutsWorker>,
+    started: bool,
+    bound: Option<Vec<PortalShortcut>>,
+}
 
 /// One shell sync waits on the main thread at most (DESIGN v2.62 B): a
 /// queued one reads the newest state when it runs, so later asks fold
@@ -329,10 +389,15 @@ fn linux_prefs_path() -> std::path::PathBuf {
 }
 
 fn emit(app: &AppHandle, events: Vec<UiEvent>) {
+    // Test mode holds every recorded shortcut while it is on (DESIGN v2.74
+    // C.5), so the shell follows it too.
     let follow = events.iter().any(|event| {
         matches!(
             event,
-            UiEvent::Voice { .. } | UiEvent::SettingsChanged | UiEvent::Status { .. }
+            UiEvent::Voice { .. }
+                | UiEvent::SettingsChanged
+                | UiEvent::Status { .. }
+                | UiEvent::TestMode { .. }
         )
     });
     for event in events {
@@ -372,7 +437,7 @@ fn sync_shell(app: &AppHandle) {
 /// `sync_shell`'s work, on the main thread. Read under the lock, applied
 /// after it.
 fn sync_shell_now(app: &AppHandle) {
-    let Ok((listening, speaking, keys, keys_path, wanted)) =
+    let Ok((listening, speaking, keys, keys_path, wanted, portal)) =
         app.state::<Shared>().lock().map(|runtime| {
             let (listening, speaking) = runtime.tray_state();
             (
@@ -381,6 +446,9 @@ fn sync_shell_now(app: &AppHandle) {
                 runtime.config().keyboard_keys_enabled,
                 runtime.keys_path(),
                 runtime.shortcut_keys(),
+                runtime
+                    .portal_shortcut_ids()
+                    .map(|ids| portal_shortcut_list(&runtime.config().keyboard_shortcuts, &ids)),
             )
         })
     else {
@@ -396,9 +464,91 @@ fn sync_shell_now(app: &AppHandle) {
     }
     // X11, and the other systems: the global-shortcut plugin's grabs, the
     // runtime's set (the F13–F24 keys only off the portal path).
-    register_keys(app, wanted);
+    register_keys(app, wanted, keys_path == Some(KeysPath::X11Grabs));
     if keys && keys_path == Some(KeysPath::Portal) {
         listen_portal_keys(app);
+    }
+    if let Some(list) = portal {
+        bind_portal_shortcuts(app, list);
+    }
+}
+
+/// Wayland: the recorded shortcuts the portal should hold (DESIGN v2.74
+/// D). The first list starts the session's worker on its own thread (a
+/// D-Bus round trip, never on the main thread), which then syncs again
+/// to bind; after that only a changed list is sent. Keys and claims come
+/// back by control id.
+fn bind_portal_shortcuts(app: &AppHandle, list: Vec<PortalShortcut>) {
+    let Some(portal) = app.try_state::<ShortcutsPortal>() else {
+        return;
+    };
+    let Ok(mut binding) = portal.0.lock() else {
+        return;
+    };
+    if let Some(worker) = &binding.worker {
+        if binding.bound.as_ref() != Some(&list) {
+            worker.bind(list.clone());
+            binding.bound = Some(list);
+        }
+        return;
+    }
+    if binding.started || list.is_empty() {
+        return;
+    }
+    binding.started = true;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let keys = handle.clone();
+        let on_key = Box::new(move |control: &str, pressed: bool| {
+            key_source(&keys, |runtime| runtime.shortcut_event(control, pressed));
+        });
+        let claimed = handle.clone();
+        let on_claims = Box::new(move |claims: BTreeMap<String, ShortcutClaim>| {
+            let events = match claimed.state::<Shared>().lock() {
+                Ok(mut runtime) => runtime.set_shortcut_claims(claims),
+                Err(_) => return,
+            };
+            emit(&claimed, events);
+        });
+        match ShortcutsWorker::start(on_key, on_claims) {
+            Ok(worker) => {
+                if let Some(portal) = handle.try_state::<ShortcutsPortal>() {
+                    if let Ok(mut binding) = portal.0.lock() {
+                        binding.worker = Some(worker);
+                    }
+                }
+                sync_shell(&handle);
+            }
+            Err(error) => {
+                eprintln!("PowerUp couldn't bind your shortcuts: {error}");
+                // Every one the portal would have held reads Failed.
+                let events = match handle.state::<Shared>().lock() {
+                    Ok(mut runtime) => {
+                        let claims = runtime
+                            .portal_shortcut_ids()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|id| (id, ShortcutClaim::Failed))
+                            .collect();
+                        runtime.set_shortcut_claims(claims)
+                    }
+                    Err(_) => return,
+                };
+                emit(&handle, events);
+            }
+        }
+    });
+}
+
+/// Ask Again (DESIGN v2.74 G): the portal binds the list again, so the
+/// desktop shows its dialog after a decline or a failure.
+fn ask_portal_again(app: &AppHandle) {
+    if let Some(portal) = app.try_state::<ShortcutsPortal>() {
+        if let Ok(binding) = portal.0.lock() {
+            if let Some(worker) = &binding.worker {
+                worker.ask_again();
+            }
+        }
     }
 }
 
@@ -433,12 +583,12 @@ fn listen_portal_keys(app: &AppHandle) {
 /// it is tried again only when the wanted set changes. Main thread only
 /// (`sync_shell`): `KeysRegistered` is held across the plugin's calls, so
 /// no other thread may wait on it.
-fn register_keys(app: &AppHandle, wanted: Vec<String>) {
+fn register_keys(app: &AppHandle, wanted: Vec<String>, x11: bool) {
     let Some(held) = app.try_state::<KeysRegistered>() else {
         return;
     };
     let wanted: BTreeSet<String> = wanted.into_iter().filter(|id| takes(id)).collect();
-    let taken: Vec<String> = {
+    let (taken, claims) = {
         let Ok(mut held) = held.0.lock() else {
             return;
         };
@@ -454,17 +604,42 @@ fn register_keys(app: &AppHandle, wanted: Vec<String>) {
             held.registered.remove(&id);
         }
         let new: Vec<String> = wanted.difference(&held.registered).cloned().collect();
+        let missing = missing_layout_keys(&new, x11);
         let mut taken = Vec::new();
         for id in new {
-            match shortcut_for(&id).map(|shortcut| shortcuts.register(shortcut)) {
+            // X11: a key the keyboard map has none for can't be grabbed;
+            // that shortcut reads `layout` (DESIGN v2.74 G).
+            if let Some((control, chord)) = split_shortcut_id(&id) {
+                if missing.contains(&chord.key) {
+                    held.claims
+                        .insert(control.to_owned(), ShortcutClaim::Layout);
+                    continue;
+                }
+            }
+            let result = shortcut_for(&id).map(|shortcut| shortcuts.register(shortcut));
+            // A recorded shortcut's outcome is its claim (DESIGN v2.74 G);
+            // a Keys or media key's refusal is the keys-taken note.
+            if let Some((control, _)) = split_shortcut_id(&id) {
+                let claim = match &result {
+                    Some(Ok(())) => ShortcutClaim::On,
+                    Some(Err(error)) => refused_claim(&error.to_string()),
+                    None => ShortcutClaim::Failed,
+                };
+                if claim != ShortcutClaim::On {
+                    eprintln!("PowerUp couldn't claim the shortcut {control}: {claim:?}");
+                }
+                held.claims.insert(control.to_owned(), claim);
+            }
+            match result {
                 Some(Ok(())) => {
                     held.registered.insert(id);
                 }
+                _ if id.starts_with(SHORTCUT_HOLD_PREFIX) => {}
                 _ => taken.push(id),
             }
         }
         held.wanted = Some(wanted);
-        taken
+        (taken, held.claims.clone())
     };
     if !taken.is_empty() {
         eprintln!(
@@ -473,17 +648,47 @@ fn register_keys(app: &AppHandle, wanted: Vec<String>) {
         );
     }
     let events = match app.state::<Shared>().lock() {
-        Ok(mut runtime) => runtime.set_keys_taken(taken),
+        Ok(mut runtime) => {
+            let mut events = runtime.set_keys_taken(taken);
+            // Off the portal only: there the portal reports the claims.
+            if runtime.portal_shortcut_ids().is_none() {
+                events.extend(runtime.set_shortcut_claims(claims));
+            }
+            events
+        }
         Err(_) => return,
     };
     emit(app, events);
 }
 
+/// X11: the recorded shortcuts' keys among `ids` that the active keyboard
+/// map has no key for, read again on each registration so a layout switch
+/// is seen. Elsewhere none.
+fn missing_layout_keys(ids: &[String], x11: bool) -> BTreeSet<String> {
+    if !x11 {
+        return BTreeSet::new();
+    }
+    let codes: Vec<String> = ids
+        .iter()
+        .filter_map(|id| split_shortcut_id(id).map(|(_, chord)| chord.key))
+        .collect();
+    if codes.is_empty() {
+        return BTreeSet::new();
+    }
+    let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+    powerup_platform_linux::xkeys::missing_shortcut_keys(&codes)
+        .map(|missing| missing.into_iter().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
 /// Whether this build takes a wanted key. The macOS dev build leaves the
 /// media keys alone: global-hotkey's media-key tap there needs
-/// Accessibility (the macOS app has its own, DESIGN v2.23).
+/// Accessibility (the macOS app has its own, DESIGN v2.23). It leaves the
+/// recorded shortcuts to the Mac app too (Carbon hot keys, DESIGN v2.74
+/// D), so the two never claim the same chord.
 fn takes(id: &str) -> bool {
-    cfg!(not(target_os = "macos")) || !id.starts_with(MEDIA_KEY_HOLD_PREFIX)
+    cfg!(not(target_os = "macos"))
+        || !(id.starts_with(MEDIA_KEY_HOLD_PREFIX) || id.starts_with(SHORTCUT_HOLD_PREFIX))
 }
 
 /// A shortcut went down or up: the keyboard profile's key or a media key.
@@ -498,6 +703,65 @@ fn key_pressed(app: &AppHandle, shortcut: &Shortcut, pressed: bool) {
         key_control(app, control, pressed);
     } else if let Some(control) = find(&MEDIA_KEYS) {
         media_key_control(app, control, pressed);
+    } else {
+        shortcut_pressed(app, shortcut, pressed);
+    }
+}
+
+/// A recorded shortcut went down or up (DESIGN v2.74 D): the wanted id
+/// whose chord it is names the control. On Windows a press whose Alt or
+/// Win would open a menu bar or the Start menu on release is followed by
+/// the menu mask's tap first (#301 plan, item 13).
+fn shortcut_pressed(app: &AppHandle, shortcut: &Shortcut, pressed: bool) {
+    let found = app.state::<Shared>().lock().ok().and_then(|runtime| {
+        runtime.shortcut_keys().iter().find_map(|id| {
+            let (control, chord) = split_shortcut_id(id)?;
+            (chord_shortcut(&chord).as_ref() == Some(shortcut)).then(|| (control.to_owned(), chord))
+        })
+    });
+    let Some((control, chord)) = found else {
+        return;
+    };
+    if pressed && powerup_platform_windows::shortcuts::needs_menu_mask(&chord.modifiers) {
+        powerup_platform_windows::shortcuts::mask_menu_key();
+    }
+    key_source(app, |runtime| runtime.shortcut_event(&control, pressed));
+}
+
+/// Every key source's hold ends (sleep, a lock, a sign-out, or the desktop
+/// closing the portal's session): no release would ever come.
+fn key_sources_stopped(app: &AppHandle) {
+    key_source(app, |runtime| runtime.release_key_sources());
+}
+
+/// The session watch starts, for the run (#301 plan, item 11): Windows'
+/// lock, sign-out and suspend, or logind's sleep and lock on Linux.
+/// Elsewhere neither starts.
+fn watch_session(app: &AppHandle) {
+    let paused = app.clone();
+    if let Err(error) = powerup_platform_linux::logind::listen_pauses(Box::new(move |_| {
+        key_sources_stopped(&paused)
+    })) {
+        if cfg!(target_os = "linux") {
+            eprintln!("PowerUp can't end held keys when the computer sleeps: {error}");
+        }
+    }
+    let handle = app.clone();
+    match powerup_platform_windows::shortcuts::SessionWatch::start(move |_| {
+        key_sources_stopped(&handle)
+    }) {
+        Ok(watch) => {
+            if let Some(watched) = app.try_state::<SessionWatched>() {
+                if let Ok(mut slot) = watched.0.lock() {
+                    *slot = Some(watch);
+                }
+            }
+        }
+        Err(error) => {
+            if cfg!(windows) {
+                eprintln!("PowerUp can't end held keys when the screen locks: {error}");
+            }
+        }
     }
 }
 
@@ -686,6 +950,13 @@ fn start_remote_worker(app: &AppHandle) -> mpsc::Sender<RemoteJob> {
             },
         ));
         for job in jobs {
+            // A send a shortcut's release set off may run while its
+            // modifiers are still down; typing waits (at most 1 s) until
+            // they are up, so Ctrl or Alt never joins the text (#301 plan,
+            // item 17). With nothing held it doesn't wait.
+            if !matches!(job, RemoteJob::Refresh { .. }) {
+                wait_modifiers_up();
+            }
             let outcome = worker.run(job);
             let events = match handle.state::<Shared>().lock() {
                 Ok(mut runtime) => runtime.remote_done(outcome),
@@ -695,6 +966,14 @@ fn start_remote_worker(app: &AppHandle) -> mpsc::Sender<RemoteJob> {
         }
     });
     sink
+}
+
+/// Waits (at most 1 s) until no modifier is held: Windows reads the keys'
+/// state, X11 the keymap; elsewhere (and on Wayland, which can't see the
+/// keyboard) there is nothing to wait for. Each returns at once off its OS.
+fn wait_modifiers_up() {
+    powerup_platform_windows::shortcuts::wait_modifiers_up();
+    powerup_platform_linux::xkeys::wait_modifiers_up();
 }
 
 /// Spoken summaries' worker (DESIGN v2.65 F): one thread that runs each
@@ -756,6 +1035,7 @@ fn download(app: AppHandle, id: String) {
 
 #[tauri::command]
 fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Result<(), String> {
+    let ask_again = matches!(command, UiCommand::AskShortcutsAgain);
     let (events, job, model, open_bluetooth, folder, url, list_outputs) = {
         let mut runtime = state.lock().map_err(|_| String::from(INTERNAL_ERROR))?;
         let events = runtime.command(command);
@@ -770,6 +1050,9 @@ fn command(app: AppHandle, state: State<'_, Shared>, command: UiCommand) -> Resu
         )
     };
     emit(&app, events);
+    if ask_again {
+        ask_portal_again(&app);
+    }
     if list_outputs {
         list_speakers(app.clone());
     }
@@ -850,6 +1133,8 @@ fn main() {
         .manage(KeysRegistered(Mutex::new(HeldKeys::default())))
         .manage(ShellQueued::default())
         .manage(PortalKeys(Mutex::new(false)))
+        .manage(SessionWatched(Mutex::new(None)))
+        .manage(ShortcutsPortal::default())
         .invoke_handler(tauri::generate_handler![command, snapshot, settings])
         .on_window_event(|window, event| {
             // With a tray, closing the window keeps PowerUp listening in
@@ -881,6 +1166,7 @@ fn main() {
                 runtime.set_remote_sink(remote);
                 runtime.set_summary_sink(summaries);
             }
+            watch_session(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let state = handle.state::<Shared>();
@@ -925,6 +1211,18 @@ fn main() {
     match app {
         Ok(app) => app.run(|handle, event| {
             if let RunEvent::Exit = event {
+                if let Some(watched) = handle.try_state::<SessionWatched>() {
+                    if let Some(watch) = watched.0.lock().ok().and_then(|mut slot| slot.take()) {
+                        watch.stop();
+                    }
+                }
+                // Wayland: the portal's session ends, every held shortcut
+                // let go first.
+                if let Some(portal) = handle.try_state::<ShortcutsPortal>() {
+                    if let Some(worker) = portal.0.lock().ok().and_then(|mut b| b.worker.take()) {
+                        worker.close();
+                    }
+                }
                 if let Ok(mut runtime) = handle.state::<Shared>().lock() {
                     runtime.shutdown();
                 }
@@ -1061,6 +1359,62 @@ mod tests {
             queued.ask(),
             "the sync started: a later change queues again"
         );
+    }
+
+    #[test]
+    fn a_recorded_shortcut_is_its_chord_as_a_hot_key() {
+        assert_eq!(
+            shortcut_for("shortcuts/shortcut-1@ctrl+alt+shift+F9"),
+            Some(Shortcut::new(
+                Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
+                Code::F9
+            ))
+        );
+        assert_eq!(
+            shortcut_for("shortcuts/shortcut-2@ctrl+meta+Space"),
+            Some(Shortcut::new(
+                Some(Modifiers::CONTROL | Modifiers::SUPER),
+                Code::Space
+            )),
+            "meta is Win or Super"
+        );
+        // Every key in the core's table has a plugin code by the same name.
+        for os in [
+            powerup_core::shortcuts::ShortcutOs::Windows,
+            powerup_core::shortcuts::ShortcutOs::Linux,
+        ] {
+            for key in powerup_core::shortcuts::shortcut_key_codes(os) {
+                assert!(
+                    shortcut_for(&format!("shortcuts/s@ctrl+alt+{key}")).is_some(),
+                    "{key}"
+                );
+            }
+        }
+        assert_eq!(shortcut_for("shortcuts/shortcut-1"), None, "no chord");
+        assert!(
+            !takes("shortcuts/shortcut-1@ctrl+alt+F9") || cfg!(not(target_os = "macos")),
+            "the macOS dev build leaves shortcuts to the Mac app"
+        );
+    }
+
+    #[test]
+    fn a_refused_shortcut_is_taken_or_failed() {
+        assert_eq!(
+            refused_claim("HotKey already registered: HotKey { … }"),
+            ShortcutClaim::Taken
+        );
+        assert_eq!(
+            refused_claim("Unable to register hotkey: no keycode for keysym"),
+            ShortcutClaim::Failed
+        );
+    }
+
+    #[test]
+    fn only_x11_checks_the_layout() {
+        // Off X11 nothing is read (no X display is opened here).
+        let ids = vec![String::from("shortcuts/shortcut-1@ctrl+alt+KeyP")];
+        assert!(missing_layout_keys(&ids, false).is_empty());
+        assert!(missing_layout_keys(&[String::from("keyboard/f13")], true).is_empty());
     }
 
     #[test]
