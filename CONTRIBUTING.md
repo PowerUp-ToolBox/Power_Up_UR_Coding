@@ -167,6 +167,11 @@ The rules for core work:
   `Tests/Fixtures/device/profile-pictures.json`; `ProfilePicture.swift`
   holds the app's value types, and the conversion stays in
   `CoreBridge.swift` (DESIGN v2.54).
+  The activity feed's rules (`activity`: the short action labels, the
+  target labels, how the steps of one press become its line, the hook
+  status lines, newest first and at most 20) are the core's too, reached
+  through `CoreBridgeActivity.swift`; AppState gathers a press's steps at
+  its effect funnel and keeps the feed in memory (DESIGN v2.57).
 - **Panic rule.** Every public core function is total: it returns its
   value, or a `Result` when it can fail, and never panics. Library code
   never calls `unwrap`, `expect` or `panic!` (clippy denies the first two).

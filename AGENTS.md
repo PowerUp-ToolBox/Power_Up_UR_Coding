@@ -163,6 +163,11 @@ clearly without them. CI runs the cargo job on macOS, Windows and Linux.
   one serial queue), the timers and the order the effects run in.
   `ProtocolServerTests` stays the only test that opens a real loopback
   port, a random one that is never the default.
+  The activity feed's rules (`activity`: the short action labels, the
+  target labels, how the steps of one press become its line, the hook
+  status lines, newest first and at most 20) are the core's too, reached
+  through `CoreBridgeActivity.swift`; AppState gathers a press's steps at
+  its effect funnel and keeps the feed in memory (DESIGN v2.57).
 - **Panic rule.** Every public core function is total: it returns its
   value, or a `Result` when it can fail, and never panics. Library code
   never calls `unwrap`, `expect` or `panic!` (clippy denies the first two).
@@ -241,6 +246,7 @@ contract change.
 | `CoreBridgeSpeech.swift` | Bridge wrappers for the speech text rules: the spoken reply and its language, the language decision, the voice language, the summary threshold, prompt and check (DESIGN v2.14) |
 | `CoreBridgeProtocol.swift` | Bridge wrappers for the PowerUp protocol: client and server messages, the name table, the handshake, the accept key, frames (DESIGN v2.15) |
 | `CoreBridgeListener.swift` | Bridge wrappers for the listener's connection policy: the `ListenerPolicy` object and its effects, the spec constants (DESIGN v2.15) |
+| `CoreBridgeActivity.swift` | Bridge wrappers for the activity feed: the press entry from its steps, the hook status line, the failure line, the targets, recording with the cap (DESIGN v2.57) |
 
 The Rust core lives in `rust/` (see "The Rust core" above); its bridge tests
 are in `Tests/PowerUpCoreTests/`.

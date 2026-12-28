@@ -1,7 +1,7 @@
 {
   "description": "The header's first chip: the control mode, and in built-in mode the ACP agent, in remote mode the target. The help is the label.",
   "function": "ViewLogic.modeChip(controlMode:harnessKind:acpAgent:remoteTargetKind:cmuxWorkspaceRef:appName:) (Tauri: modeChip) — input {controlMode, harnessKind, acpAgent, remoteTargetKind, cmuxWorkspaceRef (the pinned or selected workspace ref, or null), appName (the target app's resolved name, or null)}, expected {label, tint}",
-  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing.",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C, ledger HK-099, HK-122), and this table keeps the two UIs saying the same thing. rust/powerup-core/tests/activity.rs plays the remote cases against activity::remote_target, so the activity feed names a target as the chip does (DESIGN v2.57).",
   "capturedAgainst": "PowerUp macOS app at the v2.38 stack, 2026-12-23",
   "cases": [
     {

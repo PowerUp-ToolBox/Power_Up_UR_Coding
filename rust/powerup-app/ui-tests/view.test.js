@@ -11,6 +11,7 @@ import {
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
   remoteTargetRows, remoteWorkspaceRows, workspaceName,
+  activityRows, ACTIVITY_EMPTY,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -384,4 +385,34 @@ test('the cmux workspace picker keeps a pinned workspace that is away', () => {
   assert.equal(settingValue('remoteAppBundleId', ''), null);
   assert.equal(settingValue('remoteCmuxWorkspace', ''), null);
   assert.equal(settingValue('remoteAppBundleId', 'wezterm-gui'), 'wezterm-gui');
+});
+
+test('the activity feed comes whole, from an event or the snapshot (DESIGN v2.57)', () => {
+  const press = { kind: 'press', control: 'R2 Trigger', action: 'Talk', result: 'heard nothing', line: 'R2 Trigger · Talk → heard nothing' };
+  const failure = { kind: 'failure', control: 'Remote Control', action: 'cmux ws 11', result: 'No cmux.', line: 'Remote Control · cmux ws 11 → No cmux.' };
+  assert.deepEqual(emptyState().activity, []);
+  let state = reduce(emptyState(), { type: 'activity', entries: [press] });
+  assert.deepEqual(state.activity, [press]);
+  state = reduce(state, { type: 'activity', entries: [failure, press] });
+  assert.deepEqual(state.activity, [failure, press], 'the event replaces the list');
+  assert.deepEqual(reduce(state, { type: 'activity', entries: 'nope' }).activity, [], 'a bad payload is an empty feed');
+  assert.deepEqual(reduce(state, { type: 'activity' }).activity, []);
+  assert.deepEqual(fromSnapshot({ activity: [press] }).activity, [press]);
+  assert.deepEqual(fromSnapshot({}).activity, []);
+  assert.deepEqual(fromSnapshot(null).activity, []);
+});
+
+test('activity rows carry their kind as a class, or the empty text', () => {
+  const status = { kind: 'status', line: 'Claude Code · app → finished' };
+  assert.deepEqual(activityRows([status, { kind: 'odd', line: 'x' }, { kind: 'failure', line: 'y' }, { kind: 'press' }]), {
+    rows: [
+      { line: 'Claude Code · app → finished', className: 'activity-status' },
+      { line: 'x', className: 'activity-press' },
+      { line: 'y', className: 'activity-failure' },
+    ],
+    empty: null,
+  });
+  assert.deepEqual(activityRows([]), { rows: [], empty: ACTIVITY_EMPTY });
+  assert.deepEqual(activityRows(undefined), { rows: [], empty: ACTIVITY_EMPTY });
+  assert.equal(ACTIVITY_EMPTY, 'Press a button to see what it does.');
 });

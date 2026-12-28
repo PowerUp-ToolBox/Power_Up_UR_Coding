@@ -192,14 +192,7 @@ private struct ModeChip: View {
 
     /// The target app's running name, else its bundle id; nil when none is chosen.
     private var appLabel: String? {
-        guard let bundleID = configStore.config.remoteAppBundleID, !bundleID.isEmpty else {
-            return nil
-        }
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
-           let name = running.localizedName, !name.isEmpty {
-            return name
-        }
-        return bundleID
+        RemoteControlService.targetAppName(bundleID: configStore.config.remoteAppBundleID)
     }
 }
 
@@ -463,6 +456,8 @@ private struct SidebarPane: View {
             VStack(alignment: .leading, spacing: 14) {
                 ControlsCard(showsAllButtons: $showsAllButtons)
 
+                ActivityCard()
+
                 KeyboardHintsCard()
 
                 if !controller.isConnected {
@@ -579,6 +574,54 @@ private struct ControlsCard: View {
             let controls = profile.controls.filter { mapping[$0.id] == entry.action }
             guard !controls.isEmpty else { return nil }
             return ControlHint(label: entry.label, controls: controls)
+        }
+    }
+}
+
+/// The activity feed (DESIGN v2.57): what the last presses did and where they
+/// went, newest first, and the remote hook statuses. Kept only while PowerUp
+/// runs. Status lines are dimmer, failures amber; each line wraps to two.
+@MainActor
+private struct ActivityCard: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            SectionLabel(text: "Activity", symbol: "clock.arrow.circlepath")
+
+            if appState.activity.isEmpty {
+                Text("Press a button to see what it does.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(appState.activity) { entry in
+                        Text(entry.line)
+                            .font(.system(size: 11))
+                            .foregroundStyle(color(for: entry.kind))
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .help(entry.line)
+                    }
+                }
+            }
+
+            Text("The last \(CoreBridge.activityLimit) things PowerUp did, kept only while it runs.")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .powerUpCard(padding: 12)
+    }
+
+    private func color(for kind: CoreBridge.ActivityEntry.Kind) -> Color {
+        switch kind {
+        case .press: return Theme.textSecondary
+        case .status: return Theme.textTertiary
+        case .failure: return Theme.amber
         }
     }
 }

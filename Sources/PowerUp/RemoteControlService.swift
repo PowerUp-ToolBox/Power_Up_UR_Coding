@@ -81,6 +81,17 @@ protocol RemoteInjector: AnyObject {
 @MainActor
 final class RemoteControlService: ObservableObject {
 
+    /// The target app's running name, else its bundle id; nil when none is
+    /// chosen. The mode chip and the activity feed name the app with it.
+    static func targetAppName(bundleID: String?) -> String? {
+        guard let bundleID, !bundleID.isEmpty else { return nil }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+           let name = running.localizedName, !name.isEmpty {
+            return name
+        }
+        return bundleID
+    }
+
     enum RemoteKey {
         case enter
         case escape
