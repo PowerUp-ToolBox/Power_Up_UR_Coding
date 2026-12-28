@@ -202,5 +202,27 @@ see that PowerUp hears the microphone you picked before you dictate.
 
 Next to the Output picker, **Play Test Sound** speaks a short phrase
 through the Output speaker, the same way replies are spoken, even when
-spoken replies are off. On Windows and Linux replies always use the
-system's default speaker, so that is what the test plays through.
+spoken replies are off. If the speaker you picked isn't connected, the
+test and replies use the system default until it returns, and the
+transcript notes when it goes and when it's back. On a Mac the picker
+shows it as "(Disconnected device)"; on Windows and Linux a line under the
+picker says so.
+
+On Windows and Linux the Output picker lists the speakers the voice can
+reach:
+
+- **Windows**: the speakers Windows' speech voice (SAPI) offers. A reply
+  to a picked speaker uses the same installed voices and rate.
+- **Linux**: your PulseAudio or PipeWire speakers. For a picked speaker
+  PowerUp runs a speech-dispatcher of its own on that speaker, so other
+  apps' speech (a screen reader, say) stays where it was. On System
+  Default, replies go through your usual speech-dispatcher. Before each
+  reply PowerUp checks that the speaker is still there, so the first
+  reply after you unplug it already plays on the default. With no
+  `pactl` installed the list is empty, and replies use the default
+  speaker.
+
+PowerUp checks the list when you open Settings → Devices, when you change
+the pick, and before a reply or the test sound once the last check is 30
+seconds old, so a speaker you unplug can take up to that long to be noted
+in the transcript file.

@@ -1,6 +1,8 @@
 //! The Controller and Output slots in the app (#174, DESIGN v2.40): stand-ins
 //! for a system without them, and the controller names the window shows.
 //! The slot rule itself is the core's (`slots::select_active_controller`).
+//! The Output speaker's came-and-went notes (#276, DESIGN v2.66 D) are
+//! [`AvailabilityTracker`], a port of macOS `AudioAvailabilityTracker`.
 
 use powerup_core::platform::{
     ConnectedDevice, ControllerEvent, ControllerHost, PlatformError, PlatformResult,
@@ -39,6 +41,64 @@ impl SpeechSynthesizer for NoSpeech {
     fn is_speaking(&self) -> bool {
         false
     }
+}
+
+/// What a chosen audio device did since the last check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Availability {
+    BecameUnavailable,
+    BecameAvailable,
+}
+
+/// Whether the chosen audio device came or went (HK-046; macOS
+/// `AudioAvailabilityTracker`). Nothing chosen (the system default) is
+/// always available; a change of choice rebaselines silently, since
+/// picking a device is not an unplug; only an unplug or return of the
+/// same choice is a transition. Kept free of any device list, so the
+/// Input slot can use it too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailabilityTracker {
+    last_uid: Option<String>,
+    last_available: bool,
+}
+
+impl Default for AvailabilityTracker {
+    fn default() -> Self {
+        AvailabilityTracker {
+            last_uid: None,
+            last_available: true,
+        }
+    }
+}
+
+impl AvailabilityTracker {
+    /// The transition to announce, if any, for this choice and whether it
+    /// is present now.
+    pub fn check(&mut self, configured: Option<&str>, available: bool) -> Option<Availability> {
+        let same = configured.is_some() && configured == self.last_uid.as_deref();
+        let was_available = std::mem::replace(&mut self.last_available, available);
+        self.last_uid = configured.map(str::to_owned);
+        if !same {
+            return None;
+        }
+        match (was_available, available) {
+            (true, false) => Some(Availability::BecameUnavailable),
+            (false, true) => Some(Availability::BecameAvailable),
+            _ => None,
+        }
+    }
+}
+
+/// The System note when the chosen speaker goes away (macOS's words).
+pub const SPEAKER_GONE_NOTE: &str =
+    "🔊 Your chosen speaker disconnected — speaking through the system default until it returns.";
+
+/// The System note when the chosen speaker comes back (macOS's words).
+pub fn speaker_back_note(name: Option<&str>) -> String {
+    format!(
+        "🔊 {} is back — speaking through it again.",
+        name.unwrap_or("Your chosen speaker")
+    )
 }
 
 /// The picker name of a controller id: `<kind>/<name>` reads as the name,
@@ -100,6 +160,69 @@ mod tests {
         assert_eq!(display_name_for_id("dualsense/Pad #2"), "Pad #2");
         assert_eq!(display_name_for_id("plain"), "plain");
         assert_eq!(display_name_for_id("kind/"), "kind/");
+    }
+
+    // The Swift AudioDeviceTests cases, ported.
+    #[test]
+    fn an_unplug_announces_once() {
+        let mut tracker = AvailabilityTracker::default();
+        assert_eq!(tracker.check(Some("out-1"), true), None);
+        assert_eq!(
+            tracker.check(Some("out-1"), false),
+            Some(Availability::BecameUnavailable)
+        );
+        assert_eq!(
+            tracker.check(Some("out-1"), false),
+            None,
+            "still gone: quiet"
+        );
+    }
+
+    #[test]
+    fn a_return_announces() {
+        let mut tracker = AvailabilityTracker::default();
+        tracker.check(Some("out-1"), true);
+        tracker.check(Some("out-1"), false);
+        assert_eq!(
+            tracker.check(Some("out-1"), true),
+            Some(Availability::BecameAvailable)
+        );
+        assert_eq!(tracker.check(Some("out-1"), true), None);
+    }
+
+    #[test]
+    fn a_selection_change_rebaselines_silently() {
+        let mut tracker = AvailabilityTracker::default();
+        tracker.check(Some("out-1"), true);
+        assert_eq!(
+            tracker.check(Some("out-2"), false),
+            None,
+            "a new pick that starts out gone is not an unplug"
+        );
+        assert_eq!(
+            tracker.check(Some("out-2"), true),
+            Some(Availability::BecameAvailable)
+        );
+    }
+
+    #[test]
+    fn the_system_default_never_announces() {
+        let mut tracker = AvailabilityTracker::default();
+        assert_eq!(tracker.check(None, true), None);
+        assert_eq!(tracker.check(None, false), None);
+        assert_eq!(tracker.check(None, true), None);
+    }
+
+    #[test]
+    fn the_speaker_notes_are_macos_words() {
+        assert_eq!(
+            speaker_back_note(Some("WH-1000XM4")),
+            "🔊 WH-1000XM4 is back — speaking through it again."
+        );
+        assert_eq!(
+            speaker_back_note(None),
+            "🔊 Your chosen speaker is back — speaking through it again."
+        );
     }
 
     #[test]

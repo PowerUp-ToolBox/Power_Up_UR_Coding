@@ -7,15 +7,18 @@
 //! folder (DESIGN v2.60), always in a temp store root; and profile files'
 //! match rules applied when a gamepad connects (DESIGN v2.61); the
 //! controller chip's battery and the Last reply card's links (DESIGN
-//! v2.64: only taken, never opened).
+//! v2.64: only taken, never opened); and the Output speaker (DESIGN v2.66:
+//! the listing is only taken, and answered by hand).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use powerup_app::devices::NoSpeech;
 use powerup_app::ipc::{Setting, UiCommand, UiEvent};
 use powerup_app::runtime::{
-    placed_folder, Platform, Runtime, TEST_MODE_REFUSED, TEST_SPEAKER_PHRASE,
+    placed_folder, Platform, Runtime, METER_LEASE, OUTPUT_LIST_TTL, TEST_MODE_REFUSED,
+    TEST_SPEAKER_PHRASE,
 };
 use powerup_app::store::Store;
 use powerup_core::config::AppConfig;
@@ -23,7 +26,9 @@ use powerup_core::harness::HarnessEvent;
 use powerup_core::platform::mock::{
     Call, MockAudioInput, MockControllers, MockInputMeter, MockProcesses, MockSynthesizer,
 };
-use powerup_core::platform::{ConnectedDevice, ControllerEvent, Voice};
+use powerup_core::platform::{
+    AudioDevice, ConnectedDevice, ControllerEvent, SpeechSynthesizer, Voice,
+};
 use serde_json::{json, Value};
 
 type Test =
@@ -1065,6 +1070,300 @@ fn play_test_sound_speaks_through_the_reply_route_even_when_muted() {
         "the same problem: nothing new to show"
     );
     assert!(silent.snapshot().entries.is_empty(), "no transcript bubble");
+}
+
+// MARK: The Output speaker (DESIGN v2.66)
+
+fn speaker(uid: &str, name: &str) -> AudioDevice {
+    AudioDevice {
+        uid: uid.to_owned(),
+        name: name.to_owned(),
+        is_default: false,
+    }
+}
+
+/// Answers the listing the app would run off the lock, as main.rs does:
+/// the synthesizer's speakers, or its failure.
+fn list_outputs(runtime: &mut Test) -> Vec<Value> {
+    assert!(runtime.take_output_listing(), "a listing was wanted");
+    let result = runtime.speech.outputs();
+    wire(&runtime.outputs_listed(result))
+}
+
+/// The speaker set before each utterance and what was said, in order.
+fn routes(runtime: &Test) -> Vec<(Option<String>, String)> {
+    let mut routed = None;
+    let mut said = Vec::new();
+    for call in &runtime.speech.calls {
+        match call {
+            Call::SetOutput { uid } => routed = Some(uid.clone()),
+            Call::Speak { text, .. } => said.push((routed.clone().flatten(), text.clone())),
+            _ => {}
+        }
+    }
+    said
+}
+
+fn system_notes(runtime: &Test) -> Vec<String> {
+    runtime
+        .snapshot()
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == "system")
+        .map(|entry| entry.text.clone())
+        .collect()
+}
+
+fn pick_output(runtime: &mut Test, uid: &str) -> Vec<Value> {
+    command(
+        runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "audioOutputUid", "value": uid}]}),
+    )
+}
+
+#[test]
+fn the_speaker_list_is_listed_off_the_lock_when_it_is_wanted() {
+    let mut runtime = runtime("output-listing", |_| {});
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset"), speaker("hdmi", "Monitor")];
+    assert!(
+        runtime.settings(Vec::new()).outputs.is_empty(),
+        "nothing listed yet"
+    );
+    assert!(runtime.take_output_listing(), "launch asks for a listing");
+    assert!(
+        !runtime.take_output_listing(),
+        "taken once, and not again while it runs"
+    );
+    runtime.poll();
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(
+        !runtime.take_output_listing(),
+        "one listing at a time: the running one answers"
+    );
+    let listed = wire(&runtime.outputs_listed(Ok(runtime.speech.outputs.clone())));
+    assert_eq!(listed, [json!({"type": "settingsChanged"})]);
+    let shown: Vec<(String, String)> = runtime
+        .settings(Vec::new())
+        .outputs
+        .into_iter()
+        .map(|choice| (choice.uid, choice.name))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (String::from("usb"), String::from("USB Headset")),
+            (String::from("hdmi"), String::from("Monitor"))
+        ]
+    );
+    assert!(
+        !runtime.take_output_listing(),
+        "the meter lease that came during the listing found it running"
+    );
+    assert!(list_outputs_or_none(&mut runtime).is_none(), "a fresh list");
+
+    // A failed listing keeps the list and says nothing.
+    runtime.speech.fail_outputs = Some(String::from("pactl isn't answering"));
+    pick_output(&mut runtime, "usb");
+    let failed = list_outputs(&mut runtime);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runtime.settings(Vec::new()).outputs.len(), 2);
+    assert!(system_notes(&runtime).is_empty());
+    runtime.speech.fail_outputs = None;
+
+    // A new meter lease (not a renewal) lists again.
+    command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(runtime.take_output_listing(), "a new lease");
+    runtime.outputs_listed(Ok(runtime.speech.outputs.clone()));
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(!runtime.take_output_listing(), "a renewal");
+
+    // Past the list's age, a reply or the test sound asks for a new one.
+    command(&mut runtime, json!({"type": "meterInput", "on": false}));
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    assert!(!runtime.take_output_listing(), "the list is fresh");
+    runtime.advance_meter_clock(OUTPUT_LIST_TTL);
+    runtime.poll();
+    assert!(
+        !runtime.take_output_listing(),
+        "Settings → Devices isn't on screen: no listing on a timer"
+    );
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    assert!(runtime.take_output_listing(), "a stale list");
+    runtime.outputs_listed(Ok(runtime.speech.outputs.clone()));
+
+    // Settings → Devices on screen: a poll past the list's age lists again,
+    // with the lease kept live by renewals (which never list by themselves).
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(runtime.take_output_listing(), "a new lease");
+    runtime.outputs_listed(Ok(runtime.speech.outputs.clone()));
+    let step = METER_LEASE / 2;
+    let mut aged = Duration::ZERO;
+    while aged + step < OUTPUT_LIST_TTL {
+        runtime.advance_meter_clock(step);
+        aged += step;
+        command(&mut runtime, json!({"type": "meterInput", "on": true}));
+        runtime.poll();
+        assert!(!runtime.take_output_listing(), "a fresh list, {aged:?} old");
+    }
+    runtime.advance_meter_clock(OUTPUT_LIST_TTL - aged);
+    command(&mut runtime, json!({"type": "meterInput", "on": true}));
+    assert!(!runtime.take_output_listing(), "a renewal never lists");
+    runtime.poll();
+    assert!(
+        runtime.take_output_listing(),
+        "Settings → Devices is on screen and the list is stale"
+    );
+}
+
+/// The listing, if one was wanted.
+fn list_outputs_or_none(runtime: &mut Test) -> Option<Vec<Value>> {
+    runtime.take_output_listing().then(|| {
+        let result = runtime.speech.outputs();
+        wire(&runtime.outputs_listed(result))
+    })
+}
+
+#[test]
+fn replies_and_the_test_sound_go_to_the_listed_pick_else_the_default() {
+    let mut runtime = runtime("output-route", |config| {
+        config.audio_output_uid = Some(String::from("usb"));
+    });
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset")];
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    assert_eq!(
+        routes(&runtime).last(),
+        Some(&(None, String::from(TEST_SPEAKER_PHRASE))),
+        "not listed yet: the system default, never a guess"
+    );
+    list_outputs(&mut runtime);
+    assert_eq!(
+        runtime.speech.output.as_deref(),
+        Some("usb"),
+        "set as soon as it is listed, so a route can get ready before a reply"
+    );
+    runtime.harness_event(turn("The tests pass."));
+    command(
+        &mut runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "ttsEnabled", "value": false}]}),
+    );
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    let said = routes(&runtime);
+    assert_eq!(
+        said[said.len() - 2..],
+        [
+            (Some(String::from("usb")), String::from("The tests pass.")),
+            (Some(String::from("usb")), String::from(TEST_SPEAKER_PHRASE)),
+        ],
+        "a reply, and the test sound even with spoken replies off"
+    );
+
+    // The pick isn't listed: the system default.
+    runtime.speech.outputs = vec![speaker("hdmi", "Monitor")];
+    runtime.advance_meter_clock(OUTPUT_LIST_TTL);
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    list_outputs(&mut runtime);
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    assert_eq!(
+        routes(&runtime).last(),
+        Some(&(None, String::from(TEST_SPEAKER_PHRASE)))
+    );
+
+    // Back in the list: routed again, set as soon as it is listed.
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset")];
+    runtime.advance_meter_clock(OUTPUT_LIST_TTL);
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    list_outputs(&mut runtime);
+    assert_eq!(runtime.speech.output.as_deref(), Some("usb"));
+
+    // System Default: the default, set at once.
+    pick_output(&mut runtime, "");
+    assert_eq!(runtime.speech.output, None);
+    list_outputs(&mut runtime);
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    assert_eq!(
+        routes(&runtime).last(),
+        Some(&(None, String::from(TEST_SPEAKER_PHRASE)))
+    );
+}
+
+#[test]
+fn quitting_stops_speech_and_releases_the_speaker_route() {
+    let mut runtime = runtime("output-quit", |config| {
+        config.audio_output_uid = Some(String::from("usb"));
+    });
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset")];
+    list_outputs(&mut runtime);
+    assert_eq!(runtime.speech.output.as_deref(), Some("usb"));
+    runtime.speech.calls.clear();
+    runtime.shutdown();
+    assert_eq!(
+        runtime.speech.output, None,
+        "Tauri never drops the runtime: Linux's private daemon goes now"
+    );
+    let calls = &runtime.speech.calls;
+    assert!(
+        calls.iter().any(|call| matches!(call, Call::StopSpeaking)),
+        "{calls:?}"
+    );
+    assert!(
+        matches!(calls.last(), Some(Call::SetOutput { uid: None })),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn an_unplugged_speaker_is_noted_once_and_so_is_its_return() {
+    let mut runtime = runtime("output-notes", |config| {
+        config.audio_output_uid = Some(String::from("usb"));
+    });
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset")];
+    list_outputs(&mut runtime);
+    assert!(system_notes(&runtime).is_empty(), "present at launch");
+
+    let relist = |runtime: &mut Test, outputs: Vec<AudioDevice>| {
+        runtime.speech.outputs = outputs;
+        runtime.advance_meter_clock(OUTPUT_LIST_TTL);
+        command(runtime, json!({"type": "testSpeaker"}));
+        list_outputs(runtime)
+    };
+    relist(&mut runtime, vec![speaker("hdmi", "Monitor")]);
+    assert_eq!(
+        system_notes(&runtime),
+        ["🔊 Your chosen speaker disconnected — speaking through the system default until it returns."]
+    );
+    relist(&mut runtime, Vec::new());
+    assert_eq!(system_notes(&runtime).len(), 1, "still gone: once");
+    relist(&mut runtime, vec![speaker("usb", "USB Headset")]);
+    assert_eq!(
+        system_notes(&runtime).last().map(String::as_str),
+        Some("🔊 USB Headset is back — speaking through it again.")
+    );
+    assert_eq!(system_notes(&runtime).len(), 2);
+
+    // Picking another speaker, even one that isn't there, says nothing;
+    // nor does System Default.
+    pick_output(&mut runtime, "bt");
+    list_outputs(&mut runtime);
+    pick_output(&mut runtime, "");
+    list_outputs(&mut runtime);
+    relist(&mut runtime, Vec::new());
+    assert_eq!(
+        system_notes(&runtime).len(),
+        2,
+        "{:?}",
+        system_notes(&runtime)
+    );
+
+    // A failed listing is not an unplug.
+    pick_output(&mut runtime, "usb");
+    runtime.speech.outputs = vec![speaker("usb", "USB Headset")];
+    list_outputs(&mut runtime);
+    runtime.speech.fail_outputs = Some(String::from("PowerShell didn't answer"));
+    runtime.advance_meter_clock(OUTPUT_LIST_TTL);
+    command(&mut runtime, json!({"type": "testSpeaker"}));
+    list_outputs(&mut runtime);
+    assert_eq!(system_notes(&runtime).len(), 2);
 }
 
 #[test]

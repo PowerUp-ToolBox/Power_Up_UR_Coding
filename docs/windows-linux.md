@@ -40,7 +40,8 @@ here, and is the checklist to run before a release.
   each kind of pad are there and in Devices.
 - Settings → Devices checks your devices: a level meter under Input moves
   as you speak (it runs only while the tab is on screen and keeps no
-  audio), **Play Test Sound** speaks through the default speaker, and
+  audio), **Play Test Sound** speaks through the Output speaker you pick
+  (Windows: SAPI's speakers; Linux: your PulseAudio or PipeWire ones), and
   **Pair a new controller** opens the system's Bluetooth settings.
 - Pressing the other talk trigger while you hold one cancels the recording:
   nothing is sent, a short notice says so, and the pad buzzes twice. You can choose the project folder there or with **Choose…**, and
@@ -116,7 +117,6 @@ here, and is the checklist to run before a release.
 
 Not here yet:
 - ACP agents. Settings → Plugins lists them as unavailable.
-- Choosing a speaker: replies use the system's default one.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to

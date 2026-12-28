@@ -101,7 +101,21 @@ pub fn samples_from_s16le(bytes: &[u8]) -> Vec<f32> {
 /// The capture sources in `pactl list sources` (the long listing), with
 /// the default one marked; monitors of outputs are left out.
 pub fn parse_sources(listing: &str, default: &str) -> Vec<AudioDevice> {
+    parse_pactl_blocks(listing, "Source #", default)
+}
+
+/// The speakers in `pactl list sinks` (the long listing), with the default
+/// one marked (DESIGN v2.66 C); a sink's uid is its Pulse name, which
+/// speech-dispatcher's `PULSE_SINK` takes.
+pub fn parse_sinks(listing: &str, default: &str) -> Vec<AudioDevice> {
+    parse_pactl_blocks(listing, "Sink #", default)
+}
+
+/// One device for each `<header>N` block's `Name:` and `Description:`;
+/// a `.monitor` name and anything before the first header are left out.
+fn parse_pactl_blocks(listing: &str, header: &str, default: &str) -> Vec<AudioDevice> {
     let mut devices = Vec::new();
+    let mut inside = false;
     let mut name: Option<String> = None;
     let mut description: Option<String> = None;
     let mut flush = |name: &mut Option<String>, description: &mut Option<String>| {
@@ -119,8 +133,11 @@ pub fn parse_sources(listing: &str, default: &str) -> Vec<AudioDevice> {
     };
     for line in listing.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("Source #") {
+        if trimmed.starts_with(header) {
             flush(&mut name, &mut description);
+            inside = true;
+        } else if !inside {
+            continue;
         } else if let Some(value) = trimmed.strip_prefix("Name:") {
             name = Some(value.trim().to_owned());
         } else if let Some(value) = trimmed.strip_prefix("Description:") {
@@ -139,7 +156,7 @@ pub(crate) fn find(program: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn run(program: &Path, arguments: &[&str]) -> Option<String> {
+pub(crate) fn run(program: &Path, arguments: &[&str]) -> Option<String> {
     let output = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -452,6 +469,36 @@ mod tests {
             ]
         );
         assert!(parse_sources("", "").is_empty());
+    }
+
+    #[test]
+    fn sinks_come_from_pactl_with_the_default_marked() {
+        let listing = "Sink #47\n\tState: RUNNING\n\tName: alsa_output.pci.analog-stereo\n\tDescription: Built-in Audio Analog Stereo\n\tMonitor Source: alsa_output.pci.analog-stereo.monitor\n\tProperties:\n\t\tdevice.description = \"Built-in Audio\"\nSink #52\n\tName: bluez_output.AA_BB.1\n\tDescription: WH-1000XM4\nSink #53\n\tName: odd.monitor\n\tDescription: Not a speaker\nSink #54\n\tName: no-description\n";
+        let sinks = parse_sinks(listing, "bluez_output.AA_BB.1\n");
+        assert_eq!(
+            sinks,
+            [
+                AudioDevice {
+                    uid: String::from("alsa_output.pci.analog-stereo"),
+                    name: String::from("Built-in Audio Analog Stereo"),
+                    is_default: false,
+                },
+                AudioDevice {
+                    uid: String::from("bluez_output.AA_BB.1"),
+                    name: String::from("WH-1000XM4"),
+                    is_default: true,
+                },
+                AudioDevice {
+                    uid: String::from("no-description"),
+                    name: String::from("no-description"),
+                    is_default: false,
+                },
+            ]
+        );
+        assert!(
+            parse_sinks("Source #1\n\tName: mic\n", "").is_empty(),
+            "sources are not speakers"
+        );
     }
 
     #[test]

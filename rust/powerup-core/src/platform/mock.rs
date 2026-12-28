@@ -46,6 +46,10 @@ pub enum Call {
         rate: f64,
     },
     StopSpeaking,
+    /// The synthesizer's speaker was set (DESIGN v2.66 A).
+    SetOutput {
+        uid: Option<String>,
+    },
     Perform {
         steps: Vec<KeyStep>,
         target: InjectionTarget,
@@ -206,11 +210,16 @@ impl SpeechRecognizer for MockRecognizer {
     }
 }
 
-/// A synthesizer that is speaking from `speak` until `stop`.
+/// A synthesizer that is speaking from `speak` until `stop`. It lists
+/// `outputs` (or fails with `fail_outputs`) and keeps the speaker last set
+/// in `output`.
 #[derive(Debug, Default)]
 pub struct MockSynthesizer {
     pub voices: Vec<Voice>,
     pub speaking: bool,
+    pub outputs: Vec<AudioDevice>,
+    pub fail_outputs: Option<String>,
+    pub output: Option<String>,
     pub calls: Vec<Call>,
 }
 
@@ -233,6 +242,18 @@ impl SpeechSynthesizer for MockSynthesizer {
     }
     fn is_speaking(&self) -> bool {
         self.speaking
+    }
+    fn outputs(&self) -> PlatformResult<Vec<AudioDevice>> {
+        match &self.fail_outputs {
+            Some(message) => Err(PlatformError::Failed(message.clone())),
+            None => Ok(self.outputs.clone()),
+        }
+    }
+    fn set_output(&mut self, uid: Option<&str>) {
+        self.output = uid.map(str::to_owned);
+        self.calls.push(Call::SetOutput {
+            uid: self.output.clone(),
+        });
     }
 }
 

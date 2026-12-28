@@ -867,6 +867,16 @@ export function audioRows(devices, chosen) {
   return rows;
 }
 
+/** The line under Output when the picked speaker isn't connected (DESIGN
+ * v2.66 E): replies and the test sound use the system default until it
+ * returns. None with nothing picked, a listed pick, or no list at all
+ * (then the line about the system's default speaker says it). */
+export function outputNote(outputs, chosen) {
+  const listed = outputs ?? [];
+  if (!chosen || listed.length === 0 || listed.some((device) => device.uid === chosen)) return null;
+  return 'Your chosen speaker isn’t connected — replies and the test sound use the system default until it returns.';
+}
+
 /** The Voice picker: Automatic picks one for each reply's language. */
 export function voiceRows(voices, chosen) {
   const rows = [{ value: '', label: 'Automatic (a voice for the reply’s language)' }];
