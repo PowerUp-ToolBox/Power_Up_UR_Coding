@@ -78,6 +78,11 @@ pub enum ControllerEvent {
         level: f64,
         charging: bool,
     },
+    /// The device is on a cable and reports no battery of its own (XInput's
+    /// `BATTERY_TYPE_WIRED`, DESIGN v2.70). A later `Battery` replaces it.
+    Wired {
+        device: String,
+    },
 }
 
 /// The Controller slot's hardware (macOS: `ControllerService`). Events

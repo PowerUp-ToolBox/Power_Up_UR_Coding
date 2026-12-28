@@ -8994,6 +8994,9 @@ so the gauge would always have read "--%".
 - Only the DualSense read as HID reports: on Windows its HID path, on
   Linux its hidraw path. A DualSense read through evdev (no udev rule),
   an Xbox pad and a generic gamepad report no battery yet and show "--%".
+  *(Superseded by v2.70: an XInput pad reports a band or "Wired" on
+  Windows, and a pad read through evdev reports its kernel power supply
+  on Linux.)*
 
 **C. Links** (shared table `view/reply-link.json`, `{href}` →
 `{opens}`).
@@ -9088,7 +9091,7 @@ was captured first, and `inlineMarkdown` now reads what it reads:
 1. A DualSense over USB and over Bluetooth on Windows 11 and on Linux
    (hidraw, with the udev rule): the chip shows a percent within a report
    or two, the bolt while charging, and the level moves as it charges.
-2. An Xbox pad on both: the chip shows "--%".
+2. An Xbox pad on both: the chip shows "--%". *(Superseded by v2.70 G.)*
 3. Click an https link in the Last reply card on Windows, GNOME and KDE:
    the default browser opens it. A `file:` or `mailto:` link does nothing.
 4. On a Linux box without `xdg-open` or `gio`, a click shows "Couldn't
@@ -10036,3 +10039,158 @@ Unix process-group kill for the shared host is a separate ticket.
 3. Ask Claude to start a dev server in the background, then press Stop:
    the server ends (the hazard in B, on purpose). A browser that was
    already open keeps running.
+
+# v2.70 addendum — Battery for XInput and evdev pads (#286)
+
+Issue #286; no spec step. It builds on v2.31 (the Windows controller
+adapter), v2.44 (the Linux one) and v2.64 A and B (the gauge and the
+DualSense battery), and supersedes v2.64 B's last bullet ("A DualSense
+read through evdev, an Xbox pad and a generic gamepad report no battery
+yet") and v2.64 F.2. No ADR, as in v2.64: there is no new crate, no new
+module, no new `windows-sys` feature (`XInputGetBatteryInformation`,
+`XINPUT_BATTERY_INFORMATION`, `BATTERY_DEVTYPE_GAMEPAD` and the
+`BATTERY_TYPE_*` and `BATTERY_LEVEL_*` values are in the
+`Win32_UI_Input_XboxController` feature already on, from
+`xinput1_4.dll`, the DLL `XInputGetState` comes from), so `Cargo.lock`
+and `rust/THIRD-PARTY-LICENSES.md` don't change. `ControllerEvent` and
+`UiController` don't cross the FFI or the PowerUp protocol; the new
+`wired` field is one more field of the app's own IPC. **The change:** on
+Windows an Xbox pad's chip shows a percent band, or "Wired" on a cable; on
+Linux a pad read through evdev shows the battery its kernel driver
+exposes, including a DualSense without the udev rule.
+
+**A. Core shape** (additive).
+
+- `platform::ControllerEvent::Wired { device: String }`: the pad is on a
+  cable and reports no battery of its own (XInput's `BATTERY_TYPE_WIRED`).
+- `platform::gamepad::PadPower { Battery { level: f64, charging: bool },
+  Wired }`, with `PadPower::event(device) -> ControllerEvent`.
+- `gamepad::PowerTracker` (one per pad) holds the last `PadPower`;
+  `update(Option<PadPower>) -> Option<PadPower>` passes a value on only
+  when it changed. `None` (no reading this time) keeps the last value, as
+  `BatteryTracker` does (v2.64 B). `BatteryTracker` doesn't change.
+
+**B. XInput** (`gamepad::xinput_battery(battery_type: u8, battery_level:
+u8) -> Option<PadPower>`).
+
+- `BATTERY_TYPE_WIRED` (1) is `Wired`, whatever the level says.
+- `BATTERY_TYPE_ALKALINE` (2) and `BATTERY_TYPE_NIMH` (3) are `Battery`
+  with `charging: false` and a fixed band: `EMPTY` (0) 0.10, `LOW` (1)
+  0.30, `MEDIUM` (2) 0.65, `FULL` (3) 1.00. Each band sits in a different
+  gauge tint: red under 15%, amber under 35%, green (v2.64 A). XInput has
+  no charging flag, so the bolt never shows.
+- `BATTERY_TYPE_DISCONNECTED` (0), `BATTERY_TYPE_UNKNOWN` (0xFF), any
+  other type and a level above 3 are no reading.
+- The values are local constants in the core, so the rule is tested on
+  every OS; a `cfg(windows)` const assert in the Windows adapter checks
+  them against `windows-sys`'s.
+- The Windows adapter (`controllers.rs` `poll_xinput`) asks
+  `XInputGetBatteryInformation(slot, BATTERY_DEVTYPE_GAMEPAD, &mut info)`
+  on each rescan (`RESCAN`, 1 s), after the slot's presses. A pad is only
+  ever added on a rescan, so the first ask comes in the same poll, right
+  after its `Connected`. Only `ERROR_SUCCESS` counts. The answer goes
+  through the pad's `PowerTracker`, and a change is pushed as
+  `PadPower::event`. **Known limit:** an Xbox One or Series pad on USB
+  answers `WIRED` even with a battery in, so it reads "Wired".
+
+**C. Linux** (`sysfs.rs`, the one file there that now also walks the
+file system; its test tree is a temp folder).
+
+- `sysfs::power_supply_reading(capacity: Option<&str>, capacity_level:
+  Option<&str>, status: Option<&str>) -> Option<(f64, bool)>`. `capacity`
+  is a whole percent 0 to 100 (trimmed, clamped, divided by 100). When it
+  is missing or not a number, `capacity_level` gives `Critical` 0.10,
+  `Low` 0.30, `Normal` 0.65, `High` 0.85, `Full` 1.00; `Unknown` or
+  anything else is no reading. `status` `Charging` means charging; `Full`
+  with a reading reads (1.0, not charging), as the DualSense rule does;
+  anything else is not charging. A status alone is no reading.
+- `sysfs::pad_power_supply(input_device: &Path, hid_parent:
+  Option<&Path>, class_root: &Path) -> Option<PathBuf>`. The walk is the
+  canonical input device itself, then its ancestors. It ends after the
+  HID parent, or after the first node that has an `idVendor` file (the USB
+  device; it is included, and the USB interface below it, where `xpad`
+  puts its supply, is on the way), or before a folder named `devices`
+  (the root, `/sys/devices`), so a pad with neither stops there. An
+  entry of `class_root` (in production `/sys/class/power_supply`) matches
+  when its `type` is `Battery`, its `scope` is absent or `Device`, and its
+  canonical `device` is one of the walk's nodes. A laptop's `BAT0` (ACPI
+  parent) or `Mains` never matches; neither does another pad's supply
+  (it hangs off a sibling, not an ancestor). Several matches: the lowest
+  entry name in sort order.
+- `sysfs::read_power_supply(dir) -> Option<(f64, bool)>` reads the three
+  files; a read error is that file missing (a `hid-input` battery answers
+  an error until its first report).
+- `LinuxControllers::scan` (once a second) does this for each
+  `Link::Input` pad, after the new pads are added. A pad keeps its input
+  device (canonical, found once at add) and its supply path. **While it
+  has none, each scan looks again**, because `hid-input` registers its
+  battery only after the first report, which is often after the pad
+  joined. When the supply folder goes away, the path is dropped and looked
+  for again. The reading goes through the pad's `PowerTracker`, and a
+  change is pushed as `PadPower::event`. hidraw pads keep their report
+  battery (v2.64 B). **The cost, stated:** a pad that never has a supply
+  lists `/sys/class/power_supply` once a second (a handful of entries), and
+  a pad with one reads three small files once a second, inside `poll()`.
+  A slow `hid-input` read could hold up one poll; any error is no
+  reading.
+- This covers `hid-playstation` (`ps-controller-battery-*`, readable by
+  everyone, so a DualSense read through evdev without the udev rule shows
+  its battery), `hid-input`'s `hid-<uniq>-battery`, `xpadneo`, and `xpad`
+  for its wireless pads. A wired `xpad` pad and many generic pads expose no
+  supply and keep "--%". That is a recorded difference, not a bug.
+
+**D. Runtime and view.**
+
+- runtime.rs `battery: BTreeMap<String, PadPower>`. `Battery` and `Wired`
+  each replace what the device had, and redraw the status; `Disconnected`
+  removes it, as before.
+- `UiController` gains `wired: bool`: true only when the slot's pad's
+  last value is `Wired`; then `battery` is null and `charging` false.
+- `ViewLogic.batteryGauge(level:isCharging:isWired: = false)` and view.js
+  `batteryGauge({level, charging, wired})`: wired with no reading gives
+  `{percent: "Wired", fraction: null, tint: "tertiary", help: "Controller
+  is plugged in by cable", charging: false}`; a reading always wins over
+  wired. `headerChips` passes `wired: Boolean(pad.wired)`. app.js doesn't
+  change: it draws the empty outline with "Wired" beside it, dimmed, as
+  it draws "--%".
+- The shared table `view/battery-gauge.json` gains "wired, no reading" and
+  "a reading wins over wired". A case without a `wired` key means false,
+  so the existing cases don't change.
+- macOS never sets wired: GameController has no such state.
+
+**E. Tests.**
+
+- Core `gamepad.rs`: `xinput_battery_maps_every_type_and_level`,
+  `the_xinput_bands_land_in_three_tints`,
+  `the_power_tracker_passes_on_changes_only`,
+  `pad_power_becomes_its_event`.
+- Linux crate `sysfs.rs` (not cfg-gated, run on every Unix):
+  `a_power_supply_reads_its_capacity_then_its_level` and
+  `pad_power_supply_*` against a temp sysfs tree built with symlinks: a
+  DualSense's `ps-controller-battery-*` under its HID device, a
+  `hid-input` battery, an `xpad` supply on the USB interface with no HID
+  parent, a laptop `BAT0` (scope `System`, ACPI parent), a `Mains`
+  supply, another pad's supply, and the walk stopping at the USB device.
+- App `tests/devices.rs`: `a_wired_pad_says_wired_on_the_controller_chip`;
+  `a_battery_report_reaches_the_controller_chip` also checks `wired` is
+  false.
+- Swift `ViewFixtureTests.testBatteryGaugeTable` and node
+  `view-fixtures.test.js` play the two new cases; `view.test.js` checks
+  `headerChips` passes `wired` through.
+- Ledger: HK-448.
+
+**F. The band values** (0.10, 0.30, 0.65, 1.00 for XInput, and 0.10,
+0.30, 0.65, 0.85, 1.00 for `capacity_level`) are a choice, not a
+measurement: XInput reports four levels. They live in `gamepad.rs` and
+`sysfs.rs` only, so tuning them is one change each.
+
+**G. Left for the maintainer.**
+
+1. Windows 11: an Xbox pad over USB shows "Wired"; over the Xbox Wireless
+   Adapter or Bluetooth it shows a band that drops over time, never a
+   bolt. An Xbox 360 wired pad shows "Wired".
+2. Linux: an `xpad` wireless pad or an `xpadneo` pad shows a percent; a
+   wired `xpad` pad shows "--%".
+3. Linux: a DualSense without the udev rule shows a percent within a
+   second or two, and the bolt while charging.
+4. Tune the bands if they read wrong against the pad's own light.

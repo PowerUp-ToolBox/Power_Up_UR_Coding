@@ -9,6 +9,9 @@
 //!   feedback.
 //! - Pads are looked for once a second through sysfs; each open node has a
 //!   reader thread, and a read error means the pad is gone.
+//! - A DualSense read through hidraw reports its battery in its reports
+//!   (DESIGN v2.64 B). A pad read through its input node reports the
+//!   battery of its kernel power supply, read on each scan (DESIGN v2.70 C).
 //!
 //! The control ids are the profiles' own, and every pad reports; the
 //! runtime delivers only the slot's presses (ADR 0013).
@@ -60,7 +63,7 @@ mod imp {
 
     use powerup_core::platform::gamepad::{
         dualsense_output_report, dualsense_pressed, is_dualsense, BatteryTracker, ControlTracker,
-        Transport, DUALSENSE_CALIBRATION_FEATURE,
+        PadPower, PowerTracker, Transport, DUALSENSE_CALIBRATION_FEATURE,
     };
     use powerup_core::platform::{ConnectedDevice, ControllerEvent, ControllerHost};
     use powerup_core::profile::DUALSENSE_PROFILE_ID;
@@ -71,10 +74,15 @@ mod imp {
         event_bytes, parse_events, AbsRange, InputEvent, Layout, PadState, TriggerRanges,
         ABS_BRAKE, ABS_GAS, ABS_RZ, ABS_Z, EV_FF,
     };
-    use crate::sysfs::{hid_ids, is_pad, permission_problem, profile_for, Denied};
+    use crate::sysfs::{
+        hid_ids, is_pad, pad_power_supply, permission_problem, profile_for, read_power_supply,
+        Denied,
+    };
 
-    /// How often new pads are looked for.
+    /// How often new pads are looked for, and input pads' batteries read.
     const RESCAN: Duration = Duration::from_secs(1);
+    /// The kernel's power supplies.
+    const POWER_SUPPLY_CLASS: &str = "/sys/class/power_supply";
     /// `struct timeval` in an input event.
     const TIME_SIZE: usize = std::mem::size_of::<libc::timeval>();
     /// A capability mask word: `unsigned long`.
@@ -185,6 +193,13 @@ mod imp {
             state: PadState,
             writer: Option<File>,
             effect: Option<i16>,
+            /// The input device in sysfs, canonical (`…/input/input12`),
+            /// found once when the pad joins.
+            input_device: Option<PathBuf>,
+            /// Its power supply's class entry, once found (DESIGN v2.70 C).
+            supply: Option<PathBuf>,
+            /// Its battery as last read.
+            power: PowerTracker,
         },
     }
 
@@ -196,7 +211,8 @@ mod imp {
         hid_parent: Option<PathBuf>,
         link: Link,
         tracker: ControlTracker,
-        /// A DualSense's battery as last reported (hidraw only).
+        /// A DualSense's battery as last reported (hidraw only; an input
+        /// pad's is in its link).
         battery: BatteryTracker,
         light: [f64; 3],
         rumble: f64,
@@ -527,6 +543,9 @@ mod imp {
                         state: PadState::new(Layout::for_profile(profile), triggers),
                         writer,
                         effect: None,
+                        input_device: fs::canonicalize(&device).ok(),
+                        supply: None,
+                        power: PowerTracker::default(),
                     },
                     tracker: ControlTracker::default(),
                     battery: BatteryTracker::default(),
@@ -538,6 +557,40 @@ mod imp {
                 self.add(pad, kind, &shown, events);
             }
             self.denied = denied;
+            self.read_power_supplies(events);
+        }
+
+        /// Each input pad's battery from its kernel power supply (DESIGN
+        /// v2.70 C), after its `Connected`. A pad with no supply yet looks
+        /// again on every scan: `hid-input` adds its battery only after the
+        /// pad's first report. A supply that went away is looked for again.
+        fn read_power_supplies(&mut self, events: &mut Vec<ControllerEvent>) {
+            let class_root = Path::new(POWER_SUPPLY_CLASS);
+            for pad in &mut self.pads {
+                let Link::Input {
+                    input_device: Some(input_device),
+                    supply,
+                    power,
+                    ..
+                } = &mut pad.link
+                else {
+                    continue;
+                };
+                if supply.as_ref().is_some_and(|dir| !dir.exists()) {
+                    *supply = None;
+                }
+                if supply.is_none() {
+                    *supply = pad_power_supply(input_device, pad.hid_parent.as_deref(), class_root);
+                }
+                let Some(dir) = supply.as_deref() else {
+                    continue;
+                };
+                let now = read_power_supply(dir)
+                    .map(|(level, charging)| PadPower::Battery { level, charging });
+                if let Some(power) = power.update(now) {
+                    events.push(power.event(&pad.device.id));
+                }
+            }
         }
 
         fn drain(&mut self, events: &mut Vec<ControllerEvent>) {

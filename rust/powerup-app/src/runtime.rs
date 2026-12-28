@@ -34,6 +34,7 @@ use powerup_core::picture::built_in_picture;
 use powerup_core::platform::acp_driver::{agent_command, AcpDriver, AgentEnvironment};
 use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{light_color, rumble_active, show_status};
+use powerup_core::platform::gamepad::PadPower;
 use powerup_core::platform::speaking::pick_voice;
 use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE};
 use powerup_core::platform::{
@@ -557,8 +558,9 @@ pub struct Runtime<
     /// `status` and `lastSessionBroadcastKey`).
     broadcast_status: Option<AppStatus>,
     broadcast_session: Option<SessionMessage>,
-    /// The last battery report of each connected controller.
-    battery: BTreeMap<String, (f64, bool)>,
+    /// The last battery report, or that it is wired (DESIGN v2.70 D), of
+    /// each connected controller.
+    battery: BTreeMap<String, PadPower>,
     /// Which control owns a hold-to-talk capture (the core's hold rule).
     hold: HoldState,
     /// Settings → Buttons' test mode (DESIGN v2.55): `None` when off. While
@@ -2584,7 +2586,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 level,
                 charging,
             } => {
-                self.battery.insert(device, (level, charging));
+                self.battery
+                    .insert(device, PadPower::Battery { level, charging });
+                self.update_status(out);
+            }
+            ControllerEvent::Wired { device } => {
+                self.battery.insert(device, PadPower::Wired);
                 self.update_status(out);
             }
             ControllerEvent::Control {
@@ -2819,14 +2826,19 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 ..UiController::default()
             };
         };
-        let battery = self.battery.get(&pad.id).copied();
+        let (battery, charging, wired) = match self.battery.get(&pad.id) {
+            Some(PadPower::Battery { level, charging }) => (Some(*level), *charging, false),
+            Some(PadPower::Wired) => (None, false, true),
+            None => (None, false, false),
+        };
         UiController {
             name: Some(pad.display_name.clone()),
             connected: true,
             is_dual_sense: pad.profile_id == DUALSENSE_PROFILE_ID,
             pinned_away_note: None,
-            battery: battery.map(|(level, _)| level),
-            charging: battery.is_some_and(|(_, charging)| charging),
+            battery,
+            charging,
+            wired,
         }
     }
 

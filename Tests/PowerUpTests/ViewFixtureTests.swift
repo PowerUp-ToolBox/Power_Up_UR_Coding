@@ -172,16 +172,18 @@ final class ViewFixtureTests: XCTestCase {
     }
 
     func testBatteryGaugeTable() throws {
-        struct Input: Decodable { let level: Double?; let charging: Bool }
+        // `wired` is optional in the table (DESIGN v2.70 D): absent is false.
+        struct Input: Decodable { let level: Double?; let charging: Bool; let wired: Bool? }
         struct Expected: Decodable, Equatable {
             let percent: String; let fraction: Double?; let tint: String; let help: String; let charging: Bool
         }
         try play("battery-gauge.json", Input.self, Expected.self) { input in
-            let gauge = ViewLogic.batteryGauge(level: input.level, isCharging: input.charging)
+            let wired = input.wired ?? false
+            let gauge = ViewLogic.batteryGauge(level: input.level, isCharging: input.charging, isWired: wired)
             // BatteryGauge takes GameController's Float: the same percent and
             // tint through it (0.35 as a Float is 0.3499999940…).
             let throughFloat = ViewLogic.batteryGauge(level: input.level.map { Double(Float($0)) },
-                                                      isCharging: input.charging)
+                                                      isCharging: input.charging, isWired: wired)
             XCTAssertEqual(throughFloat.percent, gauge.percent, "\(String(describing: input.level))")
             XCTAssertEqual(throughFloat.tint, gauge.tint, "\(String(describing: input.level))")
             return Expected(percent: gauge.percent, fraction: gauge.fraction, tint: gauge.tint.rawValue,

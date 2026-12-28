@@ -1,6 +1,6 @@
 {
-  "description": "The controller chip's battery gauge (DESIGN v2.64 A): the percent shown, the fill's fraction (null hides it), the fill's tint, the tooltip and whether the bolt shows. The level is clamped to 0-1 and rounded to a percent; the tint follows that percent: green while charging, red under 15%, amber under 35%, else green; 'tertiary' with no reading, when only the text shows. HK-359: the gauge rounds where the low-battery warning truncates.",
-  "function": "ViewLogic.batteryGauge(level:isCharging:) (Tauri: batteryGauge) — input {level, charging}, level null when the controller has not reported; expected {percent, fraction, tint, help, charging}",
+  "description": "The controller chip's battery gauge (DESIGN v2.64 A): the percent shown, the fill's fraction (null hides it), the fill's tint, the tooltip and whether the bolt shows. The level is clamped to 0-1 and rounded to a percent; the tint follows that percent: green while charging, red under 15%, amber under 35%, else green; 'tertiary' with no reading, when only the text shows. HK-359: the gauge rounds where the low-battery warning truncates. DESIGN v2.70 D: a pad on a cable with no reading of its own (XInput's wired pads) shows 'Wired'; a reading always wins over wired.",
+  "function": "ViewLogic.batteryGauge(level:isCharging:isWired:) (Tauri: batteryGauge) — input {level, charging, wired}, level null when the controller has not reported, wired optional (absent is false); expected {percent, fraction, tint, help, charging}",
   "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift (also through the Float the macOS BatteryGauge takes: the same percent and tint) and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two gauges drawing the same thing.",
   "capturedAgainst": "PowerUp macOS app at the v2.64 stack, 2026-12-23",
   "cases": [
@@ -243,6 +243,38 @@
         "charging": true
       },
       "reason": "Charging at 100% is green with the bolt and the charging tooltip."
+    },
+    {
+      "name": "wired, no reading",
+      "input": {
+        "level": null,
+        "charging": false,
+        "wired": true
+      },
+      "expected": {
+        "percent": "Wired",
+        "fraction": null,
+        "tint": "tertiary",
+        "help": "Controller is plugged in by cable",
+        "charging": false
+      },
+      "reason": "An XInput pad on a cable reports no battery of its own (DESIGN v2.70 B): it says so instead of --%, in the dimmest text, with no fill and no bolt."
+    },
+    {
+      "name": "a reading wins over wired",
+      "input": {
+        "level": 0.6,
+        "charging": false,
+        "wired": true
+      },
+      "expected": {
+        "percent": "60%",
+        "fraction": 0.6,
+        "tint": "success",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "The runtime never sends both, but if a reading is there it is what the gauge draws."
     }
   ]
 }

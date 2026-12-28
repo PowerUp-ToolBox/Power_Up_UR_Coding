@@ -2511,6 +2511,7 @@ fn a_battery_report_reaches_the_controller_chip() {
     assert_eq!(chip(&runtime)["battery"], Value::Null, "not reported yet");
     assert_eq!(chip(&runtime)["charging"], false);
 
+    assert_eq!(chip(&runtime)["wired"], false);
     let events = battery(&mut runtime, FIRST, 0.55, true);
     let status = events
         .iter()
@@ -2518,6 +2519,7 @@ fn a_battery_report_reaches_the_controller_chip() {
         .unwrap_or_else(|| panic!("a battery report updates the status: {events:?}"));
     assert_eq!(status["status"]["controller"]["battery"], 0.55);
     assert_eq!(status["status"]["controller"]["charging"], true);
+    assert_eq!(status["status"]["controller"]["wired"], false);
 
     // Another pad's battery never shows on the slot's chip (ADR 0013):
     // the newest pad takes the slot under Automatic.
@@ -2544,6 +2546,55 @@ fn a_battery_report_reaches_the_controller_chip() {
         "cleared on disconnect"
     );
     assert_eq!(chip(&runtime)["charging"], false);
+}
+
+fn wired(runtime: &mut Test, device: &str) -> Vec<Value> {
+    runtime
+        .controllers
+        .events
+        .push_back(ControllerEvent::Wired {
+            device: device.to_owned(),
+        });
+    wire(&runtime.poll())
+}
+
+#[test]
+fn a_wired_pad_says_wired_on_the_controller_chip() {
+    // DESIGN v2.70 D: an XInput pad on a cable has no battery reading.
+    let mut runtime = runtime("wired", |_| {});
+    connect(&mut runtime, FIRST);
+    let events = wired(&mut runtime, FIRST);
+    let status = events
+        .iter()
+        .find(|event| event["type"] == "status")
+        .unwrap_or_else(|| panic!("wired updates the status: {events:?}"));
+    assert_eq!(status["status"]["controller"]["wired"], true);
+    assert_eq!(status["status"]["controller"]["battery"], Value::Null);
+    assert_eq!(status["status"]["controller"]["charging"], false);
+
+    // Unplugged: a reading replaces wired, and wired a reading.
+    battery(&mut runtime, FIRST, 0.65, false);
+    assert_eq!(chip(&runtime)["wired"], false);
+    assert_eq!(chip(&runtime)["battery"], 0.65);
+    wired(&mut runtime, FIRST);
+    assert_eq!(chip(&runtime)["wired"], true);
+    assert_eq!(chip(&runtime)["battery"], Value::Null);
+
+    // Another pad's wired never shows on the slot's chip (ADR 0013).
+    connect(&mut runtime, SECOND);
+    assert_eq!(chip(&runtime)["name"], "DualSense 2");
+    assert_eq!(chip(&runtime)["wired"], false);
+    wired(&mut runtime, FIRST);
+    assert_eq!(chip(&runtime)["wired"], false);
+    disconnect(&mut runtime, SECOND);
+    assert_eq!(chip(&runtime)["wired"], true, "the first pad's own state");
+
+    // Gone and back: wired is not shown again until it is reported.
+    disconnect(&mut runtime, FIRST);
+    assert_eq!(chip(&runtime)["wired"], false);
+    connect(&mut runtime, FIRST);
+    assert_eq!(chip(&runtime)["wired"], false);
+    assert_eq!(chip(&runtime)["battery"], Value::Null);
 }
 
 #[test]

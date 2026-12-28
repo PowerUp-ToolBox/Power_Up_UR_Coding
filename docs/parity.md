@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda (through v2.69) say how each piece is built.
+later Tauri addenda (through v2.70) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -18,7 +18,7 @@ Status:
 |---|---|---|---|
 | Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code and "Built-in · opencode" with that ACP agent; in remote mode "Remote · cmux ws 3", "Remote · WindowsTerminal" or "Remote · frontmost" |
 | Focus chip (remote read-back focus) | Header chip after the mode chip | Done (DESIGN v2.58) | With the hooks installed and Cycle Session Focus mapped, focus a session: the chip names its folder |
-| Controller chip: name, dot, battery | Header chip: name, tooltip and battery gauge | Done (DESIGN v2.64; a DualSense reports its battery, an Xbox or other pad shows "--%", as does a DualSense on Linux without the udev rule) | Pad name appears when it connects; with a DualSense the gauge shows a percent within a moment, a bolt while it charges, amber under 35% and red under 15% |
+| Controller chip: name, dot, battery | Header chip: name, tooltip and battery gauge | Done (DESIGN v2.64, v2.70; a DualSense reports its battery. On Windows an Xbox pad shows a band, 10, 30, 65 or 100%, never with a bolt, or "Wired" on a cable. On Linux a pad read through evdev shows its kernel power supply's percent, a DualSense without the udev rule included; a pad without one, such as a wired xpad pad or many generic pads, still shows "--%") | Pad name appears when it connects; with a DualSense the gauge shows a percent within a moment, a bolt while it charges, amber under 35% and red under 15%. On Windows an Xbox pad over USB shows "Wired", and over the wireless adapter or Bluetooth a band. On Linux an xpadneo or wireless xpad pad shows a percent |
 | Status pill | Header pill | Done | Ready → Listening → Claude is working → Speaking |
 | Model, effort, permission chips | Header chips | Done | Effort "max" reads "ultra"; bypass is red |
 | Cost chip (hidden when not reported) | Header chip | Done | Shows dollars after a Claude turn |

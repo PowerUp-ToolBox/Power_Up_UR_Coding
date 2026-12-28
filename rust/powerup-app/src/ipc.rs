@@ -427,6 +427,9 @@ pub struct UiController {
     /// The battery, 0 to 1, when the controller reports it.
     pub battery: Option<f64>,
     pub charging: bool,
+    /// On a cable with no battery reading of its own (XInput's wired pads,
+    /// DESIGN v2.70 D); `battery` is null then.
+    pub wired: bool,
 }
 
 /// The Settings window's state: the values it edits and the choices it
