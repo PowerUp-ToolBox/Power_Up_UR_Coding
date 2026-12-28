@@ -14,11 +14,19 @@ change.
 | OS | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/PowerUp/Profiles/` |
+| Windows | `%APPDATA%\PowerUp\Profiles\` |
+| Linux | `$XDG_CONFIG_HOME/PowerUp/Profiles/`, or `~/.config/PowerUp/Profiles/` when `XDG_CONFIG_HOME` isn't set |
 
 PowerUp reads every `.json` file in the folder, but not in subfolders. It
 reads them at start-up and again when you press **Rescan** in
-**Settings → Plugins**, where **Show Folder** opens the folder. Files are
-read in name order.
+**Settings → Plugins**, where **Show Folder** opens the folder, on every
+OS. Files are read in name order.
+
+In the Windows and Linux app each file profile also gets its own tab in
+**Settings → Buttons**, showing its `defaultMapping` until you change it.
+**Reset to Defaults** brings the file's layout back. As on macOS, a file
+profile doesn't attach to a connected device yet, so its layout isn't
+pressed by anything for now.
 
 If a file doesn't load, PowerUp skips it and lists it by name in
 **Settings → Plugins** with the reason. The other files still load. A profile whose id is already taken is

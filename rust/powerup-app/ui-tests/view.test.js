@@ -7,6 +7,7 @@ import {
   headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  profilesFolderView, showsPairing,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
@@ -306,6 +307,37 @@ test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () 
   assert.deepEqual(shownProfiles(profiles, plugins, null).map((p) => p.id), ['dualsense', 'keyboard']);
   assert.deepEqual(shownProfiles(profiles, plugins, 'xbox').map((p) => p.id), ['dualsense', 'xbox', 'keyboard'], 'picked stays');
   assert.deepEqual(shownProfiles([{ id: 'xbox', inUse: true }], plugins, null).map((p) => p.id), ['xbox'], 'in use stays');
+});
+
+test('the profiles folder header: path, Show Folder where it works, the last problem (DESIGN v2.60)', () => {
+  assert.deepEqual(profilesFolderView({
+    profilesFolder: 'C:\\Users\\me\\AppData\\Roaming\\PowerUp\\Profiles', canShowProfilesFolder: true, profilesFolderProblem: null,
+  }), { path: 'C:\\Users\\me\\AppData\\Roaming\\PowerUp\\Profiles', canShow: true, problem: null });
+  assert.deepEqual(profilesFolderView({
+    profilesFolder: '/home/me/.config/PowerUp/Profiles', canShowProfilesFolder: false,
+    profilesFolderProblem: 'Couldn’t open the profiles folder: no file manager',
+  }), { path: '/home/me/.config/PowerUp/Profiles', canShow: false, problem: 'Couldn’t open the profiles folder: no file manager' });
+  assert.deepEqual(profilesFolderView({ profilesFolder: null, canShowProfilesFolder: true }),
+    { path: null, canShow: false, problem: null }, 'no folder: no header and no Show Folder');
+  assert.deepEqual(profilesFolderView(undefined), { path: null, canShow: false, problem: null });
+});
+
+test('pairing steps only for the gamepad built-ins (DESIGN v2.60)', () => {
+  for (const id of ['dualsense', 'xbox', 'generic-gamepad']) assert.equal(showsPairing(id), true, id);
+  for (const id of ['keyboard', 'media-keys', 'pedal']) assert.equal(showsPairing(id), false, id);
+});
+
+test('an off file profile leaves the Buttons tabs unless it is picked (DESIGN v2.60)', () => {
+  const plugins = [
+    { kind: 'profile', id: 'dualsense', state: 'on' },
+    { kind: 'profile', id: 'pedal', state: 'off' },
+    { kind: 'profile', id: 'broken.json', state: 'failed', problem: 'bad JSON' },
+  ];
+  const profiles = [{ id: 'dualsense', source: 'builtIn' }, { id: 'pedal', source: 'file' }];
+  assert.deepEqual(shownProfiles(profiles, plugins, null).map((p) => p.id), ['dualsense']);
+  assert.deepEqual(shownProfiles(profiles, plugins, 'pedal').map((p) => p.id), ['dualsense', 'pedal'], 'picked stays');
+  assert.deepEqual(shownProfiles(profiles, [{ kind: 'profile', id: 'pedal', state: 'on' }], null).map((p) => p.id),
+    ['dualsense', 'pedal'], 'on again: back');
 });
 
 test('the input meter bar is empty for anything that is not a level (DESIGN v2.53)', () => {

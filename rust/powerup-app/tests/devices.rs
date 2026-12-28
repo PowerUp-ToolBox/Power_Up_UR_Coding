@@ -3,7 +3,8 @@
 //! ADR 0013), the hold rule, the light and haptics on the slot's controller
 //! only, spoken replies, and Settings changes; and Settings → Devices'
 //! input level meter, Play Test Sound and Open Bluetooth Settings (DESIGN
-//! v2.53); and Settings → Buttons' test mode (DESIGN v2.55).
+//! v2.53); Settings → Buttons' test mode (DESIGN v2.55); and the profiles
+//! folder (DESIGN v2.60), always in a temp store root.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,6 +14,7 @@ use powerup_app::ipc::{Setting, UiCommand, UiEvent};
 use powerup_app::runtime::{
     placed_folder, Platform, Runtime, TEST_MODE_REFUSED, TEST_SPEAKER_PHRASE,
 };
+use powerup_app::store::Store;
 use powerup_core::config::AppConfig;
 use powerup_core::harness::HarnessEvent;
 use powerup_core::platform::mock::{
@@ -36,6 +38,10 @@ fn pad(id: &str) -> ConnectedDevice {
 }
 
 fn runtime(name: &str, configure: impl FnOnce(&mut AppConfig)) -> Test {
+    runtime_with(name, configure, None)
+}
+
+fn runtime_with(name: &str, configure: impl FnOnce(&mut AppConfig), store: Option<Store>) -> Test {
     let folder =
         std::env::temp_dir().join(format!("powerup-app-devices-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
@@ -71,7 +77,7 @@ fn runtime(name: &str, configure: impl FnOnce(&mut AppConfig)) -> Test {
         },
         meter: MockInputMeter::default(),
     };
-    let mut runtime = Runtime::with_platform(platform, config, None);
+    let mut runtime = Runtime::with_platform(platform, config, store);
     runtime.launch();
     runtime
 }
@@ -1303,4 +1309,292 @@ fn a_hold_that_never_recorded_leaves_no_owner_behind_test_mode() {
         !began.iter().any(|event| event["type"] == "notice"),
         "no cancel notice: {began:?}"
     );
+}
+
+// MARK: The profiles folder (DESIGN v2.60)
+
+/// A store in a fresh temp root, never `default_root()` (on a Mac that is
+/// the real "PowerUp (Tauri dev)" folder).
+fn temp_store(name: &str) -> Store {
+    let root = std::env::temp_dir().join(format!("powerup-profiles-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("Profiles")).unwrap_or_else(|e| panic!("{e}"));
+    Store { root }
+}
+
+/// A valid profile file: two pedals, the left one talking by default.
+fn pedal_file(id: &str) -> String {
+    json!({
+        "formatVersion": 1,
+        "id": id,
+        "displayName": "Acme Pedal",
+        "controls": [
+            {"id": "left", "kind": "button", "displayName": "Left", "symbolName": "l.circle"},
+            {"id": "right", "kind": "button", "displayName": "Right", "symbolName": "r.circle"}
+        ],
+        "defaultMapping": {
+            "left": {"pushToTalk": {}},
+            "right": {"sendPrompt": {"_0": "Run the tests"}}
+        }
+    })
+    .to_string()
+}
+
+fn write_profile(store: &Store, name: &str, text: &str) {
+    std::fs::write(store.profiles_dir().join(name), text).unwrap_or_else(|e| panic!("{e}"));
+}
+
+fn plugin<'a>(
+    plugins: &'a [powerup_app::ipc::UiPlugin],
+    key: &str,
+) -> &'a powerup_app::ipc::UiPlugin {
+    plugins
+        .iter()
+        .find(|plugin| plugin.key == key)
+        .unwrap_or_else(|| panic!("{key}"))
+}
+
+#[test]
+fn profile_files_show_in_plugins() {
+    let store = temp_store("plugins");
+    write_profile(&store, "pedal.json", &pedal_file("pedal"));
+    write_profile(&store, "broken.json", "{ not json");
+    let mut runtime = runtime_with("profiles-plugins", |_| {}, Some(store.clone()));
+    assert!(
+        runtime
+            .plugins()
+            .iter()
+            .all(|plugin| plugin.source == "Built in"),
+        "nothing is read before a scan"
+    );
+    runtime.rescan_profiles();
+    let plugins = runtime.plugins();
+    let keys: Vec<&str> = plugins.iter().map(|plugin| plugin.key.as_str()).collect();
+    assert_eq!(
+        &keys[..7],
+        [
+            "profile:dualsense",
+            "profile:xbox",
+            "profile:generic-gamepad",
+            "profile:keyboard",
+            "profile:media-keys",
+            "profile:broken.json",
+            "profile:pedal",
+        ],
+        "the built-ins, then the files in byte order of their names"
+    );
+    assert!(
+        keys[7..].iter().all(|key| key.starts_with("harness:")),
+        "{keys:?}"
+    );
+    let broken = plugin(&plugins, "profile:broken.json");
+    assert_eq!(broken.state, "failed");
+    assert_eq!(broken.source, "Profiles folder · broken.json");
+    assert!(!broken.problem.as_deref().unwrap_or_default().is_empty());
+    let pedal = plugin(&plugins, "profile:pedal");
+    assert_eq!(pedal.state, "on");
+    assert_eq!(pedal.source, "Profiles folder · pedal.json");
+    assert_eq!(pedal.display_name, "Acme Pedal");
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn a_file_with_a_built_in_id_is_reported() {
+    let store = temp_store("built-in-id");
+    write_profile(&store, "my-xbox.json", &pedal_file("xbox"));
+    let mut runtime = runtime_with("profiles-built-in-id", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    let plugins = runtime.plugins();
+    let file = plugin(&plugins, "profile:my-xbox.json");
+    assert_eq!(file.state, "failed");
+    assert!(
+        file.problem
+            .as_deref()
+            .unwrap_or_default()
+            .contains("belongs to a built-in profile"),
+        "{:?}",
+        file.problem
+    );
+    assert_eq!(
+        plugin(&plugins, "profile:xbox").state,
+        "on",
+        "the built-in wins"
+    );
+    assert_eq!(plugin(&plugins, "profile:xbox").source, "Built in");
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn rescan_profiles_command_picks_up_new_files() {
+    let store = temp_store("rescan");
+    let mut runtime = runtime_with("profiles-rescan", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    assert!(!runtime.plugins().iter().any(|plugin| plugin.id == "pedal"));
+
+    write_profile(&store, "pedal.json", &pedal_file("pedal"));
+    let events = command(&mut runtime, json!({"type": "rescanProfiles"}));
+    assert_eq!(events, [json!({"type": "settingsChanged"})]);
+    assert_eq!(plugin(&runtime.plugins(), "profile:pedal").state, "on");
+    assert!(runtime
+        .settings(Vec::new())
+        .profiles
+        .iter()
+        .any(|profile| profile.profile.id == "pedal"));
+
+    std::fs::remove_file(store.profiles_dir().join("pedal.json")).unwrap_or_else(|e| panic!("{e}"));
+    command(&mut runtime, json!({"type": "rescanProfiles"}));
+    assert!(!runtime.plugins().iter().any(|plugin| plugin.id == "pedal"));
+    assert!(!runtime
+        .settings(Vec::new())
+        .profiles
+        .iter()
+        .any(|profile| profile.profile.id == "pedal"));
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn file_profiles_get_a_buttons_tab() {
+    let store = temp_store("buttons");
+    write_profile(&store, "pedal.json", &pedal_file("pedal"));
+    let mut runtime = runtime_with("profiles-buttons", |_| {}, Some(store.clone()));
+    runtime.rescan_profiles();
+    let settings = runtime.settings(Vec::new());
+    let ids: Vec<&str> = settings
+        .profiles
+        .iter()
+        .map(|p| p.profile.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        ["dualsense", "xbox", "generic-gamepad", "keyboard", "pedal"]
+    );
+    let pedal = &settings.profiles[4];
+    assert_eq!(pedal.source, "file");
+    assert_eq!(settings.profiles[0].source, "builtIn");
+    assert!(pedal.picture.is_none(), "the editor shows the list");
+    assert!(!pedal.off);
+    assert!(!pedal.in_use, "no pad attaches to a file profile yet");
+    assert_eq!(pedal.mapping["left"].kind, "pushToTalk");
+    assert_eq!(
+        pedal.mapping["right"].text.as_deref(),
+        Some("Run the tests")
+    );
+    let wire = serde_json::to_value(pedal).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(wire["source"], "file");
+    assert_eq!(wire["picture"], Value::Null);
+
+    command(
+        &mut runtime,
+        json!({"type": "setAction", "profile": "pedal", "control": "left",
+               "action": {"kind": "approve"}}),
+    );
+    let stored = &runtime.config().device_mappings["pedal"];
+    assert_eq!(
+        stored.get("left"),
+        Some(&powerup_core::action::Action::Approve)
+    );
+    assert_eq!(
+        stored.get("right"),
+        Some(&powerup_core::action::Action::SendPrompt(String::from(
+            "Run the tests"
+        ))),
+        "the first edit stores the whole file layout, so Right keeps its default"
+    );
+    assert_eq!(
+        runtime.settings(Vec::new()).profiles[4].mapping["left"].kind,
+        "approve"
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "resetMapping", "profile": "pedal"}),
+    );
+    assert!(!runtime.config().device_mappings.contains_key("pedal"));
+    assert_eq!(
+        runtime.settings(Vec::new()).profiles[4].mapping["left"].kind,
+        "pushToTalk",
+        "the file's defaults come back"
+    );
+
+    command(
+        &mut runtime,
+        json!({"type": "setPlugin", "key": "profile:pedal", "enabled": false}),
+    );
+    assert_eq!(plugin(&runtime.plugins(), "profile:pedal").state, "off");
+    assert!(runtime
+        .config()
+        .disabled_plugins
+        .contains(&String::from("profile:pedal")));
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn no_store_no_profiles_folder() {
+    let mut runtime = runtime("profiles-none", |_| {});
+    runtime.rescan_profiles();
+    command(&mut runtime, json!({"type": "rescanProfiles"}));
+    runtime.set_profiles_folder_available(true);
+    command(&mut runtime, json!({"type": "showProfilesFolder"}));
+    assert_eq!(runtime.take_profiles_folder(), None);
+    let settings = runtime.settings(Vec::new());
+    assert_eq!(settings.profiles_folder, None);
+    assert!(!settings.can_show_profiles_folder);
+    assert_eq!(settings.profiles.len(), 4, "the built-ins only");
+    let plugins = runtime.plugins();
+    assert!(
+        plugins.iter().all(|plugin| plugin.source == "Built in"),
+        "{plugins:?}"
+    );
+}
+
+#[test]
+fn show_profiles_folder_is_taken_once_where_it_works() {
+    let store = Store {
+        root: std::env::temp_dir().join(format!("powerup-profiles-show-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&store.root);
+    let mut runtime = runtime_with("profiles-show", |_| {}, Some(store.clone()));
+    let wire_settings = |runtime: &mut Test| {
+        serde_json::to_value(runtime.settings(Vec::new())).unwrap_or_else(|e| panic!("{e}"))
+    };
+    let settings = wire_settings(&mut runtime);
+    assert_eq!(
+        settings["profilesFolder"],
+        json!(store.profiles_dir().to_string_lossy())
+    );
+    assert_eq!(settings["canShowProfilesFolder"], false);
+    assert_eq!(settings["profilesFolderProblem"], Value::Null);
+
+    command(&mut runtime, json!({"type": "showProfilesFolder"}));
+    assert_eq!(
+        runtime.take_profiles_folder(),
+        None,
+        "this system can't: nothing to open"
+    );
+    assert!(!store.profiles_dir().exists(), "and nothing is made");
+
+    runtime.set_profiles_folder_available(true);
+    assert_eq!(wire_settings(&mut runtime)["canShowProfilesFolder"], true);
+    command(&mut runtime, json!({"type": "showProfilesFolder"}));
+    assert!(store.profiles_dir().is_dir(), "the folder is made first");
+    assert_eq!(runtime.take_profiles_folder(), Some(store.profiles_dir()));
+    assert_eq!(runtime.take_profiles_folder(), None, "taken once");
+
+    let failed = wire(&runtime.profiles_folder_failed(String::from("no file manager")));
+    assert_eq!(failed, [json!({"type": "settingsChanged"})]);
+    let problem = wire_settings(&mut runtime)["profilesFolderProblem"].clone();
+    assert_eq!(
+        problem,
+        json!("Couldn't open the profiles folder: no file manager")
+    );
+    let retried = command(&mut runtime, json!({"type": "showProfilesFolder"}));
+    assert!(retried
+        .iter()
+        .any(|event| event["type"] == "settingsChanged"));
+    assert_eq!(
+        wire_settings(&mut runtime)["profilesFolderProblem"],
+        Value::Null,
+        "a new try clears the old problem"
+    );
+    let _ = std::fs::remove_dir_all(&store.root);
 }

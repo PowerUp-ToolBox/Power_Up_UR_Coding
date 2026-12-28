@@ -11,7 +11,7 @@ import {
   meterFraction, pairingLine, METER_CAPTION,
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
-  remoteTargetRows, remoteWorkspaceRows, readBackRows,
+  remoteTargetRows, remoteWorkspaceRows, readBackRows, profilesFolderView, showsPairing,
 } from './view.js';
 
 const TABS = [
@@ -300,8 +300,30 @@ function pairing(profileId, platform, open) {
   return box;
 }
 
+/** The Profiles group's header (DESIGN v2.60 E): the folder's path, Show
+ * Folder where the system can open it, Rescan, and why Show Folder last
+ * failed. */
+function profilesFolder(settings) {
+  const view = profilesFolderView(settings);
+  if (!view.path) return [];
+  const line = element('div', 'settings-inline profiles-folder');
+  const path = element('span', 'profiles-path', view.path);
+  path.title = view.path;
+  line.append(path);
+  if (view.canShow) {
+    const show = button('Show Folder', () => send({ type: 'showProfilesFolder' }));
+    show.dataset.key = 'show-profiles-folder';
+    line.append(show);
+  }
+  const rescan = button('Rescan', () => send({ type: 'rescanProfiles' }));
+  rescan.dataset.key = 'rescan-profiles';
+  line.append(rescan);
+  return [line, view.problem ? note(view.problem, 'settings-problem') : null];
+}
+
 /** Settings → Plugins (DESIGN v2.51): the core's inventory, grouped, each
- * with its source and a switch that writes `disabledPlugins`. */
+ * with its source and a switch that writes `disabledPlugins`. The Profiles
+ * group starts with the profiles folder (DESIGN v2.60). */
 function plugins(settings) {
   const parts = [note('What PowerUp can drive and talk to on this computer. Turn one off to hide it from the pickers; a device in use keeps working. This is not a store: nothing is downloaded.')];
   for (const [title, rows] of pluginGroups(settings.plugins)) {
@@ -320,7 +342,7 @@ function plugins(settings) {
       line.append(label, box);
       return line;
     });
-    parts.push(section(title, ...items));
+    parts.push(section(title, ...(title === 'Profiles' ? profilesFolder(settings) : []), ...items));
   }
   return parts;
 }
@@ -516,7 +538,7 @@ function buttons(settings) {
   foot.append(note('Edits apply immediately and save automatically.'),
     button('Reset to Defaults', () => send({ type: 'resetMapping', profile: profile.id }), 'secondary danger'));
   return [
-    section('Buttons', head, testStrip(), profile.inUse || profile.id === 'keyboard' ? null : pairing(profile.id, settings.platform, false)),
+    section('Buttons', head, testStrip(), !profile.inUse && showsPairing(profile.id) ? pairing(profile.id, settings.platform, false) : null),
     section(`${PROFILE_TABS[profile.id] ?? profile.displayName} controls`, body, foot),
   ];
 }

@@ -3,12 +3,14 @@
 //! `~/.config/PowerUp`) on Linux. Elsewhere (a developer's Mac) it is a
 //! folder of its own, `PowerUp (Tauri dev)`, so running the Tauri app
 //! never touches the macOS app's files. The formats are the macOS app's:
-//! the core reads and writes both.
+//! the core reads and writes both. Its `Profiles` folder holds the
+//! person's profile files (DESIGN v2.60), read as macOS reads its own.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use powerup_core::config::{encode_config, load_config, AppConfig, ConfigLoad};
+use powerup_core::profile_file::{ProfileProblem, ProfileSource};
 use powerup_core::transcript::{
     entry_line, file_name, load_tail, TranscriptEntry, DEFAULT_RESTORE_COUNT,
 };
@@ -65,6 +67,11 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 impl Store {
     pub fn config_path(&self) -> PathBuf {
         self.root.join("config.json")
+    }
+
+    /// The person's profiles folder (DESIGN v2.60).
+    pub fn profiles_dir(&self) -> PathBuf {
+        self.root.join("Profiles")
     }
 
     pub fn transcript_path(&self, project_dir: &str) -> PathBuf {
@@ -139,6 +146,37 @@ impl Store {
         }
         load.entries
     }
+}
+
+/// The profile files directly in `dir`, for the core's loader (DESIGN
+/// v2.60 B, macOS `ProfileLibrary.rescan`): only names ending in `.json`
+/// (any case) that don't start with `.`, and only regular files (a link is
+/// followed; subfolders are skipped). A missing folder is an empty one. A
+/// file that can't be opened is a problem, as on macOS.
+pub fn read_profile_sources(dir: &Path) -> (Vec<ProfileSource>, Vec<ProfileProblem>) {
+    let mut sources = Vec::new();
+    let mut problems = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (sources, problems);
+    };
+    for entry in entries.flatten() {
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if file_name.starts_with('.') || !file_name.to_lowercase().ends_with(".json") {
+            continue;
+        }
+        let path = entry.path();
+        if !std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+            continue;
+        }
+        match std::fs::read(&path) {
+            Ok(bytes) => sources.push(ProfileSource { file_name, bytes }),
+            Err(_) => problems.push(ProfileProblem {
+                file_name,
+                message: String::from("PowerUp couldn't open it."),
+            }),
+        }
+    }
+    (sources, problems)
 }
 
 /// A random version-4 UUID, uppercase as `uuidString` spells it. Seeded
@@ -250,6 +288,64 @@ mod tests {
             ["one", "two / 二"]
         );
         assert!(store.load_transcript("/elsewhere").is_empty());
+        let _ = std::fs::remove_dir_all(&store.root);
+    }
+
+    #[test]
+    fn the_profiles_folder_is_under_the_root() {
+        let store = sandbox("profiles-dir");
+        assert_eq!(store.profiles_dir(), store.root.join("Profiles"));
+    }
+
+    #[test]
+    fn only_json_files_directly_in_the_folder_are_read() {
+        let store = sandbox("profiles");
+        let dir = store.profiles_dir();
+        assert_eq!(
+            read_profile_sources(&dir),
+            (Vec::new(), Vec::new()),
+            "a missing folder is an empty one"
+        );
+        std::fs::create_dir_all(dir.join("sub.json")).unwrap();
+        for name in ["a.json", "B.JSON", ".hidden.json", "notes.txt"] {
+            std::fs::write(dir.join(name), name.as_bytes()).unwrap();
+        }
+        std::fs::write(dir.join("sub.json").join("inner.json"), b"{}").unwrap();
+        let (mut sources, problems) = read_profile_sources(&dir);
+        sources.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+        assert_eq!(
+            sources
+                .iter()
+                .map(|source| (source.file_name.as_str(), source.bytes.as_slice()))
+                .collect::<Vec<_>>(),
+            [("B.JSON", &b"B.JSON"[..]), ("a.json", &b"a.json"[..])]
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let _ = std::fs::remove_dir_all(&store.root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cant_be_opened_is_a_problem() {
+        use std::os::unix::fs::PermissionsExt;
+        let store = sandbox("profiles-locked");
+        let dir = store.profiles_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let locked = dir.join("locked.json");
+        std::fs::write(&locked, b"{}").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Someone who can read anything (root) can open it anyway.
+        if std::fs::read(&locked).is_err() {
+            let (sources, problems) = read_profile_sources(&dir);
+            assert!(sources.is_empty());
+            assert_eq!(
+                problems,
+                [ProfileProblem {
+                    file_name: String::from("locked.json"),
+                    message: String::from("PowerUp couldn't open it."),
+                }]
+            );
+        }
         let _ = std::fs::remove_dir_all(&store.root);
     }
 

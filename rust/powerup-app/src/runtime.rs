@@ -38,6 +38,7 @@ use powerup_core::platform::{
 use powerup_core::profile::{
     built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS, KEYBOARD_PROFILE_ID,
 };
+use powerup_core::profile_file::{load_profiles, ProfileLoad};
 use powerup_core::protocol::listener::{HookPost, MIN_PORT};
 use powerup_core::protocol::message::{ServerMessage, SessionMessage};
 use powerup_core::session::{
@@ -59,7 +60,7 @@ use crate::ipc::{
 };
 use crate::readback::{label_cwd, placed_path, ReadBack, ReadBackEvent};
 use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
-use crate::store::{new_uuid, Store};
+use crate::store::{new_uuid, read_profile_sources, Store};
 
 /// The window keeps at most this many bubbles (the macOS app's limit).
 pub const MAX_ENTRIES: usize = 800;
@@ -153,9 +154,22 @@ const ACP_UNAVAILABLE: &str = "the Windows and Linux app runs Claude Code only f
 /// built-in layout (macOS `effectiveMapping`, with the DualSense's
 /// shipped layout as its fallback, as `resolve_action_or_default` has).
 pub fn effective_mapping(config: &AppConfig, profile_id: &str) -> DeviceMapping {
+    effective_mapping_with(config, profile_id, None)
+}
+
+/// [`effective_mapping`] for a profile that brings its own layout (a
+/// profiles-folder file's `defaultMapping`, DESIGN v2.60 D): the whole
+/// stored mapping, else the whole `fallback`, else the built-in layout;
+/// never a mix.
+fn effective_mapping_with(
+    config: &AppConfig,
+    profile_id: &str,
+    fallback: Option<&DeviceMapping>,
+) -> DeviceMapping {
     config
         .device_mappings
         .get(profile_id)
+        .or(fallback)
         .cloned()
         .or_else(|| built_in_default_mapping(profile_id))
         .unwrap_or_default()
@@ -165,7 +179,19 @@ pub fn effective_mapping(config: &AppConfig, profile_id: &str) -> DeviceMapping 
 /// nothing stored saves its whole effective mapping first, so the other
 /// controls keep the layout they showed (macOS `setAction`).
 pub fn set_action(config: &mut AppConfig, profile_id: &str, control_id: &str, action: Action) {
-    let mut mapping = effective_mapping(config, profile_id);
+    set_action_with(config, profile_id, control_id, action, None);
+}
+
+/// [`set_action`] seeding the first edit from [`effective_mapping_with`]'s
+/// `fallback`.
+fn set_action_with(
+    config: &mut AppConfig,
+    profile_id: &str,
+    control_id: &str,
+    action: Action,
+    fallback: Option<&DeviceMapping>,
+) {
+    let mut mapping = effective_mapping_with(config, profile_id, fallback);
     mapping.insert(control_id.to_owned(), action);
     config
         .device_mappings
@@ -416,6 +442,14 @@ pub struct Runtime<
     bluetooth_problem: Option<String>,
     /// Why Play Test Sound last failed; cleared when it works.
     speaker_problem: Option<String>,
+    /// The profiles folder as last read (DESIGN v2.60): the kept files and
+    /// every problem, the unopenable ones merged in, in name order.
+    profile_load: ProfileLoad,
+    /// Settings → Plugins' Show Folder: this system can, it was asked for,
+    /// and why it last failed.
+    profiles_folder_available: bool,
+    profiles_folder_due: bool,
+    profiles_folder_problem: Option<String>,
     /// The controller in the Controller slot.
     slot: Option<String>,
     /// The last battery report of each connected controller.
@@ -545,6 +579,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             bluetooth_due: false,
             bluetooth_problem: None,
             speaker_problem: None,
+            profile_load: ProfileLoad::default(),
+            profiles_folder_available: false,
+            profiles_folder_due: false,
+            profiles_folder_problem: None,
             slot: None,
             battery: BTreeMap::new(),
             hold: HoldState::default(),
@@ -812,13 +850,29 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 self.remove_hooks(&mut out);
                 Vec::new()
             }
+            UiCommand::RescanProfiles => {
+                self.rescan_profiles();
+                out.push(UiEvent::SettingsChanged);
+                Vec::new()
+            }
+            UiCommand::ShowProfilesFolder => {
+                self.show_profiles_folder(&mut out);
+                Vec::new()
+            }
             UiCommand::SetAction {
                 profile,
                 control,
                 action,
             } => {
                 if let Some(action) = action.core() {
-                    set_action(&mut self.config, &profile, &control, action);
+                    let fallback = self.file_default_mapping(&profile).cloned();
+                    set_action_with(
+                        &mut self.config,
+                        &profile,
+                        &control,
+                        action,
+                        fallback.as_ref(),
+                    );
                     self.save_config(&mut out);
                     out.push(UiEvent::SettingsChanged);
                 }
@@ -1323,6 +1377,67 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// The Bluetooth settings didn't open: Settings → Devices says why.
     pub fn bluetooth_failed(&mut self, error: String) -> Vec<UiEvent> {
         self.bluetooth_problem = Some(format!("Couldn't open Bluetooth settings: {error}"));
+        vec![UiEvent::SettingsChanged]
+    }
+
+    /// Reads the profiles folder again (DESIGN v2.60 B): at start-up and on
+    /// Rescan. With no store there is no folder, and nothing changes.
+    pub fn rescan_profiles(&mut self) {
+        let Some(store) = &self.store else { return };
+        let (sources, unopened) = read_profile_sources(&store.profiles_dir());
+        let mut load = load_profiles(sources);
+        load.problems.extend(unopened);
+        load.problems
+            .sort_by(|a, b| a.file_name.as_bytes().cmp(b.file_name.as_bytes()));
+        self.profile_load = load;
+    }
+
+    /// A kept profile file's `defaultMapping`, by profile id.
+    fn file_default_mapping(&self, profile_id: &str) -> Option<&DeviceMapping> {
+        self.profile_load
+            .profiles
+            .iter()
+            .find(|loaded| loaded.file.profile.id == profile_id)
+            .map(|loaded| &loaded.file.default_mapping)
+    }
+
+    /// Whether Show Folder works here (the app finds out at launch:
+    /// Windows can; Linux when `xdg-open` or `gio` is installed).
+    pub fn set_profiles_folder_available(&mut self, available: bool) {
+        self.profiles_folder_available = available;
+    }
+
+    /// Show Folder: the folder is made if missing, then the app opens it
+    /// off the lock. A folder that can't be made is shown as the failure.
+    fn show_profiles_folder(&mut self, out: &mut Vec<UiEvent>) {
+        if !self.profiles_folder_available {
+            return;
+        }
+        let Some(store) = &self.store else { return };
+        let had_problem = self.profiles_folder_problem.take().is_some();
+        match std::fs::create_dir_all(store.profiles_dir()) {
+            Ok(()) => {
+                self.profiles_folder_due = true;
+                if had_problem {
+                    out.push(UiEvent::SettingsChanged);
+                }
+            }
+            Err(error) => out.extend(self.profiles_folder_failed(error.to_string())),
+        }
+    }
+
+    /// The profiles folder Show Folder asked for, for the app to open off
+    /// the lock; taken once.
+    pub fn take_profiles_folder(&mut self) -> Option<PathBuf> {
+        if !std::mem::take(&mut self.profiles_folder_due) {
+            return None;
+        }
+        self.store.as_ref().map(Store::profiles_dir)
+    }
+
+    /// The profiles folder didn't open: Settings → Plugins says why.
+    pub fn profiles_folder_failed(&mut self, error: String) -> Vec<UiEvent> {
+        self.profiles_folder_problem = Some(format!("Couldn't open the profiles folder: {error}"));
         vec![UiEvent::SettingsChanged]
     }
 
@@ -2046,6 +2161,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             can_open_bluetooth: self.bluetooth_settings,
             bluetooth_problem: self.bluetooth_problem.clone(),
             speaker_problem: self.speaker_problem.clone(),
+            profiles_folder: self
+                .store
+                .as_ref()
+                .map(|store| store.profiles_dir().to_string_lossy().into_owned()),
+            can_show_profiles_folder: self.profiles_folder_available && self.store.is_some(),
+            profiles_folder_problem: self.profiles_folder_problem.clone(),
             remote: self.remote_view(),
         }
     }
@@ -2388,9 +2509,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// this app can't run marked unavailable (DESIGN v2.51): media keys,
     /// the keyboard profile where no keys source works, and every ACP
     /// harness, because `carry_out` refuses to start them (DESIGN v2.52).
-    /// It reads no profile files, and its listener (DESIGN v2.58) takes no
-    /// device registrations yet, so the list is the built-in profiles and
-    /// the harnesses.
+    /// The profiles folder's files and problems are in it (DESIGN v2.60);
+    /// its listener (DESIGN v2.58) takes no device registrations yet, so
+    /// the list is the built-in profiles, the files and the harnesses.
     pub fn plugins(&self) -> Vec<crate::ipc::UiPlugin> {
         use powerup_core::inventory::{
             harness_ids, inventory, plugin_key, InventoryInput, PluginKind, PluginSource,
@@ -2421,6 +2542,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         let input = InventoryInput {
             disabled: self.config.disabled_plugins.clone(),
             trusted: self.config.trusted_device_profiles.clone(),
+            user_profiles: self
+                .profile_load
+                .profiles
+                .iter()
+                .map(powerup_core::inventory::UserProfile::from)
+                .collect(),
+            problems: self.profile_load.problems.clone(),
             unavailable,
             ..Default::default()
         };
@@ -2455,7 +2583,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// Settings → Buttons' profiles, each with the mapping its presses
-    /// resolve to.
+    /// resolve to: the built-ins, then the profiles folder's files in load
+    /// order (DESIGN v2.60 D), each with its file's layout until one is
+    /// stored and no picture.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
         let in_use = self.slot.as_ref().and_then(|slot| {
             self.controllers
@@ -2464,23 +2594,41 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 .find(|pad| &pad.id == slot)
                 .map(|pad| pad.profile_id)
         });
-        GAMEPAD_PROFILE_IDS
+        let ui_mapping = |mapping: DeviceMapping| {
+            mapping
+                .iter()
+                .map(|(control, action)| (control.clone(), crate::ipc::UiAction::from_core(action)))
+                .collect()
+        };
+        let built_ins = GAMEPAD_PROFILE_IDS
             .iter()
             .chain([&KEYBOARD_PROFILE_ID])
             .filter_map(|id| built_in_profile(id))
             .map(|profile| crate::ipc::UiProfile {
-                mapping: effective_mapping(&self.config, &profile.id)
-                    .iter()
-                    .map(|(control, action)| {
-                        (control.clone(), crate::ipc::UiAction::from_core(action))
-                    })
-                    .collect(),
+                mapping: ui_mapping(effective_mapping(&self.config, &profile.id)),
                 in_use: in_use.as_deref() == Some(profile.id.as_str()),
                 off: profile.id == KEYBOARD_PROFILE_ID && !self.config.keyboard_keys_enabled,
                 picture: built_in_picture(&profile.id),
+                source: "builtIn",
                 profile,
-            })
-            .collect()
+            });
+        let files = self
+            .profile_load
+            .profiles
+            .iter()
+            .map(|loaded| crate::ipc::UiProfile {
+                mapping: ui_mapping(effective_mapping_with(
+                    &self.config,
+                    &loaded.file.profile.id,
+                    Some(&loaded.file.default_mapping),
+                )),
+                in_use: in_use.as_deref() == Some(loaded.file.profile.id.as_str()),
+                off: false,
+                picture: None,
+                source: "file",
+                profile: loaded.file.profile.clone(),
+            });
+        built_ins.chain(files).collect()
     }
 
     /// The model download asked for, for the app to run; taken once.

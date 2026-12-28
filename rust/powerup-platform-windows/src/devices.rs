@@ -316,6 +316,29 @@ pub fn open_bluetooth_settings() -> PlatformResult<()> {
     ))
 }
 
+/// Settings → Plugins' Show Folder (DESIGN v2.60): Explorer opens the
+/// folder. As with [`open_bluetooth_settings`], its exit code means
+/// nothing, so it is reaped on a thread and not read.
+#[cfg(windows)]
+pub fn open_folder(path: &std::path::Path) -> PlatformResult<()> {
+    let mut child = std::process::Command::new("explorer.exe")
+        .arg(path)
+        .spawn()
+        .map_err(|error| powerup_core::platform::PlatformError::Failed(error.to_string()))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Settings → Plugins' Show Folder: only on Windows here.
+#[cfg(not(windows))]
+pub fn open_folder(_path: &std::path::Path) -> PlatformResult<()> {
+    Err(powerup_core::platform::PlatformError::Unsupported(
+        String::from("opening a folder this way works only on Windows"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +368,7 @@ mod tests {
     fn elsewhere_the_lists_say_they_are_windows_only() {
         assert!(audio_inputs().is_err());
         assert!(game_controllers().is_err());
+        assert!(open_folder(std::path::Path::new(".")).is_err());
     }
 
     #[cfg(windows)]

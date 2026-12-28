@@ -52,6 +52,13 @@ controls it has. One profile covers every connected controller of that kind.
 Only controllers have profiles.
 _Avoid_: device definition, layout, schema, setup
 
+**Profiles folder**:
+The per-user folder PowerUp reads profile files from, at start-up and on
+Rescan: `PowerUp/Profiles` under Application Support on macOS, `%APPDATA%`
+on Windows and `$XDG_CONFIG_HOME` (else `~/.config`) on Linux. Only `.json`
+files directly in it are read.
+_Avoid_: plugins folder, profile library (the macOS class), config folder
+
 **Picture**:
 A built-in profile drawn as plain shapes: the body's outline and one shape
 per control, each with a short label. Settings → Buttons shows it so a person

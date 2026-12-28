@@ -65,6 +65,12 @@ here, and is the checklist to run before a release.
   while they are on PowerUp takes those keys from every other app, even in
   the background. They work beside the controller in use; set what each
   key does in Settings → Buttons → Keys (F13 holds to talk by default).
+- Your own profile files (docs/profiles.md): drop them in
+  `%APPDATA%\PowerUp\Profiles\` on Windows or
+  `~/.config/PowerUp/Profiles/` on Linux (`$XDG_CONFIG_HOME/PowerUp/Profiles/`
+  when it is set). Settings → Plugins lists them, with the error of any
+  that didn't load, and has Show Folder and Rescan; each gets a tab in
+  Settings → Buttons. They don't attach to a connected device yet.
 - Chinese, Japanese and Korean input: input methods compose in the prompt
   box, and Enter picks a candidate rather than sending.
 - Remote Control: your words and buttons go into a Claude Code session you
@@ -87,8 +93,7 @@ Not here yet:
 - ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- Media keys, registered devices and a profiles folder for your own
-  profiles.
+- Media keys and registered devices.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to
