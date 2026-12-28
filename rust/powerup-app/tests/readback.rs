@@ -990,6 +990,39 @@ fn the_loopback_listener_delivers_a_real_post() {
     runtime.shutdown();
 }
 
+/// A port another program really holds reads as taken in Settings
+/// (DESIGN v2.68 C): the real loopback host, not a mock's report. On
+/// Windows the exclusive bind meets WSAEADDRINUSE there.
+#[test]
+fn a_really_taken_port_reads_port_in_use_in_settings() {
+    let sandbox = Sandbox::new("really-taken");
+    let holder = TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("{e}"));
+    let port = holder
+        .local_addr()
+        .map(|address| address.port())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_ne!(i64::from(port), DEFAULT_LISTENER_PORT);
+    let mut runtime = runtime_with(&sandbox, Box::new(LoopbackSockets::new()), |config| {
+        config.listener_port = i64::from(port)
+    });
+    let expected = format!(
+        "Port {port} is already in use \u{2014} pick a different port in Settings \u{2192} Remote."
+    );
+    // The first failed bind already sets the problem; the retry comes
+    // seconds later.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut view = read_back(&mut runtime);
+    while view["problem"] != expected.as_str() {
+        assert!(Instant::now() < deadline, "{view}");
+        runtime.poll();
+        std::thread::sleep(Duration::from_millis(5));
+        view = read_back(&mut runtime);
+    }
+    assert_eq!(view["listening"], false, "{view}");
+    drop(holder);
+    runtime.shutdown();
+}
+
 /// Reads one HTTP request (headers and its Content-Length body).
 fn read_request(stream: &mut std::net::TcpStream) -> String {
     let mut bytes = Vec::new();

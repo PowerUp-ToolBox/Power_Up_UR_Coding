@@ -409,6 +409,14 @@ don't mind changing, set as PowerUp's project folder.
       Install again: it says "Hooks installed", and the old path is gone
       from `settings.json`.
 - [ ] **Remove Hooks**: only PowerUp's entries leave `settings.json`.
+- [ ] Windows, with the dot green: a second program can't take the port.
+      In PowerShell, `$s = [Net.Sockets.Socket]::new('InterNetwork',
+      'Stream', 'Tcp'); $s.SetSocketOption('Socket', 'ReuseAddress', $true);
+      $s.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 48738))`
+      fails (use your Port if you changed it), then `$s.Close()`. The next
+      turn still lights the bar.
+- [ ] Windows: right after a turn, quit PowerUp and start it again. The
+      dot is green again within about 12 seconds.
 
 ### Registered device checks
 

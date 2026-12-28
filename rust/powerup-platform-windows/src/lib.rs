@@ -29,7 +29,9 @@ pub use processes::StdProcesses;
 /// Child processes on Windows are the portable std host.
 pub type WindowsProcesses = StdProcesses;
 pub use sockets::LoopbackSockets;
-/// The listener's sockets on Windows are the portable loopback host.
+/// The listener's sockets on Windows are the portable loopback host. On
+/// Windows it holds the port with `SO_EXCLUSIVEADDRUSE`, so no other
+/// program can bind it beside PowerUp (DESIGN v2.68).
 pub type WindowsSockets = LoopbackSockets;
 pub use speech::WhisperRecognizer;
 pub use tts::ProcessSynthesizer;

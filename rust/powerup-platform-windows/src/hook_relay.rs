@@ -43,7 +43,55 @@ pub fn event_request(port: u16, token: &str, payload: &[u8]) -> Vec<u8> {
     request
 }
 
-/// Posts one event and reads (and ignores) the answer.
+/// The most of an answer the relay reads; PowerUp's are a few bytes.
+const MAX_ANSWER_BYTES: usize = 64 * 1024;
+
+/// Reads one HTTP answer: its head (after any `1xx` interim answers) and
+/// then its `Content-Length` body, and nothing more. It never waits for the
+/// server to close: the relay closes first (DESIGN v2.68 B). Stops early
+/// at the end of the stream, an error or [`MAX_ANSWER_BYTES`].
+fn read_answer(stream: &mut impl Read) -> Vec<u8> {
+    let mut answer = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        if let Some(end) = answer.windows(4).position(|four| four == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&answer[..end]).into_owned();
+            if head.starts_with("HTTP/1.1 1") || head.starts_with("HTTP/1.0 1") {
+                answer.drain(..end + 4);
+                continue;
+            }
+            let length = head
+                .split("\r\n")
+                .skip(1)
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.trim()
+                        .eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            if answer.len() >= end.saturating_add(4).saturating_add(length) {
+                return answer;
+            }
+        }
+        if answer.len() >= MAX_ANSWER_BYTES {
+            return answer;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => return answer,
+            Ok(read) => answer.extend_from_slice(&chunk[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return answer,
+        }
+    }
+}
+
+/// Posts one event and reads (and ignores) the answer. The relay closes
+/// as soon as it has the answer, before PowerUp does, so the TIME_WAIT is
+/// on this passing port and never on the listener's (DESIGN v2.68 B): on
+/// Windows one there would keep PowerUp's exclusive bind from coming back
+/// after a quick restart.
 pub fn post(port: u16, token: &str, payload: &[u8]) -> io::Result<()> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, POST_TIMEOUT)?;
@@ -53,8 +101,7 @@ pub fn post(port: u16, token: &str, payload: &[u8]) -> io::Result<()> {
     // parser already refuses an empty one.
     let token: String = token.chars().filter(|c| *c != '\r' && *c != '\n').collect();
     stream.write_all(&event_request(port, &token, payload))?;
-    let mut answer = Vec::new();
-    let _ = stream.read_to_end(&mut answer);
+    let _ = read_answer(&mut stream);
     Ok(())
 }
 
@@ -181,6 +228,64 @@ mod tests {
         assert!(request.contains("\r\nX-PowerUp-Token: tok\r\n"));
         assert!(request.contains("\r\nContent-Length: 7\r\n"));
         assert!(request.ends_with("\r\n\r\n{\"a\":1}"));
+    }
+
+    /// A reader that hands out its pieces one read at a time and records
+    /// a read past the last one (which would block on a socket).
+    struct Pieces {
+        pieces: std::collections::VecDeque<Vec<u8>>,
+        read_past: bool,
+    }
+
+    impl Pieces {
+        fn new(pieces: &[&[u8]]) -> Pieces {
+            Pieces {
+                pieces: pieces.iter().map(|piece| piece.to_vec()).collect(),
+                read_past: false,
+            }
+        }
+    }
+
+    impl Read for Pieces {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let Some(mut piece) = self.pieces.pop_front() else {
+                self.read_past = true;
+                return Err(io::ErrorKind::WouldBlock.into());
+            };
+            let count = piece.len().min(buffer.len());
+            buffer[..count].copy_from_slice(&piece[..count]);
+            if count < piece.len() {
+                self.pieces.push_front(piece.split_off(count));
+            }
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn the_relay_stops_reading_at_the_end_of_a_204() {
+        let mut stream =
+            Pieces::new(&[b"HTTP/1.1 204 No Content\r\nConn", b"ection: close\r\n\r\n"]);
+        let answer = read_answer(&mut stream);
+        assert_eq!(
+            answer,
+            b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+        );
+        assert!(!stream.read_past, "it never waits for the server to close");
+    }
+
+    #[test]
+    fn the_relay_reads_a_body_by_its_length_and_skips_a_continue() {
+        let mut stream = Pieces::new(&[
+            b"HTTP/1.1 100 Continue\r\n\r\n",
+            b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 4\r\n\r\nno",
+            b"pe",
+        ]);
+        let answer = read_answer(&mut stream);
+        assert!(answer.ends_with(b"\r\n\r\nnope"), "{answer:?}");
+        assert!(!stream.read_past);
+        // A server that closes early ends the read too.
+        let mut short = Pieces::new(&[b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nab"]);
+        assert!(read_answer(&mut short).ends_with(b"ab"));
     }
 
     #[test]

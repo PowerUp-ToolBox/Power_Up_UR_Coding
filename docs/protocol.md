@@ -207,7 +207,9 @@ The server can inject text into a coding session and approve agent actions,
 so it is treated as an attack surface even though it never leaves the machine:
 
 - **Network position.** Bound to 127.0.0.1 only; never `0.0.0.0`, never a LAN
-  interface. Remote attackers have no path to it.
+  interface. Remote attackers have no path to it. On Windows the port is
+  bound with `SO_EXCLUSIVEADDRUSE`, so another local socket can't share it,
+  even with `SO_REUSEADDR`, and take connections meant for PowerUp.
 - **Local processes.** Any local process can *connect*, but every action
   requires the token, which lives in the user's own
   `~/Library/Application Support/PowerUp/config.json` (user-only file access).

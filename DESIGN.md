@@ -5072,6 +5072,9 @@ real `%USERPROFILE%\.claude\settings.json`.
 
 **E. The loopback socket host** (`LoopbackSockets`, which `WindowsSockets`
 is an alias for) uses `std::net` only, so it runs on every OS.
+*(Amended by v2.68, #288: on Windows the bind is made with WinSock calls
+and `SO_EXCLUSIVEADDRUSE`, and a stream PowerUp lets go of first is reset;
+a closed connection waits for its peer to close first on every OS.)*
 
 - Accept, read, flush, close-after-flush, deadlines and the bind retry are
   all non-blocking and driven by `poll`.
@@ -9746,3 +9749,129 @@ agent with the app's lookup and environment: each line is a prompt,
 8. Linux AppImage: the agent inherits the AppImage's `APPDIR`, `APPIMAGE`
    and `LD_LIBRARY_PATH`, as the Claude spawn already does. Check that node
    and opencode still start.
+
+# v2.68 addendum — Windows: the listener holds its port exclusively (#288)
+
+Issue #288; no spec step. It builds on v2.33 (the loopback socket host
+and the hook relay) and v2.58 (read-back in the Windows and Linux app,
+ADR 0014), and **amends v2.33 E** ("uses `std::net` only"). No ADR: there
+is no new crate, module or protocol change; the only addition is the
+`Win32_Networking_WinSock` feature of `windows-sys` 0.61.2, which
+`powerup-platform-windows` already depends on (Cargo.lock doesn't record
+features, so it doesn't change). `SocketHost`, the listener policy, the
+FFI, IPC, the UI and Swift don't change; the macOS app has its own Swift
+listener. **The change:** on Windows no other program can bind PowerUp's
+port beside it, a port Windows reserves reads "already in use", and the
+port still binds again at once after a quit and restart.
+
+**A. Why.** On Windows a plain bind lets another program of the same user
+account bind the same 127.0.0.1 port with `SO_REUSEADDR`. It could then
+take hook posts or `/ws` clients meant for PowerUp. Linux and macOS don't
+share a listening port that way (std's bind there sets `SO_REUSEADDR`,
+which on those systems only lets a port in TIME_WAIT be bound again), so
+their bind is unchanged.
+
+**B. The bind and the close, in `powerup-platform-windows` `sockets.rs`.**
+
+- A private `bind_loopback(port) -> Result<TcpListener, BindError>`.
+  Everywhere but Windows it is std's `TcpListener::bind`, as before.
+- On Windows: `WSAStartup(2.2)` once, through a `std::sync::Once`, never
+  cleaned up (it is counted per process). Without it a WinSock call made
+  before std's own lazy start fails with `WSANOTINITIALISED`, and the
+  listener is usually the app's first socket.
+- `WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, null, 0,
+  WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)`: std's flags, so
+  spawned claude and ACP children never inherit the listener. The socket
+  is wrapped in an `OwnedSocket` at once, so every early return closes it.
+- `setsockopt(SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1)`, then `bind` to
+  127.0.0.1:port (a `SOCKADDR_IN`, port and address in network byte
+  order), then `listen(128)`: std's backlog (WinSock's `SOMAXCONN` constant
+  is the old value 5). Then `TcpListener::from(owned)` and
+  `set_nonblocking`, as before. Each failure is `WSAGetLastError()`, read
+  before the socket is dropped.
+- **The close order** (all OSes). Microsoft documents that a port held
+  with `SO_EXCLUSIVEADDRUSE` can't be bound again while a connection it
+  accepted is still active, TIME_WAIT included, and TIME_WAIT lasts about
+  two to four minutes. The side that closes first keeps it. Before this
+  step PowerUp closed first after every hook post (the relay read to the
+  end), and the policy's retry gives up after 2, 4 and 6 seconds
+  (`MAX_BIND_RETRIES`). So:
+  1. `hook_relay::post` reads only the answer's head and its
+     `Content-Length` body (a 204 has none; a `1xx` interim answer is
+     skipped), then closes first. The TIME_WAIT is on the relay's passing
+     port.
+  2. A connection the policy closed (`SocketHost::close`) waits, once its
+     outbox is flushed, for its peer to close: the end of the stream lets
+     it go at once, and otherwise `CLOSE_GRACE` (1 s) does. The policy
+     already reads nothing more from a closing connection; its `Closed`
+     arrives up to a second later.
+  3. On Windows every accepted stream gets a zero linger (`SO_LINGER`
+     on, 0 s) at accept, so letting go of it before its peer has closed
+     resets it instead of closing it: a cancel, a refusal, a stop, a quit
+     (the OS closes it the same way), the grace running out, a write
+     error. Nothing is left in TIME_WAIT on PowerUp's side. Once a read
+     sees the peer's end, the linger is turned off again and the stream
+     closes gracefully, so what PowerUp sent after a half-close still
+     arrives. Elsewhere nothing changes.
+  4. **Protocol clients** at stop or quit: the server closes first there
+     (RFC 6455), so on Windows they are reset, after their close frame
+     when the policy sent one and the grace ran out. A client sees the
+     connection end, as it would on a quit; the restart isn't delayed.
+
+**C. The error mapping**, in one pure classifier,
+`port_taken(kind, raw_os_error, windows_bind)`, whose table runs on every
+OS:
+
+- `ErrorKind::AddrInUse` (`WSAEADDRINUSE` 10048 on Windows) →
+  `BindError::AddressInUse`, as before.
+- **New:** on Windows, `WSAEACCES` (10013) from the `bind` call itself →
+  `BindError::AddressInUse` too. Windows returns it for a port in a
+  reserved or excluded range (Hyper-V, WSL, Docker) and for a port another
+  socket holds exclusively in some combinations. The remedy is the same,
+  another port, so Settings shows the existing "Port N is already in use —
+  pick a different port in Settings → Remote." and the policy retries,
+  instead of an opaque OS message. The same code from the socket, option
+  or listen call stays the OS's text.
+- Everything else stays `BindError::Other(text)`.
+
+**D. Where it is used.** `LoopbackSockets` is `WindowsSockets` and the
+Linux app's host too, so the Tauri app's read-back and `powerup-dev
+listen` get it with no change of their own.
+
+**E. Tests.**
+
+- In-file (`sockets.rs`): the classifier's table and the OS text kept, on
+  every OS; the bind is on 127.0.0.1. Windows only: 10048 and 10013 from a
+  bind read as a taken port, 10022 doesn't; the listening socket has no
+  `HANDLE_FLAG_INHERIT` (`GetHandleInformation`).
+- In-file (`hook_relay.rs`): the relay stops reading at the end of a 204
+  and never waits for the server to close; it reads a body by its length
+  and skips a `100 Continue`.
+- `tests/sockets.rs`, every OS: a plain second bind fails with
+  `AddrInUse`; the relay returns before `CLOSE_GRACE`; the listener lets
+  the peer close first and lets go once it has; a peer that never closes
+  is let go after the grace; the port binds again within the retry window
+  after a served post and after a `/ws` client was connected at the stop
+  (it stays open across the restart); after a bare stop the first bind is
+  ready. Windows only: `a_reuseaddr_bind_cannot_take_the_listeners_port`,
+  a raw WinSock `SO_REUSEADDR` bind on the held port fails (the code is
+  printed), and a hook post still arrives afterwards. Before this step
+  that bind succeeded for the same user.
+- Unchanged and green: `tests/hooks.rs` `a_taken_port_is_reported_as_in_use`
+  (a std holder, then the exclusive bind meets `WSAEADDRINUSE` on
+  Windows), the relay end to end and the wrong token.
+- App `tests/readback.rs`, every OS:
+  `a_really_taken_port_reads_port_in_use_in_settings`, the real loopback
+  host against a held free port: Settings' problem is the exact sentence
+  and `listening` is false.
+- Ledger: HK-446, and a Windows note on HK-290.
+
+**F. Left for the maintainer**, on Windows 11:
+
+1. With PowerUp listening, a PowerShell or Python bind with
+   `SO_REUSEADDR` on its port fails, and hooks keep arriving afterwards
+   (`docs/community-testing.md`, "Hook read-back checks").
+2. Quit and restart PowerUp right after a turn: the dot is green again
+   within the retry window.
+3. With a port inside an excluded range (`netsh interface ipv4 show
+   excludedportrange protocol=tcp`), Settings says "already in use".
