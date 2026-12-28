@@ -315,6 +315,8 @@ function voice(settings) {
   return [
     section('Text to Speech',
       row("Speak Claude's replies", toggle('ttsEnabled', values.ttsEnabled)),
+      row('Summarize long replies (uses a fast model)', toggle('speakSummaries', values.speakSummaries)),
+      note("When a reply is long, a lightweight model writes a one-to-two-sentence conclusion and PowerUp speaks that instead of the whole reply — the full text stays in the transcript, and Replay Last Reply still reads it in full. Uses your claude login; each summary costs a fraction of a cent. If the summary can't be made, the full reply is spoken as usual."),
       row('Voice', select('ttsVoiceId', voiceRows(settings.voices, values.ttsVoiceId), values.ttsVoiceId ?? '')),
       row('Speaking rate', rateBox),
       row('Longest spoken reply (characters, 0 for no limit)', limit),

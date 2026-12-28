@@ -25,6 +25,11 @@ Here is exactly where your data goes:
 - What you send to Claude — spoken or typed — goes to **Anthropic** through
   the `claude` CLI, exactly as if you had typed it into Claude Code yourself.
   PowerUp adds no other network destination for your prompts.
+- With **Settings → Voice → Summarize long replies** on (off by default), a
+  long reply is also sent to a fast model (Haiku) through the same `claude`
+  login, to write the short summary that is spoken. That is one more
+  request to Anthropic per long reply; it runs in your temp folder, with no
+  project files and no tools. On the Mac, Windows and Linux alike.
 - The transcript (what you sent, Claude's replies, tool lines and notes) is
   stored **locally** per project (under
   `~/Library/Application Support/PowerUp/` on a Mac, `%APPDATA%\PowerUp` on

@@ -265,6 +265,10 @@ pub enum Setting {
     AudioInputUid(Option<String>),
     AudioOutputUid(Option<String>),
     TtsEnabled(bool),
+    /// Spoken summaries (DESIGN v2.65): a long reply is summarized by a
+    /// fast model before it is spoken. Off by default: each one is a model
+    /// call.
+    SpeakSummaries(bool),
     TtsVoiceId(Option<String>),
     TtsRate(f32),
     MaxSpokenChars(i64),
@@ -577,6 +581,7 @@ pub struct UiSettingValues {
     pub audio_input_uid: Option<String>,
     pub audio_output_uid: Option<String>,
     pub tts_enabled: bool,
+    pub speak_summaries: bool,
     pub tts_voice_id: Option<String>,
     pub tts_rate: f32,
     pub max_spoken_chars: i64,

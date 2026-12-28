@@ -25,6 +25,10 @@ here, and is the checklist to run before a release.
   lights up and rumbles.
 - Spoken replies, in a voice that fits each reply's language: Windows'
   own voices, and speech-dispatcher on Linux.
+- Spoken summaries of long replies (Settings → Voice, off until you turn
+  it on): a fast model writes a one-to-two-sentence summary through your
+  `claude` login, and that is spoken instead; Replay reads the full reply
+  ([Spoken summaries](voice.md#spoken-summaries--hear-the-conclusion-not-the-essay)).
 - Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Buttons,
   Feedback and Remote. Buttons changes what each control of a DualSense,
   an Xbox pad or another gamepad does; each kind keeps its own layout, and
@@ -112,7 +116,6 @@ here, and is the checklist to run before a release.
 
 Not here yet:
 - ACP agents. Settings → Plugins lists them as unavailable.
-- Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev

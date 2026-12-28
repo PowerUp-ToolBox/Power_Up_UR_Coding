@@ -193,7 +193,9 @@ pub trait CommandRunner {
 #[derive(Debug, Default)]
 pub struct StdCommandRunner;
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+/// Reads `pipe` to its end on a thread of its own; the bytes arrive once,
+/// on the receiver (also the summary runner's, DESIGN v2.65).
+pub(crate) fn drain(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
     let (sender, receiver) = mpsc::channel();
     if let Some(mut pipe) = pipe {
         std::thread::spawn(move || {

@@ -254,6 +254,8 @@ test('settings values are sent as the config stores them', () => {
   assert.equal(settingValue('ttsRate', '0.55'), 0.55);
   assert.equal(settingValue('maxSpokenChars', '-4'), 0);
   assert.equal(settingValue('effort', 'max'), 'max');
+  assert.equal(settingValue('speakSummaries', true), true, 'a toggle sends its boolean');
+  assert.equal(settingValue('speakSummaries', false), false);
 });
 
 test('a model row says whether it is there, coming or can be fetched', () => {
