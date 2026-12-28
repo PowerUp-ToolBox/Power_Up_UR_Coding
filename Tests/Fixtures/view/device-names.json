@@ -1,0 +1,44 @@
+{
+  "description": "The keyboard-type devices are named after the device (DESIGN v2.75, #303): the chip and tab, the profile's display name and the Settings → Devices group all read Macro Pad for the profile id `keyboard` (the F13–F24 keys), Media Remote for `media-keys` and Keyboard for `shortcuts` (the person's own recorded shortcuts). The ids, config keys and hold ids keep their old names, so `keyboard` is the Macro Pad and the Keyboard is `shortcuts`. `input.displayName` is the core's display name for the profile.",
+  "function": "ViewLogic.profileTabTitle(id:displayName:) and ViewLogic.deviceGroupTitle(id:) (Tauri: PROFILE_TABS and deviceGroupTitle) — input {id, displayName}; expected {chip, group}. The core's built-in and Shortcuts profiles carry input.displayName.",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testDeviceNamesTable (also checks the core's display name through the bridge), rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js) and rust/powerup-core/tests/device.rs device_name_cases (the core's display names).",
+  "capturedAgainst": "PowerUp at the #303 branch (mgmt-303-device-names), 2026-12-24",
+  "cases": [
+    {
+      "name": "the F13–F24 keys are the Macro Pad",
+      "input": {
+        "id": "keyboard",
+        "displayName": "Macro Pad"
+      },
+      "expected": {
+        "chip": "Macro Pad",
+        "group": "Macro Pad"
+      },
+      "reason": "The profile id `keyboard` is the Macro Pad: a foot pedal or macro pad sending F13–F24. It was the Keys chip and the \"Pedals and Macro Keys\" group."
+    },
+    {
+      "name": "the media keys are the Media Remote",
+      "input": {
+        "id": "media-keys",
+        "displayName": "Media Remote"
+      },
+      "expected": {
+        "chip": "Media Remote",
+        "group": "Media Remote"
+      },
+      "reason": "Play/pause, track and volume keys from a keyboard, headset or remote. It was the Media Keys chip and group."
+    },
+    {
+      "name": "the recorded shortcuts are the Keyboard",
+      "input": {
+        "id": "shortcuts",
+        "displayName": "Keyboard"
+      },
+      "expected": {
+        "chip": "Keyboard",
+        "group": "Keyboard"
+      },
+      "reason": "The person's own keyboard, its controls the shortcuts they record (ADR 0020). It was the Shortcuts chip and the Keyboard Shortcuts group; the id stays `shortcuts`, never `keyboard`."
+    }
+  ]
+}

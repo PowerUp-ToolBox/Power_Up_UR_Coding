@@ -536,11 +536,11 @@ function shortcutColumn(settings, profile, rows, editor) {
   return parts.filter(Boolean);
 }
 
-/** The Shortcuts list: each row the chord as keycaps, the name and what it
+/** The Keyboard's list (`shortcuts`): each row the chord as keycaps, the name and what it
  * does; a row selects it. */
 function shortcutList(settings, profile, rows, selected) {
   const box = element('ul', 'button-list shortcut-list');
-  box.setAttribute('aria-label', 'Shortcuts');
+  box.setAttribute('aria-label', 'Keyboard shortcuts');
   for (const control of rows) {
     const item = shortcutItem(settings, control.id);
     const line = element('li');

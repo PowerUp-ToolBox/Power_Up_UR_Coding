@@ -8,7 +8,8 @@ Accepted (2026-12-24; the maintainer chose "Keyboard as a device" and
 "Shortcuts with a modifier" on #301; DESIGN v2.74 specifies it). It
 amends CONTEXT.md's **Device** entry, which said the host computer's own
 keyboard is never a device. It keeps ADR 0006 (mappings are per profile)
-and the v2.21/v2.62 Keys and Media Keys profiles as they are.
+and the v2.21/v2.62 Keys and Media Keys profiles as they are. Amended
+2026-12-24 by DESIGN v2.75 (#303), names only: see the Amendment below.
 
 ## Context
 
@@ -136,3 +137,18 @@ Seven things have to be decided:
   macOS, a screen lock while holding, the Windows input-language
   switch, and a GNOME and a KDE Wayland desktop (a rename asks
   nothing).
+
+## Amendment (2026-12-24, #303, DESIGN v2.75)
+
+The maintainer renamed the three keyboard-type devices after the device
+rather than after what they send: the chip "Shortcuts" (profile id
+`shortcuts`) is now **Keyboard**, Keys (`keyboard`, F13–F24) is
+**Macro Pad** and Media Keys (`media-keys`) is **Media Remote**. That
+replaces Decision 1's chip name "Shortcuts" and its "Keys keeps its
+name", and the Settings → Devices groups take the same names; the switch
+is still called Keyboard Shortcuts. Only the user-facing names change:
+the profile ids, the hold ids, the portal ids, the config keys and every
+mapping stay as they are, so no config migrates. Option (d) stays
+rejected: F13–F24 and recorded chords are still two separate devices,
+and the new Keyboard is `shortcuts`, never `keyboard`. The text above is
+left as it was decided.

@@ -82,7 +82,7 @@ devices for you.
    ([Configuration](configuration.md#transcript-history)).
 3. No controller? **Ctrl+Shift+D** starts and stops the same loop from the
    keyboard while PowerUp's window is in front. To talk from any app, pick
-   the **Shortcuts** chip, record a shortcut such as Ctrl+Alt+F9 and give
+   the **Keyboard** chip, record a shortcut such as Ctrl+Alt+F9 and give
    it Talk to Claude: hold it, speak, let go
    ([Your own keyboard shortcuts](controls.md#your-own-keyboard-shortcuts)).
 

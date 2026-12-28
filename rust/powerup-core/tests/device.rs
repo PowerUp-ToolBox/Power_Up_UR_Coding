@@ -13,6 +13,7 @@ use powerup_core::profile::{
     built_in_profile, control_for_element, dualsense_profile, element_for_control, ControlKind,
     DeviceProfile, DUALSENSE_CONTROL_IDS, XBOX_PROFILE_ID,
 };
+use powerup_core::shortcuts::{shortcuts_profile, ShortcutOs, SHORTCUTS_PROFILE_ID};
 use powerup_core::slots::select_active_controller;
 use serde_json::Value;
 use support::{
@@ -114,6 +115,38 @@ fn built_in_profile_cases() {
             "{file} case {:?}: round trip",
             case.name
         );
+    }
+}
+
+/// `view/device-names.json` (DESIGN v2.75): the core names the
+/// keyboard-type devices as the chips do, on every OS. The apps play the
+/// chip and group columns.
+#[test]
+fn device_name_cases() {
+    let file = "device-names.json";
+    for case in case_table("view", file).cases {
+        let id = case.input["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{file} case {:?}: id must be a string", case.name));
+        let names: Vec<String> = if id == SHORTCUTS_PROFILE_ID {
+            [ShortcutOs::MacOs, ShortcutOs::Windows, ShortcutOs::Linux]
+                .into_iter()
+                .map(|os| shortcuts_profile(&[], os).display_name)
+                .collect()
+        } else {
+            let profile = built_in_profile(id)
+                .unwrap_or_else(|| panic!("{file} case {:?}: {id} is built in", case.name));
+            vec![profile.display_name]
+        };
+        for name in names {
+            assert_eq!(
+                Value::from(name),
+                case.input["displayName"],
+                "{file} case {:?}: the core's display name (guards: {})",
+                case.name,
+                case.reason
+            );
+        }
     }
 }
 

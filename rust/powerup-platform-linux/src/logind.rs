@@ -3,7 +3,7 @@
 //! systemd-logind says on the system bus. A key's release can't arrive
 //! while the machine sleeps or the lock screen has the keyboard, so the
 //! shell ends each hold itself (a forced release) on either: the Shortcuts
-//! device's, and the Keys' and Media Keys' the same way.
+//! device's, and the Macro Pad's and Media Remote's the same way.
 //!
 //! - **Sleep:** `org.freedesktop.login1.Manager.PrepareForSleep(true)`
 //!   (`false` is the wake, which needs nothing).

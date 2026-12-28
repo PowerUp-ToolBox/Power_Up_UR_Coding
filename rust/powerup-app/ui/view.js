@@ -1024,7 +1024,18 @@ export const ACTION_GROUPS = [
   ['App', [['showWindow', 'Show Window'], ['none', 'None']]],
 ];
 
-export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Keys', 'media-keys': 'Media Keys', shortcuts: 'Shortcuts' };
+/** The built-in profiles' tab and chip names (macOS `ViewLogic.profileTabs`).
+ * The keyboard-type devices are named after the device (DESIGN v2.75):
+ * `keyboard` is the Macro Pad, `media-keys` the Media Remote and `shortcuts`
+ * the Keyboard; their ids keep the old names. */
+export const PROFILE_TABS = { dualsense: 'DualSense', xbox: 'Xbox', 'generic-gamepad': 'Other gamepad', keyboard: 'Macro Pad', 'media-keys': 'Media Remote', shortcuts: 'Keyboard' };
+
+/** Settings → Devices' group for a keys profile: titled with its chip's name
+ * (DESIGN v2.75; macOS `ViewLogic.deviceGroupTitle`, pinned by
+ * view/device-names.json). */
+export function deviceGroupTitle(id) {
+  return PROFILE_TABS[id] ?? id;
+}
 
 /** The editor's tab: the one picked, else the slot's controller's profile,
  * else the DualSense (macOS `MappingView.profile`). */
@@ -1491,7 +1502,7 @@ export function linuxKeys(linux) {
   return { disabled: false, note: '' };
 }
 
-/** Settings → Devices' Media Keys switch on Linux (DESIGN v2.62 C):
+/** Settings → Devices → Media Remote's switch on Linux (DESIGN v2.62 C):
  * unavailable on Wayland (portal or not) and with no display, where only
  * X11's grabs can take one mapped key at a time. */
 export function linuxMediaKeys(linux) {
@@ -1794,7 +1805,7 @@ export function shortcutCard({ label, name }) {
   };
 }
 
-/** Settings → Devices' Keyboard Shortcuts row (macOS `ViewLogic.shortcutsRow`,
+/** Settings → Devices → Keyboard: its switch row (macOS `ViewLogic.shortcutsRow`,
  * pinned by view/shortcuts-row.json). */
 export function shortcutsRow({ recorded, on, enabled, available }) {
   let text;
@@ -1940,7 +1951,7 @@ export function shortcutKeycaps({ platform, modifiers, label, trigger }) {
   return [...names, text.slice(prefix.length)];
 }
 
-/** What the Shortcuts chip and notice read from Settings' `shortcuts`:
+/** What the Keyboard chip (`shortcuts`) and notice read from Settings' `shortcuts`:
  * unavailable here, the switch off, and none with an action yet. */
 export function shortcutsState(shortcuts) {
   const items = shortcuts?.items ?? [];

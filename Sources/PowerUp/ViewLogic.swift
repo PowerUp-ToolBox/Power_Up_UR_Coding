@@ -550,7 +550,7 @@ enum ViewLogic {
     /// (DESIGN v2.73 E): the other controls and their keycaps are left out,
     /// and when what is left ends higher than the whole did, the canvas and
     /// every deck plate are shortened by the difference, so the deck still
-    /// frames the keys with its margin. The macOS Keys picture leaves out
+    /// frames the keys with its margin. The macOS Macro Pad picture leaves out
     /// F21–F24, so it ends below F17–F20; a gamepad shows every control and
     /// keeps its whole canvas.
     static func croppedPicture(_ picture: ProfilePicture, drawn: [String]) -> ProfilePicture {
@@ -669,13 +669,23 @@ enum ViewLogic {
     /// chips and the editor name them alike.
     static let profileTabs: [(id: String, title: String)] = [
         (DeviceProfile.dualSenseID, "DualSense"), (DeviceProfile.xboxID, "Xbox"),
-        (DeviceProfile.genericGamepadID, "Other gamepad"), (DeviceProfile.keyboardID, "Keys"),
-        (DeviceProfile.mediaKeysID, "Media Keys"), (DeviceProfile.shortcutsID, "Shortcuts"),
+        (DeviceProfile.genericGamepadID, "Other gamepad"), (DeviceProfile.keyboardID, "Macro Pad"),
+        (DeviceProfile.mediaKeysID, "Media Remote"), (DeviceProfile.shortcutsID, "Keyboard"),
     ]
 
     /// A profile's tab or chip name: the built-in's tab name, else its own.
+    /// The keyboard-type devices are named after the device (DESIGN v2.75):
+    /// `keyboard` is the Macro Pad, `media-keys` the Media Remote and
+    /// `shortcuts` the Keyboard; their ids keep the old names.
     static func profileTabTitle(id: String, displayName: String) -> String {
         profileTabs.first { $0.id == id }?.title ?? displayName
+    }
+
+    /// Settings → Devices' group for a keys profile: titled with its chip's
+    /// name (DESIGN v2.75; Tauri: `deviceGroupTitle`, pinned by
+    /// view/device-names.json).
+    static func deviceGroupTitle(id: String) -> String {
+        profileTabTitle(id: id, displayName: id)
     }
 
     /// The line under the picture.
@@ -1035,7 +1045,7 @@ enum ViewLogic {
                      placeholder: label, remove: "Remove Shortcut", removed: "Removed \(label).")
     }
 
-    /// Settings → Devices' Keyboard Shortcuts row.
+    /// Settings → Devices → Keyboard: its switch row.
     struct ShortcutsRow: Equatable {
         let title: String
         let text: String
@@ -1043,7 +1053,7 @@ enum ViewLogic {
         let disabled: Bool
     }
 
-    /// Settings → Devices' Keyboard Shortcuts row (Tauri: `shortcutsRow`,
+    /// Settings → Devices → Keyboard: its switch row (Tauri: `shortcutsRow`,
     /// pinned by view/shortcuts-row.json).
     static func shortcutsRow(recorded: Int, on: Int, enabled: Bool, available: Bool) -> ShortcutsRow {
         let text: String

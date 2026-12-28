@@ -94,11 +94,11 @@ final class DeviceFirstSnapshotTests: XCTestCase {
         withExtendedLifetime(app) {}
     }
 
-    /// The Shortcuts chip picked (DESIGN v2.74 E) with two recorded
+    /// The Keyboard chip picked (DESIGN v2.74 E, v2.75) with two recorded
     /// shortcuts, one given Push to Talk and one named with no action yet:
     /// the bar, the list of keycaps and the Selected button card's Shortcut
     /// fields; then recording with a refusal, and the Devices drawer's
-    /// Keyboard Shortcuts group. Hot keys go to a fake registrar.
+    /// Keyboard group. Hot keys go to a fake registrar.
     func testTheShortcutsDeviceRenders() throws {
         _ = NSApplication.shared
         var config = env.makeConfigStore().config

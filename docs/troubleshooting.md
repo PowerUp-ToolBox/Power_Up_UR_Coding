@@ -50,7 +50,7 @@ recently connected controller). See
 
 **My pedal's F13 does nothing.** Check four things:
 
-1. **Settings → Devices → Pedals and Macro Keys** is turned on, and it shows
+1. **Settings → Devices → Macro Pad** is turned on, and it shows
    "Listening for F13–F20".
 2. PowerUp is allowed under **System Settings → Privacy & Security → Input
    Monitoring**. Quit and reopen PowerUp after you allow it.
@@ -72,7 +72,7 @@ line says "Couldn't claim …: another app uses it."
 
 1. It has an action: a shortcut left at *Nothing* isn't taken from other
    apps ("Give it an action to turn it on.").
-2. Settings → Devices → **Keyboard Shortcuts** is on.
+2. **Keyboard Shortcuts** in Settings → Devices → **Keyboard** is on.
 3. Its line in the Selected button card says "On". "Couldn't claim …"
    means another app (or Windows) keeps it: record another.
 4. On a Mac, no app has Secure Keyboard Entry on (Terminal › Secure
@@ -216,8 +216,8 @@ neither that nor X11; Settings → Devices then says the keys can't be used.
 
 **A media key does nothing in PowerUp.** Check three things:
 
-1. Settings → Devices → Media Keys is on, and the key has an action on the
-   Media Keys picture (its chip at the top of the window). A key left at
+1. Settings → Devices → Media Remote is on, and the key has an action on the
+   Media Remote picture (its chip at the top of the window). A key left at
    None is never taken, so it keeps its usual job.
 2. You're on X11. Wayland doesn't let an app take only the keys you
    mapped, so the switch is off there and says why.

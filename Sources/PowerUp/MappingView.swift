@@ -79,7 +79,7 @@ private struct PictureArtView: View {
 /// A built-in profile drawn as its illustration (DESIGN v2.73, v2.72 B/C):
 /// the body art, then each shown control as a button shaped like its hit
 /// shape (clicks outside the shape fall through), with its details and
-/// label. Scaled with aspect fit; the macOS Keys picture, which leaves out
+/// label. Scaled with aspect fit; the macOS Macro Pad picture, which leaves out
 /// F21–F24, is cropped below F17–F20 (`ViewLogic.croppedPicture`). A
 /// control with no action has a dashed border, so "has an action" never
 /// depends on colour.

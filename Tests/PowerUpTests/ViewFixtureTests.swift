@@ -377,10 +377,25 @@ final class ViewFixtureTests: XCTestCase {
         }
     }
 
+    /// The keyboard-type devices' names (DESIGN v2.75): the chip, the
+    /// Settings → Devices group, and the core's display name through the
+    /// bridge, which is the table's `input.displayName`.
+    func testDeviceNamesTable() throws {
+        struct Input: Decodable { let id: String; let displayName: String }
+        struct Expected: Decodable, Equatable { let chip: String; let group: String }
+        try play("device-names.json", Input.self, Expected.self) { input in
+            let core = input.id == DeviceProfile.shortcutsID
+                ? DeviceProfile.shortcuts([]) : DeviceProfile.builtIn(id: input.id)
+            XCTAssertEqual(core?.displayName, input.displayName, "the core's display name for \(input.id)")
+            return Expected(chip: ViewLogic.profileTabTitle(id: input.id, displayName: input.displayName),
+                            group: ViewLogic.deviceGroupTitle(id: input.id))
+        }
+    }
+
     /// Every view table has a test here, as view-fixtures.test.js checks
     /// for the Tauri app.
     func testEveryViewTableIsPlayed() throws {
-        let played = ["action-help", "battery-gauge", "controller-chip", "cost-chip", "device-chips",
+        let played = ["action-help", "battery-gauge", "controller-chip", "cost-chip", "device-chips", "device-names",
                       "effort-chip", "input-meter", "last-reply-card", "mapping-editor", "mode-chip",
                       "permission-banner", "permission-chip", "picture-hint", "profile-off", "prompt-editor",
                       "reply-link", "reply-markdown", "settings-sections", "shortcut-bar", "shortcut-card",

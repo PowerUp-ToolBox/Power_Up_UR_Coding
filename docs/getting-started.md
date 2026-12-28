@@ -108,7 +108,7 @@ shows:
 - **the status header** at the top: the status dot and word, one line
   with the controller, its battery and where your presses go (built-in or
   remote, and the target), and a **device chip** for each kind of device
-  (DualSense, Xbox, Other gamepad, Keys, Media Keys, Shortcuts). Under it the session
+  (DualSense, Xbox, Other gamepad, Macro Pad, Media Remote, Keyboard). Under it the session
   strip shows the project, model, effort, permission and cost chips;
 - a **picture of the device**: click a button on it to change what it does,
   in the **Selected button** card beside it. **Show as list** lists every

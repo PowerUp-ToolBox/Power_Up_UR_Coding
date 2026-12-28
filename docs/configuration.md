@@ -61,17 +61,19 @@ doesn't fit a gamepad is read as Automatic. The keys are sorted, and the
 object is written only when it isn't empty; one that holds anything but
 strings is read as empty, which leaves every controller on Automatic.
 
-`keyboardKeysEnabled` turns on the [F13–F20 pedal and macro keys](controls.md#foot-pedals-and-macro-pads-f13f20).
-It is `false` by default and written only when it is `true`. The keys'
-mappings live under `deviceMappings.keyboard`.
+`keyboardKeysEnabled` turns on the [F13–F20 pedal and macro keys](controls.md#foot-pedals-and-macro-pads-f13f20),
+the **Macro Pad**. It is `false` by default and written only when it is
+`true`. The keys' mappings live under `deviceMappings.keyboard`: the id
+`keyboard` is the Macro Pad's, not the Keyboard chip's.
 
-`mediaKeysEnabled` turns on the [media keys](controls.md#media-keys). It
+`mediaKeysEnabled` turns on the [media keys](controls.md#media-keys), the
+**Media Remote**. It
 works the same way: it is `false` by default and written only when it is
 `true`. Their mappings live under `deviceMappings["media-keys"]`, and every
 key starts at `none`.
 
-`keyboardShortcuts` holds the shortcuts you recorded on the **Shortcuts**
-device, in the order you recorded them, at most 12. Each is
+`keyboardShortcuts` holds the shortcuts you recorded on the **Keyboard**
+device (profile id `shortcuts`), in the order you recorded them, at most 12. Each is
 `{"id": "shortcut-1", "modifiers": ["ctrl", "alt"], "key": "KeyP"}`, with
 `"name"` when you named it and `"generation"` once you recorded it again.
 `modifiers` are `ctrl`, `alt`, `shift` and `meta` (⌘, Win or Super), and
@@ -79,7 +81,8 @@ device, in the order you recorded them, at most 12. Each is
 `ArrowUp`). Each one needs ctrl, alt or meta. Their actions live under
 `deviceMappings.shortcuts`, by id, and start at `none`. An item PowerUp
 can't read is dropped alone, and the list is written only when it isn't
-empty. `keyboardShortcutsEnabled` is the Shortcuts switch: `true` by
+empty. `keyboardShortcutsEnabled` is the **Keyboard Shortcuts** switch in
+Settings → Devices → Keyboard: `true` by
 default and written only when it is `false`; while it is off PowerUp
 holds none of them. `keyboardShortcutsNextID` is the number the next
 shortcut's id starts from, so a removed shortcut's id (and its action)

@@ -1018,7 +1018,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// is recorded, usable here and claimed now counts (none while
     /// recording, so the window hears the chord); a repeat or a second down
     /// does nothing; one with no action is ignored outside test mode (the
-    /// portal binds every one). Otherwise it runs as a Keys key does,
+    /// portal binds every one). Otherwise it runs as a Macro Pad key does,
     /// owned as `shortcuts/<control>`, so a held one can be Push to Talk.
     pub fn shortcut_event(&mut self, control: &str, pressed: bool) -> Vec<UiEvent> {
         let known = self
@@ -1053,7 +1053,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// is going to sleep, the screen locked or the session changed, or the
     /// desktop closed the portal's session, so no release would ever come.
     /// Each held shortcut ends as its release does (a Push to Talk sends
-    /// what was said), and so does a hold a Keys or Media Keys key owns.
+    /// what was said), and so does a hold a Macro Pad or Media Remote key owns.
     pub fn release_key_sources(&mut self) -> Vec<UiEvent> {
         let mut out = Vec::new();
         self.release_shortcuts_except(&[], &mut out);

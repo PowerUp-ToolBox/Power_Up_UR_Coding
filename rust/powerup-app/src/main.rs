@@ -292,7 +292,7 @@ fn chord_shortcut(chord: &Chord) -> Option<Shortcut> {
     Some(Shortcut::new(Some(mods), code))
 }
 
-/// A hold owner id from `Runtime::shortcut_keys` as its shortcut: a Keys
+/// A hold owner id from `Runtime::shortcut_keys` as its shortcut: a Macro Pad
 /// key, a media key, or a recorded shortcut (`shortcuts/<id>@<chord>`).
 fn shortcut_for(id: &str) -> Option<Shortcut> {
     if id.starts_with(SHORTCUT_HOLD_PREFIX) {
@@ -624,7 +624,7 @@ fn register_keys(app: &AppHandle, wanted: Vec<String>, x11: bool) {
             }
             let result = shortcut_for(&id).map(|shortcut| shortcuts.register(shortcut));
             // A recorded shortcut's outcome is its claim (DESIGN v2.74 G);
-            // a Keys or media key's refusal is the keys-taken note.
+            // a Macro Pad or media key's refusal is the keys-taken note.
             if let Some((control, _)) = split_shortcut_id(&id) {
                 let claim = match &result {
                     Some(Ok(())) => ShortcutClaim::On,

@@ -1001,7 +1001,7 @@ final class AppState: ObservableObject {
     }
 
     /// Settings → Devices → Show Shortcuts: the drawer closes and the
-    /// Shortcuts chip is picked.
+    /// Keyboard chip (`shortcuts`) is picked.
     func showShortcuts() {
         closeSettings()
         requestEditor(profileID: DeviceProfile.shortcutsID, controlID: nil)

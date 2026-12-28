@@ -21,12 +21,13 @@ The device chips at the top of the main window only pick which device's
 picture you edit; they never change the Controller slot. The chip of the
 controller in use says "In use".
 
-Your computer's own keyboard and mouse sit outside the slots and always
-work. Three key devices can work alongside the Controller: the F13–F24 keys
-of a pedal or macro pad (the **Keys** chip), the media keys (**Media
-Keys**), and the **Shortcuts** you record on your own keyboard, such as
-⌃⌥P or Ctrl+Alt+F9. See
-[Buttons & controls](controls.md#foot-pedals-and-macro-pads-f13f20) and
+Your computer's own keyboard and mouse sit outside the slots and keep
+working as usual. Three key devices can work alongside the Controller:
+the **Macro Pad** (the F13–F24 keys of a pedal or macro pad), the **Media
+Remote** (the media keys) and the **Keyboard** (only the shortcuts you
+record on your own keyboard, such as ⌃⌥P or Ctrl+Alt+F9). See
+[Buttons & controls](controls.md#foot-pedals-and-macro-pads-f13f20),
+[Media keys](controls.md#media-keys) and
 [Your own keyboard shortcuts](controls.md#your-own-keyboard-shortcuts).
 
 ## What PowerUp knows already
@@ -39,12 +40,13 @@ glyphs, and its default layout. PowerUp ships five built-in profiles:
 | `dualsense` | PS5 DualSense (the light bar and rumble included) |
 | `xbox` | Xbox Wireless Controllers |
 | `generic-gamepad` | Any other gamepad macOS recognises |
-| `keyboard` | F13–F20 from pedals and macro pads that type keys |
-| `media-keys` | Play/pause, next, previous, volume and mute |
+| `keyboard` | The **Macro Pad**: F13–F20 from pedals and macro pads that type keys |
+| `media-keys` | The **Media Remote**: play/pause, next, previous, volume and mute |
 
-Shortcuts isn't one of them: its controls are the shortcuts you record,
-so it has no file and no default layout, and the id `shortcuts` is kept
-for it (a profile file or registered device can't use it).
+The **Keyboard** chip isn't one of them, and its id is `shortcuts`, not
+`keyboard` (that one is the Macro Pad): its controls are the shortcuts you
+record, so it has no file and no default layout, and the id `shortcuts` is
+kept for it (a profile file or registered device can't use it).
 
 **Settings → Plugins** lists the profiles, together with anything you added. Each
 row says where it came from, whether it's on and, for a file that didn't

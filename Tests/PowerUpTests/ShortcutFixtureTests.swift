@@ -176,7 +176,7 @@ final class ShortcutFixtureTests: XCTestCase {
                     RecordedShortcut(id: "shortcut-2", name: "Talk", modifiers: ["meta"], key: "F5")]
         let profile = try XCTUnwrap(CoreBridge.shortcutsProfile(list, os: "macos"))
         XCTAssertEqual(profile.id, DeviceProfile.shortcutsID)
-        XCTAssertEqual(profile.displayName, "Shortcuts")
+        XCTAssertEqual(profile.displayName, "Keyboard")
         XCTAssertEqual(profile.controls.map(\.id), ["shortcut-1", "shortcut-2"])
         XCTAssertEqual(profile.controls.map(\.displayName), ["⌃⌥P", "Talk"])
         XCTAssertTrue(profile.controls.allSatisfy { $0.kind == .key })

@@ -84,7 +84,7 @@ default mapping table is in **[Buttons & controls](docs/controls.md)**.
 No controller handy? The same loop runs from the keyboard: **⌘D** dictates
 into the prompt box (click the mic button for the same thing), **⇧⌘D** talks
 straight to Claude, **⌘↩** sends. To drive it from any app, record your own
-shortcuts on the **Shortcuts** chip (say ⌃⌥P, held to talk) and give each an
+shortcuts on the **Keyboard** chip (say ⌃⌥P, held to talk) and give each an
 action like any button; see
 **[Your own keyboard shortcuts](docs/controls.md#your-own-keyboard-shortcuts)**.
 
