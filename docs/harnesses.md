@@ -22,14 +22,16 @@ Claude Code only.
 Switching takes effect with your **next message** (the old session is
 stopped; nothing is sent anywhere until you speak or type again). Everything
 else works the same regardless of harness: push-to-talk, dictate-to-draft,
-TTS read-back, spoken summaries, light bar, haptics, transcript history.
+TTS read-back, the Last reply card, spoken summaries, light bar, haptics,
+transcript history.
 
 ## Approving what the agent does — from the controller
 
 ACP agents ask before running tools (depending on their permission mode).
 When that happens, PowerUp buzzes, says **"Approval needed"**, and the
-transcript shows what the agent wants — e.g. *"The agent wants to: Edit
-main.swift. Press ✕ to allow or ○ to deny."*
+permission banner under the top bar shows what the agent wants, with Allow
+and Deny buttons — e.g. *"The agent wants to: Edit — main.swift"*. The
+transcript file keeps the note ("… Press ✕ to allow or ○ to deny.").
 
 - **✕ (Approve)** allows it — always as *allow once*, never "always allow":
   a controller press must not silently grant standing permissions.
@@ -58,7 +60,7 @@ main.swift. Press ✕ to allow or ○ to deny."*
   ("12.3k tok"); when nothing is reported (opencode), the chip hides rather
   than show a misleading $0.00.
 - **No session resume** — an ACP session starts fresh each time (the
-  transcript history in the window still restores as usual).
+  project's transcript file still keeps the history as usual).
 - **Gemini**: no preset yet — install its ACP bridge and use *Custom
   command*. (Codex has a preset; its native cost/resume integration is
   tracked in issue #9.)

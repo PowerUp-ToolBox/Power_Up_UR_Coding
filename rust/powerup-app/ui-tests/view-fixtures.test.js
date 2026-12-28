@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   costChip, permissionBanner, effortChip, permissionChip, modeChip, controllerChip, meterFraction,
-  mappingEditor, promptEditor, PROMPT_STARTERS, testPressLine,
+  mappingEditor, promptEditor, PROMPT_STARTERS, testPressLine, lastReplyCard,
 } from '../ui/view.js';
 
 const folder = fileURLToPath(new URL('../../../Tests/Fixtures/view/', import.meta.url));
@@ -27,6 +27,7 @@ const rules = {
   'mapping-editor.json': (input) => mappingEditor(input),
   'prompt-editor.json': (input) => ({ ...promptEditor(input), starters: PROMPT_STARTERS }),
   'test-press.json': (input) => testPressLine(input),
+  'last-reply-card.json': (input) => lastReplyCard(input),
 };
 
 test('every view table has a rule here', () => {

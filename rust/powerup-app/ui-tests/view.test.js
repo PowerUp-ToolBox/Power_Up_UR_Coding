@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyState, fromSnapshot, reduce, statusLabel, bubbleKind, folderName, printfFixed,
-  headerChips, canSend, isSendKey, inlineMarkdown, toolParts, timeString,
+  emptyState, fromSnapshot, reduce, statusLabel, folderName, printfFixed,
+  headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
-  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
@@ -19,14 +19,15 @@ const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
 
 test('events change the state as the runtime sends them', () => {
   let state = emptyState();
-  state = reduce(state, { type: 'entry', entry: entry('a') });
+  assert.equal('entries' in state, false, 'the window keeps no transcript (DESIGN v2.59)');
   state = reduce(state, { type: 'live', text: 'Hel' });
-  assert.equal(state.entries.length, 1);
   assert.equal(state.live, 'Hel');
   state = reduce(state, { type: 'live', text: '' });
   assert.equal(state.live, '');
-  state = reduce(state, { type: 'transcript', entries: [entry('b'), entry('c')] });
-  assert.deepEqual(state.entries.map((e) => e.id), ['b', 'c']);
+  state = reduce(state, { type: 'lastReply', text: 'Hi there.' });
+  assert.equal(state.lastReply, 'Hi there.');
+  assert.equal(reduce(state, { type: 'lastReply', text: 42 }).lastReply, '', 'a bad payload is no reply');
+  assert.equal(reduce(state, { type: 'lastReply' }).lastReply, '');
   state = reduce(state, { type: 'permission', pending: { name: 'Bash', armed: false } });
   assert.equal(state.permission.name, 'Bash');
   state = reduce(state, { type: 'permission', pending: null });
@@ -34,21 +35,44 @@ test('events change the state as the runtime sends them', () => {
   assert.equal(reduce(state, { type: 'somethingNew' }), state, 'an unknown event changes nothing');
 });
 
-test('the window keeps the newest bubbles only', () => {
-  let state = fromSnapshot({ entries: Array.from({ length: MAX_ENTRIES }, (_, i) => entry(`e${i}`)) });
-  state = reduce(state, { type: 'entry', entry: entry('newest') });
-  assert.equal(state.entries.length, MAX_ENTRIES);
-  assert.equal(state.entries.at(-1).id, 'newest');
-  assert.equal(state.entries[0].id, 'e1');
+test('transcript events are kept by the runtime, not drawn (DESIGN v2.59)', () => {
+  const state = reduce(emptyState(), { type: 'lastReply', text: 'Done.' });
+  assert.equal(reduce(state, { type: 'entry', entry: entry('a') }), state);
+  assert.equal(reduce(state, { type: 'transcript', entries: [entry('b')] }), state);
+});
+
+test('the snapshot carries the last reply', () => {
+  assert.equal(fromSnapshot({ lastReply: 'Kept.' }).lastReply, 'Kept.');
+  assert.equal(fromSnapshot({}).lastReply, '');
+  assert.equal(fromSnapshot({ lastReply: null }).lastReply, '');
+  assert.equal('entries' in fromSnapshot({ entries: [entry('a')] }), false);
+});
+
+test('the Last reply card reads the window state as macOS reads AppState', () => {
+  const state = {
+    ...emptyState(),
+    lastReply: 'All 12 tests pass.',
+    live: 'Now fixing',
+    status: { status: 'thinking', controlMode: 'builtin', ttsEnabled: true },
+  };
+  const card = lastReplyCard(replyCardInput(state));
+  assert.equal(card.title, 'Replying…');
+  assert.equal(card.body, 'Now fixing');
+  assert.equal(card.replay.enabled, false);
+  const idle = lastReplyCard(replyCardInput({ ...state, status: { ...state.status, status: 'idle' } }));
+  assert.equal(idle.body, 'All 12 tests pass.', 'live text shows only while working');
+  assert.equal(idle.replay.intent, 'replayLastReply');
+  const speaking = lastReplyCard(replyCardInput({ ...state, status: { ...state.status, status: 'speaking' } }));
+  assert.deepEqual(speaking.replay, { label: 'Stop', intent: 'stopSpeaking', enabled: true, help: 'Stop reading aloud' });
+  const before = replyCardInput(emptyState());
+  assert.equal(before.controlMode, 'builtin');
+  assert.equal(before.ttsEnabled, true, 'speech counts as on until the status says otherwise');
 });
 
 test('labels are the macOS app\'s', () => {
   assert.equal(statusLabel({ status: 'idle' }), 'Ready');
   assert.equal(statusLabel({ status: 'thinking' }), 'Claude is working…');
   assert.equal(statusLabel(null), 'No Controller');
-  assert.deepEqual(BUBBLE_KINDS, ['user', 'assistant', 'tool', 'system', 'error']);
-  assert.equal(bubbleKind('tool'), 'tool');
-  assert.equal(bubbleKind('fromTheFuture'), 'system');
 });
 
 test('the header lays out its chips around the status pill', () => {
@@ -155,13 +179,6 @@ test('inline Markdown becomes runs, never markup', () => {
   assert.deepEqual(inlineMarkdown('line one\n\n  - kept'), [{ type: 'text', text: 'line one\n\n  - kept' }]);
   assert.deepEqual(inlineMarkdown('``a ` b``'), [{ type: 'code', text: 'a ` b' }]);
   assert.deepEqual(inlineMarkdown(''), []);
-});
-
-test('a tool line splits into its name and detail', () => {
-  assert.deepEqual(toolParts('Edit — src/main.py'), { name: 'Edit', detail: 'src/main.py' });
-  assert.deepEqual(toolParts('Bash: npm test'), { name: 'Bash', detail: 'npm test' });
-  assert.deepEqual(toolParts('TodoWrite'), { name: 'TodoWrite', detail: null });
-  assert.equal(timeString(0).length, 5);
 });
 
 test('the Controller picker keeps a pin that is away and marks the slot', () => {

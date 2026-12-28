@@ -249,6 +249,10 @@ pub struct SessionMachine {
     remote: RemoteState,
     last_harness_key: String,
     last_control_mode: &'static str,
+    /// A `SetLastReply` with text went out in the current control mode.
+    /// A mode switch blanks it, since the reply belongs to the session
+    /// being left (DESIGN v2.59 B).
+    has_last_reply: bool,
 }
 
 impl SessionMachine {
@@ -268,6 +272,7 @@ impl SessionMachine {
             remote: RemoteState::default(),
             last_harness_key: harness_key(initial),
             last_control_mode: normalized_control_mode(&initial.control_mode),
+            has_last_reply: false,
         }
     }
 
@@ -946,6 +951,14 @@ impl SessionMachine {
         self.set_focus(call, None);
         self.set_pending(call, None);
         call.push(SessionEffect::ClearLiveReply);
+        // The last reply came from the mode being left: PowerUp's own
+        // session or a terminal's Stop. Kept, the Last reply card would
+        // show it under the other mode's caption and Replay would speak a
+        // session the buttons no longer drive.
+        if self.has_last_reply {
+            self.has_last_reply = false;
+            call.push(SessionEffect::SetLastReply(String::new()));
+        }
         if mode == "remote" {
             self.stop_active(call);
             call.push(SessionEffect::RefreshRemoteStatus);
@@ -1072,6 +1085,7 @@ impl SessionMachine {
                     if is_focused {
                         // Without the label, so Replay speaks the reply
                         // and not a folder name (HK-114).
+                        self.has_last_reply = true;
                         call.push(SessionEffect::SetLastReply(reply.to_owned()));
                         call.push(REPLY_BUZZ);
                         call.push(SessionEffect::SpeakReply(reply.to_owned()));
@@ -1298,6 +1312,7 @@ impl SessionMachine {
                     // The spoken reply is the turn's result text, not the
                     // streamed message.
                     if !result.is_empty() {
+                        self.has_last_reply = true;
                         call.push(SessionEffect::SetLastReply(result.clone()));
                     }
                     call.push(REPLY_BUZZ);

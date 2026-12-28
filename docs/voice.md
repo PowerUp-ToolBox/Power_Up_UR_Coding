@@ -113,9 +113,9 @@ The details, honestly stated:
   cent, a few seconds of latency before speech starts).
 - Short replies are spoken directly; only replies past a few hundred
   characters get summarized.
-- **Nothing is lost**: the full reply is still in the transcript, the summary
-  appears there too (as "Summary: …"), and **Replay Last Reply always reads
-  the full reply**.
+- **Nothing is lost**: the full reply is on the Last reply card and in the
+  transcript file, the summary is saved there too (as "Summary: …"), and
+  **Replay Last Reply always reads the full reply**.
 - If the summary can't be produced (offline, timeout, whatever), PowerUp
   falls back to speaking the full reply — the toggle can never silence you.
 - Replies in other languages get summaries in their language, read by the
@@ -158,7 +158,7 @@ through a USB mic while replies play through your headphones, or the other
 way around.
 
 Your Input and Output picks are remembered even when unplugged: if a chosen
-audio device disappears mid-session, PowerUp announces it in the transcript,
+audio device disappears mid-session, PowerUp notes it in the transcript file,
 falls back to the system default, and switches back automatically the
 moment the device returns. A disconnected pick shows in the menu as
 "(Disconnected device)" so you always see what's configured.

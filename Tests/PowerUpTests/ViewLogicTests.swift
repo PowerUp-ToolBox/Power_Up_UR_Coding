@@ -52,30 +52,6 @@ final class ViewLogicTests: XCTestCase {
         }
     }
 
-    // MARK: - Empty-transcript prompt
-
-    func testEmptyTranscriptPromptTable() {
-        struct Row { let name: String; let hint: String?; let expected: String; let reason: String }
-        let rows: [Row] = [
-            Row(name: "no push-to-talk button",
-                hint: nil,
-                expected: "Click the mic (or press ⌘D) to dictate, or type a message below — no controller needed.",
-                reason: "A controller-less launch must not read as a dead end (DESIGN v2.6 C)."),
-            Row(name: "push-to-talk on R2",
-                hint: "R2 Trigger",
-                expected: "Hold R2 Trigger on the controller and speak, click the mic (or press ⌘D) to dictate, or type a message below.",
-                reason: "With a mapped button, the prompt names it first, then the mouse and keyboard paths."),
-            Row(name: "push-to-talk on a glyph button",
-                hint: "Cross (✕)",
-                expected: "Hold Cross (✕) on the controller and speak, click the mic (or press ⌘D) to dictate, or type a message below.",
-                reason: "The button's display name is used verbatim, glyph included."),
-        ]
-        for row in rows {
-            XCTAssertEqual(ViewLogic.emptyTranscriptPrompt(pushToTalkHint: row.hint), row.expected,
-                           "\(row.name): \(row.reason)")
-        }
-    }
-
     // MARK: - Controller info chip
 
     func testControllerChipNameTable() {

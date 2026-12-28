@@ -176,7 +176,8 @@ and a project folder chosen:
       rumble.
 - [ ] Press ✕ (or A) and the d-pad: the line names the action ("Would run
       Approve (Yes)", "Would run Send Prompt: …") and nothing appears in
-      the conversation. **Send now** is off while test mode is on.
+      the Activity feed or on the Last reply card. **Send now** is off
+      while test mode is on.
 - [ ] With **Use F13–F24 keys** on, press a pedal or F13: the Keys tab lights
       that key.
 - [ ] Turn test mode off, or switch to another tab, close Settings,
@@ -193,21 +194,22 @@ first, and test only in a session you don't mind changing. For cmux, use
 a throwaway workspace and close it afterwards.
 
 - [ ] Settings → Remote: set **Control mode** to **Remote Control**. The
-      conversation says "Remote control mode", and each target kind says
-      whether it works on your system.
+      mode chip says "Remote · …", and each target kind says whether it
+      works on your system.
 - [ ] **Whatever is in front**: click into the terminal, then press ✕ (or
       A) on the pad: Enter is pressed there. ○ presses Escape, and Cycle
       Permission Mode presses Shift+Tab (Claude Code's mode line changes).
 - [ ] Hold L2 and say a sentence: it is typed into the terminal and not
-      sent; the conversation says "Dictated into the remote session…".
+      sent; the Activity feed says "L2 Trigger · Dictate → typed "…" into
+      …".
       Press L1 with PowerUp's prompt box empty: Enter is pressed there.
 - [ ] **Whatever is in front** with PowerUp's own window in front: a press
-      types nothing, and the conversation says to click into your
+      types nothing, and an amber Activity line says to click into your
       terminal first.
 - [ ] Windows: click into PowerUp's prompt box, then hold L2 and say a
       sentence (or press L1 with text in the box): nothing is typed into
-      PowerUp, and the conversation says to click into your terminal
-      first. Do it again with the project-folder picker open in front
+      PowerUp, and an amber Activity line says to click into your
+      terminal first. Do it again with the project-folder picker open in front
       (Settings → General, Choose…): nothing is typed into the picker
       either.
 - [ ] Windows: **A window or program** with `WindowsTerminal` brings it
@@ -227,8 +229,9 @@ a throwaway workspace and close it afterwards.
 
 ### Activity panel checks
 
-- [ ] Open **Activity** above the prompt box. Press D-Pad Up: a line
-      says "D-Pad Up · Send prompt → sent "…" to Claude Code".
+- [ ] The **Activity** feed is always open under the Last reply card.
+      Press D-Pad Up: a line says "D-Pad Up · Send prompt → sent "…" to
+      Claude Code".
 - [ ] Hold R2 (or RT), say a sentence, let go: one line says what was sent.
       Hold and say nothing: "heard nothing". Hold R2 and press L2: "cancelled
       — two holds at once".
@@ -243,6 +246,39 @@ a throwaway workspace and close it afterwards.
       "WindowsTerminal" or "frontmost"); a press that can't be delivered
       adds a "Remote Control · …" line in amber, naming the target the
       press went to even if the target changed meanwhile.
+- [ ] Type a path that isn't a folder into the project bar and choose
+      **Use This Folder**: an amber line says "Claude Code · … isn't a
+      folder PowerUp can open." (in Remote Control it names the target
+      instead).
+
+### Main window checks
+
+The window draws no chat (DESIGN v2.59): it shows the status, the Last
+reply card, the Activity feed and the prompt box.
+
+- [ ] Send a prompt that takes a while. The card says **Replying…** and
+      its text grows, with **Replay** off. When Claude is done it says
+      **Last reply** with the whole reply, and the reply is read aloud.
+- [ ] Click **Replay**: the reply is read again. While it speaks the
+      button says **Stop**; click it and the voice stops. Neither adds an
+      Activity line.
+- [ ] Turn off Speak Replies (the tray or Settings): the card says
+      "Spoken replies are off. Replay still reads it aloud.", and Replay
+      still reads it.
+- [ ] **New Session**: the card keeps the last reply, and Replay reads it.
+- [ ] Switch to Remote Control and back (Settings → Remote, or Toggle
+      Control Mode): each switch empties the card, and in Remote Control
+      it says the reply shows here once the hooks are installed.
+- [ ] A reply with `**bold**`, `` `code` `` and a link draws them; a
+      long reply scrolls inside the card, and the Activity feed still
+      has room on a small window.
+- [ ] The prompt box grows to three lines at most; Shift+Enter makes a
+      new line.
+- [ ] The project's transcript file in `%APPDATA%\PowerUp` (Linux:
+      `~/.config/PowerUp`) still grows with each prompt and reply.
+- [ ] With the hooks installed, in Remote Control: a Stop from your
+      terminal fills the card with "From the Claude Code session in your
+      terminal."
 
 ### Hook read-back checks
 
@@ -259,8 +295,9 @@ don't mind changing, set as PowerUp's project folder.
 - [ ] Start a new Claude Code session in the project folder, in Remote
       Control mode, with a pad connected. Send a prompt: the light bar
       goes amber and the pill says Claude is working. When Claude replies,
-      the reply is spoken, the bar goes back, and the Activity panel says
-      "Claude Code · <folder> → finished".
+      the reply is spoken and shown on the Last reply card, the bar goes
+      back, and the Activity feed says "Claude Code · <folder> →
+      finished".
 - [ ] Windows: do that once in Windows Terminal with Git Bash and once with
       `cmd` as the shell, if you can choose it. Say which shell your
       Claude Code ran the hook with, if you know.

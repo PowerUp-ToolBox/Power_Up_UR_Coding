@@ -25,17 +25,21 @@ Here is exactly where your data goes:
 - What you send to Claude — spoken or typed — goes to **Anthropic** through
   the `claude` CLI, exactly as if you had typed it into Claude Code yourself.
   PowerUp adds no other network destination for your prompts.
-- The transcript shown in the window is stored **locally** per project (under
-  `~/Library/Application Support/PowerUp/`) so a resumed session shows its
-  history. Delete that folder at any time to erase it.
+- The transcript (what you sent, Claude's replies, tool lines and notes) is
+  stored **locally** per project (under
+  `~/Library/Application Support/PowerUp/` on a Mac, `%APPDATA%\PowerUp` on
+  Windows, `~/.config/PowerUp` on Linux). The window doesn't draw it; it
+  shows only the last reply. Delete that folder at any time to erase it.
+  On a Mac, a local protocol client you allowed in also receives each new
+  entry.
 
 ## The activity feed
 
-- The **Activity** card in the sidebar (on Windows and Linux, the Activity
-  panel above the prompt box) lists the last 20 things PowerUp did: each
-  button or key press, what it did and where it went, and in Remote
-  Control the statuses Claude Code's hooks report. Prompts appear in it
-  exactly as they were sent.
+- The **Activity** feed in the main window lists the last 20 things
+  PowerUp did: each button or key press, what it did and where it went,
+  in Remote Control the statuses Claude Code's hooks report, and errors no
+  press caused (their text, which can quote a reply or a path). Prompts
+  appear in it exactly as they were sent.
 - The feed is kept **in memory only**. It is never written to disk, never
   sent to protocol clients or anywhere else, and it is gone when PowerUp
   quits.

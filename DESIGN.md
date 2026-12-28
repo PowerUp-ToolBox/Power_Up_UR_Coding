@@ -383,11 +383,12 @@ capabilities (SF Symbols, gradients, materials). No external assets.
 **MainView.swift** — `struct MainView: View` (uses environment objects only):
 - Toolbar: project folder picker button (shows current dir name; calls `appState.chooseProjectDirectory()`), session status pill, "New Session" button, Interrupt button (prominent while thinking), Settings gear (opens the Settings scene via `SettingsLink` or selector fallback).
 - Left sidebar (~280pt): controller card (big gamecontroller SF symbol, name, connection dot, battery gauge, DualSense badge), status card (`AppStatus.label` + colored dot matching light-bar color), quick legend of current mappings (button glyph → action name, from config).
+- *(Amended by v2.59, ADR 0015: the center and the bottom bar are now the Last reply card, the activity feed and a compact prompt box; no transcript is drawn.)*
 - Center: transcript list (ScrollViewReader auto-scroll to bottom): chat bubbles — user right-aligned accent, assistant left neutral card w/ markdown-ish plain text, tool entries as compact monospaced rows with icon, system/error entries as centered captions (error = red). While `claude.state == .working` and `liveAssistantText` non-empty, show it as a live "typing" bubble with a subtle pulsing indicator.
 - Bottom bar: TextField for typed input (submit → `appState.sendUserText`), send button; big circular PTT indicator that glows red + shows `speech.partialTranscript` while `isPTTActive`.
 - Empty states: no projectDir → centered call-to-action card "Choose a project folder"; no controller → hint card with pairing instructions (System Settings → Bluetooth, hold PS+Create).
 
-**ComponentViews.swift**: the reusable bits used above (StatusPill, ControllerCard, BatteryGauge, TranscriptBubble, ToolRow, PTTIndicator, MappingLegendRow, card/background styles). Keep every view small.
+**ComponentViews.swift**: the reusable bits used above (StatusPill, ControllerCard, BatteryGauge, TranscriptBubble, ToolRow, PTTIndicator, MappingLegendRow, card/background styles). Keep every view small. *(Amended by v2.59: the transcript views are gone; `ReplyText` draws the Last reply card's body.)*
 
 **SettingsView.swift** — `struct SettingsView: View`: `TabView` with tabs:
 - General: project dir (path + Choose…), model Picker (default/sonnet/opus/haiku/fable), permission mode Picker with one-line explanations (acceptEdits recommended; bypassPermissions row in red "auto-approves everything"), claude binary path override (TextField + auto-detected path shown), session id (read-only) + "New Session" button.
@@ -671,6 +672,9 @@ README: update the default-mapping table; the three "core controls" story is
 L2 = dictate to prompt box, L1 = send prompt box, R2 = talk straight to Claude.
 
 ## B. Main-window layout restructure (MainView.swift + ComponentViews.swift)
+
+*(Amended by v2.59, ADR 0015: "the transcript" below is now the main pane —
+the Last reply card, the activity feed and the prompt box.)*
 
 Goal: session/status info moves from the left sidebar to a TOP INFO BAR inside
 the window content (NOT inside .toolbar — toolbar item refresh quirks are part
@@ -7972,3 +7976,280 @@ The tests:
 
 The Windows and Linux hand checks are in `docs/community-testing.md`
 ("Hook read-back checks").
+
+# v2.59 addendum — The main window without the chat: last-reply card, prompt box, activity (#267)
+
+Issue #267, ADR 0015; no spec step. It closes decision #258. It builds on
+v2.57 (the activity feed) and v2.58 (hook read-back in the Tauri app, so a
+remote Stop reaches the card on every OS). It supersedes the MainView
+spec's center and bottom bar and its ComponentViews list, the v1.x
+"B. Main-window layout" wording "above the transcript", v2.37's transcript
+list for the Tauri window, and v2.57 D's place for the feed. It adds one
+core function and its bridge, one view rule with a shared table, one IPC
+event, one `Snapshot` field, one status field and two web view intent
+names. No protocol, config or wire change, and no new dependency. **The
+change:** neither window draws a chat. Both show the status, where input
+goes, the last reply, the activity feed and a small prompt box.
+
+**A. What the window shows (both apps), top to bottom.**
+
+- The header, as it is (the status pill, the mode chip, the focus chip,
+  the controller chip, the session chips; macOS keeps the project picker,
+  Interrupt, New Session and Settings in the toolbar).
+- `RemoteAXWarningBanner` (macOS) and `PermissionRequestBanner` /
+  `#permission`, as they are.
+- In built-in mode with no project folder: `NoProjectCard` (macOS) or
+  `#project-bar` (Tauri) in place of the card.
+- The **Last reply card** (B).
+- The **activity feed**, always open, full pane width, its lines
+  scrolling in the room left (macOS `ActivityCard` moves out of
+  `SidebarPane`; Tauri's `<details id="activity">` becomes a
+  `<section id="activity">`).
+- The **prompt box**: `PTTTranscriptBanner` / `#voice-banner`, the mic, a
+  field of one to three lines (macOS `lineLimit(1...3)`, Tauri
+  `rows="1"` with a 5.5em cap) and Send. Tauri also keeps `#notice`, Stop
+  and New Session there. macOS `ComposerBar` is renamed `PromptBoxBar`;
+  its placeholder, `canCompose` and `send` are unchanged.
+
+The macOS sidebar keeps `ControlsCard`, `KeyboardHintsCard` and the
+pairing or pinned card, whose "below the transcript" becomes "by the
+prompt box".
+
+**B. The card rule** (shared table `Tests/Fixtures/view/last-reply-card.json`).
+
+```swift
+ViewLogic.lastReplyCard(controlMode: String, reply: String?, live: String,
+                        working: Bool, speaking: Bool, ttsEnabled: Bool) -> ViewLogic.LastReplyCard
+struct LastReplyCard { title: String; body: String?; replying: Bool; empty: String?; caption: String?; replay: ReplayButton }
+struct ReplayButton { label: String; intent: Intent; enabled: Bool; help: String }
+```
+
+Tauri: `view.js` `lastReplyCard({controlMode, reply, live, working, speaking, ttsEnabled})`
+gives the same object, with `replay.intent` the intent's name
+(`"replayLastReply"` or `"stopSpeaking"`). The Swift table runner compares
+the Swift `Intent` by that name. `replyCardInput(state)` builds the input
+from the window's state.
+
+1. When `working` and `live` is not blank: `body = live`,
+   `replying = true`, title "Replying…". Otherwise, when `reply` is not
+   blank: `body = reply`, title "Last reply". Otherwise `body` is null.
+2. `empty` is set only when `body` is null: remote, "When Claude Code
+   finishes in your terminal, its reply shows here. This needs PowerUp's
+   hooks."; built-in and working, "Claude is working — the reply shows
+   here when it's done."; built-in, "Claude's replies show here, and are
+   read aloud."
+3. `caption`: "Spoken replies are off. Replay still reads it aloud." when
+   `!ttsEnabled` (Replay is not gated by the setting in either app:
+   `AppState.speakLastReply`, `Runtime::deliver(ReplayLastReply)`); else,
+   remote with a body, "From the Claude Code session in your terminal.";
+   else null.
+4. `replay`: while `speaking`, Stop (`stopSpeaking`, enabled, "Stop
+   reading aloud"). Otherwise Replay (`replayLastReply`): while replying,
+   off, "Replay works once this reply is done"; with a reply, on, "Read
+   the last reply aloud again"; else off, "Nothing to replay yet".
+5. Inputs. macOS: `config.controlMode`, `appState.lastAssistantReply`,
+   `appState.liveAssistantText`, `working = appState.status == .thinking`,
+   `speaking = appState.status == .speaking`, `config.ttsEnabled`. Tauri:
+   `status.controlMode`, `state.lastReply`, `state.live`,
+   `status.status === 'thinking'` / `'speaking'`, `status.ttsEnabled`.
+   **The change:** the old live bubble showed while
+   `claude.state == .working`; the card follows the status pill, on
+   purpose. It covers ACP turns too, both apps read it the same way, and
+   it hides live text while the pill says listening or speaking (the
+   precedence of `derived_status`). The card's Stop follows the pill, not
+   `TTSService.isSpeaking`.
+6. The body is drawn with one level of inline Markdown. macOS: the
+   `AttributedString` code moved from `AssistantBubble` into `ReplyText`
+   (`ComponentViews.swift`), selectable, in a scroll view capped at 200pt
+   that is only as tall as a short reply. Tauri: `inlineMarkdown()` runs,
+   each set as textContent, in `#reply-body` with `max-height: 200px;
+   overflow: auto`, redrawn only when the text changes so a long reply
+   keeps its scroll. No `innerHTML`, and no URL literal in the card's
+   strings (`no_socket.rs` forbids both); a link shows its text with the
+   address as its tooltip, as before. The UIs never shorten the stored
+   text.
+7. The button calls `appState.handle(card.replay.intent)` on macOS and
+   `intent(name)` on Tauri. Like every on-screen button it records no
+   activity line (v2.57 C). As an intent it disarms an armed destructive
+   request exactly as the pad's Replay does (HK-098); the request stays
+   pending.
+
+The card keeps the previous reply across New Session and project
+switches, since the core replaces the last reply only with a built-in
+turn's result or the focused session's Stop (`SetLastReply`). A
+control-mode switch is the one exception: the reply belongs to the session
+being left, so `SessionMachine::sync_control_mode` sends
+`SetLastReply("")` beside `ClearLiveReply`, once per actual switch and
+only when a reply was sent in the mode being left (`has_last_reply`).
+Both apps already treat a blank reply as none, so the card shows the new
+mode's empty text (in remote mode, the hooks sentence) and never a
+built-in reply under the terminal caption, or the reverse. **The change**
+to Replay (HK-114): after a switch it has nothing to speak (an error
+haptic) until the new mode's first reply. A switch with no reply kept
+sends nothing, so macOS's `lastAssistantReply` stays `nil` on a fresh
+launch. After a relaunch the card is empty until the next reply.
+
+**C. Tauri IPC additions (no removals).**
+
+- `UiEvent::LastReply { text: String }`, wire
+  `{"type":"lastReply","text":…}`. `Runtime::carry_out`'s `SetLastReply`
+  arm sets `last_reply` and pushes it when the text changed. An error turn
+  sends none.
+- `Snapshot.last_reply`, serialized as `lastReply`. `Snapshot` has no
+  `rename_all`, so the field has `#[serde(rename = "lastReply")]`.
+- `UiStatus.tts_enabled` (`ttsEnabled`), so a Speech toggle (the pad,
+  Settings) sends the status again.
+- `intent_from_command` names `replayLastReply` and `stopSpeaking` too,
+  so the card's button reaches `Runtime::deliver` as the pad's do.
+  It also names `toggleTTS`, which the tray's Speak Replies item sends: it
+  mapped to nothing before, so the tray could not turn spoken replies off
+  and the card's Speech-off caption was reachable only from Settings.
+- `UiEvent::Entry`, `Transcript` and `Live` stay: `Live` feeds the card,
+  and the transcript events are pinned by `tests/ipc.rs`. `view.js` drops
+  `entries` from `emptyState`, `fromSnapshot` and `reduce` (so `entry` and
+  `transcript` are ignored as unknown events), adds `lastReply: ''` and
+  `reduce('lastReply')` (a non-string is `''`), keeps `live`, and deletes
+  `MAX_ENTRIES`, `BUBBLE_KINDS`, `bubbleKind`, `toolParts`, `timeString`
+  and `emptyTranscriptPrompt`. `app.js` drops `bubble()`,
+  `renderEntries()`, `renderLive()` and the transcript's scroll logic, and
+  adds `renderReply()`. `index.html` replaces `<main id="transcript">`
+  with `<main id="main">` holding `<section id="reply">` and the feed.
+
+**D. Approvals: unchanged.** The banners (`ViewLogic.permissionBannerText`
+and `view.js` `permissionBanner`, pinned by `view/permission-banner.json`)
+never sat in the transcript view. `answerPendingPermission(allow:)`,
+`UiCommand::AnswerPermission`, ✕/○ through the session, the "The agent
+wants to: …" and "Approved."/"Denied." notes (they go to the transcript
+file), the spoken "Approval needed" and the feed's `answered "Yes"|"No"`
+all stay. In remote mode a terminal's approval prompt reaches the window
+as its Notification hook's feed line (`hook_entry`), now the only visible
+cue there.
+
+**E. The transcript: kept, not drawn.** `AppState.appendEntry` still
+appends to `transcript` (at most 800), calls `TranscriptStore.append` and
+broadcasts `.transcript(entry)`; Tauri's `append` still saves to the
+store and sends `UiEvent::Entry`. `restorePersistedTranscript` and the
+Tauri `show_project` restore still run. Restored history is not broadcast
+on macOS (it never was), and the Tauri app sends protocol clients nothing
+after the welcome (ADR 0014). Remote unfocused replies still go to the
+transcript.
+
+**F. Error notes in the feed (core addition).**
+
+- `powerup_core::activity::error_note_entry(target: &ActivityTarget, remote_mode: bool, message: &str) -> Option<ActivityEntry>`:
+  pure and total. A Failure entry: control the remote target in remote
+  mode, else the harness ("Claude Code", "opencode (ACP)"); action empty;
+  result the trimmed message. `None` for a blank message. The line reads
+  "Claude Code · No Claude session is running. …".
+- FFI: `activity_error_note_entry(target, remote_mode, message) -> Option<CoreActivityEntry>`
+  inside `contain`. Swift: `CoreBridge.activityErrorNote(target:remoteMode:message:)`;
+  a core failure makes no entry.
+- Where it is recorded: in the transcript append path, the one place every
+  note passes (`AppState.appendEntry`, Tauri `append_note`), when the kind
+  is Error and no press scope is open (`activitySteps == nil`,
+  `activity_steps.is_none()`). So it covers session errors (a refused
+  send, an error turn, a CLI that isn't found, an ACP agent that can't
+  start) and the apps' own (macOS: the microphone vanishing mid-recording,
+  speech recognition not allowed; Tauri: a folder that can't be adopted,
+  the microphone failing or a transcription error in a toggle capture,
+  "Couldn't speak the reply", a model download failure, a settings,
+  uinput or restore-token save failure).
+- A remote delivery failure opts out (`appendEntry(…, errorLine: false)`
+  from `reportRemoteFailure`; `append_note(…, false, …)` from
+  `remote_done`): it already records `delivery_failed_entry`, or is its
+  press's result, so there is never a second line.
+- An error inside a press stays that press's result (v2.57 C). A Failure
+  line made outside a press is not a press line: a mic-button capture or
+  an on-screen button still records no press line (v2.57 C), but an
+  error it causes is now a line of its own.
+- **The change** to HK-436's "notes from the append path alone, never also
+  from the appendTranscript arm": steps are still gathered only there, and
+  this line is recorded there too, never in the session-effect arm.
+
+What stays only in the transcript file (ADR 0015): battery low, a
+microphone or speaker going away or back, "Spoken replies on/off", the
+focus notes, "… session ended before replying.", the hooks' installed and
+removed notes (Settings → Remote shows the state), a built-in harness
+Notification (still spoken) and other System notes.
+
+**G. Removed.**
+
+- `MainView.swift`: `ConversationPane`, `TranscriptScrollView` and its
+  scroll logic. New: `MainPane`, `LastReplyCardView` (with
+  `ReplyHeightKey`) and `PromptBoxBar`.
+- `ComponentViews.swift`: `TranscriptBubble`, `UserBubble`,
+  `AssistantBubble` (its Markdown moved to `ReplyText`), `AssistantAvatar`,
+  `ToolRow`, `CenteredNote`, `TypingIndicator`, `LiveAssistantBubble`,
+  `EmptyTranscriptCard`, and `Theme.toolSymbol` / `Theme.timeString`.
+- `ViewLogic.emptyTranscriptPrompt` and its test.
+- Tauri: the bubble markup, code and styles (`.transcript`, `.entries`,
+  `.entry`, `.bubble`, `.live`, `.typing`, `.tool-*`, `.note`, `.avatar`).
+
+**H. Tests.**
+
+- Shared table `view/last-reply-card.json` (16 cases: idle with no reply;
+  working with nothing streamed; streaming; a finished reply; a previous
+  reply kept until text streams; streaming over a kept reply; speaking →
+  Stop; live text while speaking not shown; Speech off; remote with no
+  reply; remote with a reply; remote with Speech off; a whitespace reply;
+  whitespace live text; remote right after a mode switch, the reply
+  blanked; remote while working), played by
+  `ViewFixtureTests.testLastReplyCardTable` and
+  `ui-tests/view-fixtures.test.js`.
+- `AppStateLastReplyTests` through the seam: a streaming turn (Replying…,
+  then the reply); an error turn keeping the previous reply and adding one
+  Failure line; a refused send outside a press making a Failure line and
+  inside a D-Pad Up press only the press line; a late remote failure making
+  only its delivery line; Replay speaking through recorded TTS with no
+  line, Stop once speaking; New Session keeping the card; the transcript
+  file under the sandbox's support folder still holding the user and
+  assistant entries and the `.transcript` broadcasts
+  (`RemoteListener.broadcastObserver`); a destructive approval armed and
+  confirmed from the pad, with "The agent wants to:" and "Approved." in the
+  file; the banner's Allow; the card's Replay disarming an armed request;
+  only the focused remote session's Stop reaching the card; a control-mode
+  switch blanking the card both ways (the hooks sentence in remote mode,
+  Replay speaking nothing); a terminal's Notification in the feed.
+- Session scenario `session/control-mode-switch-clears-the-last-reply.json`
+  (a built-in reply blanked by the switch to remote, a terminal Stop
+  blanked by the switch back), played by `SessionScenarioTests` and
+  `tests/session.rs`; core unit test
+  `a_mode_switch_with_no_reply_kept_sends_no_blank_reply`.
+- Core: `activity.rs` unit test `an_error_note_names_where_input_goes`;
+  `tests/activity.rs` `an_error_note_outside_a_press_is_a_failure_line`
+  (trimmed, the ACP name, the remote target, blank). FFI round trip in
+  `the_bridge_makes_and_records_entries`. Swift
+  `CoreActivityBridgeTests.testAnErrorNoteCrossesAsAnOptionalFailureLine`.
+- Tauri: `ipc.rs` (`events_are_tagged_for_the_web_view` pins
+  `{"type":"lastReply","text":"Hi there."}`; `intents_are_named_as_the_core_names_them`
+  adds Replay and Stop); `tests/ipc.rs` (the `lastReply` event after a
+  turn and `snapshot.lastReply`, none for an error turn, `ttsEnabled`
+  after a Speech change; `a_control_mode_switch_blanks_the_last_reply`;
+  `the_trays_speak_replies_item_turns_spoken_replies_off_and_on`, since
+  the tray's `toggleTTS` now reaches `Intent::ToggleTts`); `tests/activity.rs`
+  (`an_error_outside_a_press_is_a_failure_line` in both modes,
+  `a_press_error_is_its_result_and_a_launch_error_its_own_line`, and a
+  failed job making no second line); `tests/readback.rs`
+  (`only_the_focused_sessions_stop_reaches_the_last_reply_card`);
+  `tests/permission.rs`
+  (`the_approve_intent_arms_and_confirms_and_the_cards_replay_disarms`).
+- Node `view.test.js`: `reduce('lastReply')` and a bad payload,
+  `fromSnapshot`'s `lastReply`, no `entries`, `entry`/`transcript` leaving
+  the state alone, `replyCardInput`.
+- Ledger: HK-438.
+
+**I. Left for the maintainer.**
+
+1. macOS: a built-in turn shows "Replying…" then the reply; Replay and
+   Stop on the card; an error turn's amber line in the feed; the card and
+   the feed on the smallest window (980×640); the per-project transcript
+   file still growing.
+2. macOS, remote mode against a disposable cmux workspace
+   (`cmux new-workspace --name powerup-test --command cat --focus false`,
+   closed afterwards): a Stop hook from the project folder fills the card
+   with the terminal caption.
+3. Windows and Linux: the same as 1 and 2, with the hooks installed
+   (v2.58).
+
+The Windows and Linux hand checks are in `docs/community-testing.md`
+("Main window checks").

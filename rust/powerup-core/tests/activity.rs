@@ -8,9 +8,9 @@ mod support;
 
 use powerup_core::action::Action;
 use powerup_core::activity::{
-    action_label, delivery_failed_entry, harness_target, hook_entry, press_entry, record,
-    remote_target, ActivityEntry, ActivityKind, ActivityStep, ActivityTarget, ACTIVITY_LIMIT,
-    CANCELLED, HEARD_NOTHING, NO_JOB, REMOTE_FAILED,
+    action_label, delivery_failed_entry, error_note_entry, harness_target, hook_entry, press_entry,
+    record, remote_target, ActivityEntry, ActivityKind, ActivityStep, ActivityTarget,
+    ACTIVITY_LIMIT, CANCELLED, HEARD_NOTHING, NO_JOB, REMOTE_FAILED,
 };
 use powerup_core::session::{HookKind, RemoteKey, TranscriptKind};
 use support::case_table;
@@ -356,6 +356,45 @@ fn a_failed_delivery_is_its_own_entry() {
         "Remote Control · cmux ws 11 → Couldn't find the cmux CLI."
     );
     assert_eq!(delivery_failed_entry("frontmost", "").result, REMOTE_FAILED);
+}
+
+#[test]
+fn an_error_note_outside_a_press_is_a_failure_line() {
+    // DESIGN v2.59 F: the window draws no transcript, so an Error note no
+    // press owns is a line of its own, naming where input goes.
+    let entry = error_note_entry(
+        &claude(),
+        false,
+        "  No Claude session is running — send a message to start one.  ",
+    )
+    .expect("a message makes an entry");
+    assert_eq!(entry.kind, ActivityKind::Failure);
+    assert_eq!(entry.action, "");
+    assert_eq!(
+        entry.line(),
+        "Claude Code · No Claude session is running — send a message to start one."
+    );
+    let acp = ActivityTarget {
+        harness: harness_target("acp", "opencode"),
+        remote: remote_target("frontmost", None, None, None),
+    };
+    assert_eq!(
+        error_note_entry(&acp, false, "The agent stopped.").map(|e| e.line()),
+        Some("opencode (ACP) · The agent stopped.".to_owned())
+    );
+    // Remote mode names the remote target, never the harness PowerUp
+    // doesn't run there.
+    assert_eq!(
+        error_note_entry(&claude(), true, "Speech recognition isn't allowed yet.")
+            .map(|e| e.line()),
+        Some("cmux ws 11 · Speech recognition isn't allowed yet.".to_owned())
+    );
+    assert_eq!(
+        error_note_entry(&acp, true, "x").map(|e| e.control),
+        Some("frontmost".to_owned())
+    );
+    assert_eq!(error_note_entry(&claude(), false, ""), None);
+    assert_eq!(error_note_entry(&claude(), true, " \t\n"), None);
 }
 
 #[test]

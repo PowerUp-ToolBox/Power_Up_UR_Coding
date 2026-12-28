@@ -4,7 +4,9 @@ import AppKit
 // MARK: - MainView
 
 /// The app's single window: a full-width top info bar, a slim Controls
-/// sidebar, the transcript, and the composer.
+/// sidebar, and the main pane — the Last reply card, the activity feed and
+/// the prompt box (DESIGN v2.59, ADR 0015). There is no chat: the transcript
+/// is still kept and saved, but not drawn.
 ///
 /// Everything that changes while you play — controller battery, status, model /
 /// effort / permission mode, cost — lives in the top info bar, built from small
@@ -34,7 +36,7 @@ struct MainView: View {
                     .fill(Theme.hairline)
                     .frame(width: 1)
                     .ignoresSafeArea(edges: .bottom)
-                ConversationPane()
+                MainPane()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -267,7 +269,8 @@ private struct CostChip: View {
 }
 
 /// Shown only in remote mode with a session focus set: which session's
-/// replies are being spoken (everything else still logs to the transcript).
+/// replies are being spoken and shown on the Last reply card (everything else
+/// still logs to the transcript file).
 @MainActor
 private struct FocusChip: View {
     @EnvironmentObject private var appState: AppState
@@ -456,8 +459,6 @@ private struct SidebarPane: View {
             VStack(alignment: .leading, spacing: 14) {
                 ControlsCard(showsAllButtons: $showsAllButtons)
 
-                ActivityCard()
-
                 KeyboardHintsCard()
 
                 if !controller.isConnected {
@@ -579,8 +580,10 @@ private struct ControlsCard: View {
 }
 
 /// The activity feed (DESIGN v2.57): what the last presses did and where they
-/// went, newest first, and the remote hook statuses. Kept only while PowerUp
-/// runs. Status lines are dimmer, failures amber; each line wraps to two.
+/// went, newest first, the remote hook statuses, and errors made outside a
+/// press (DESIGN v2.59 F). Kept only while PowerUp runs. Status lines are
+/// dimmer, failures amber; each line wraps to two. Since v2.59 it sits in the
+/// main pane, always open, and its lines scroll in the room left.
 @MainActor
 private struct ActivityCard: View {
     @EnvironmentObject private var appState: AppState
@@ -594,19 +597,25 @@ private struct ActivityCard: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             } else {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(appState.activity) { entry in
-                        Text(entry.line)
-                            .font(.system(size: 11))
-                            .foregroundStyle(color(for: entry.kind))
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            .help(entry.line)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(appState.activity) { entry in
+                            Text(entry.line)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(color(for: entry.kind))
+                                .lineLimit(2)
+                                .truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .help(entry.line)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
+                .scrollIndicators(.automatic)
+                .frame(maxHeight: .infinity, alignment: .top)
             }
 
             Text("The last \(CoreBridge.activityLimit) things PowerUp did, kept only while it runs.")
@@ -614,6 +623,7 @@ private struct ActivityCard: View {
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .powerUpCard(padding: 12)
     }
 
@@ -660,109 +670,129 @@ private struct KeyboardHintsCard: View {
     }
 }
 
-// MARK: - Conversation
+// MARK: - Main pane
 
+/// The main pane (DESIGN v2.59 A): the Last reply card — or, in built-in mode
+/// with no project folder, the call to choose one — then the activity feed,
+/// then the prompt box.
 @MainActor
-private struct ConversationPane: View {
+private struct MainPane: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
 
     /// Remote mode needs no project folder — PowerUp runs no session of its
-    /// own there, and hiding the transcript would hide the hook read-back the
-    /// mode exists to show.
+    /// own there, and the card shows the hook read-back the mode exists for.
     private var isRemote: Bool { configStore.config.controlMode == "remote" }
 
     var body: some View {
         VStack(spacing: 0) {
-            if configStore.config.projectDir == nil && !isRemote {
-                VStack {
-                    Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 14) {
+                if configStore.config.projectDir == nil && !isRemote {
                     NoProjectCard { appState.chooseProjectDirectory() }
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    LastReplyCardView()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(24)
-            } else {
-                TranscriptScrollView()
+                ActivityCard()
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             Rectangle()
                 .fill(Theme.hairline)
                 .frame(height: 1)
 
-            ComposerBar()
+            PromptBoxBar()
         }
     }
 }
 
+/// The Last reply card (DESIGN v2.59 B): exactly what Replay Last Reply would
+/// speak, or the live text while a built-in turn streams, with a Replay/Stop
+/// button that sends the same intents as the pad's buttons. The rule is
+/// `ViewLogic.lastReplyCard`, shared with the Tauri window through
+/// view/last-reply-card.json. The body scrolls past about 200pt.
 @MainActor
-private struct TranscriptScrollView: View {
+private struct LastReplyCardView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
-    @EnvironmentObject private var controller: ControllerService
-    @EnvironmentObject private var claude: ClaudeService
 
-    private static let bottomAnchor = "powerup.transcript.bottom"
+    @State private var bodyHeight: CGFloat = 0
+
+    private static let maxBodyHeight: CGFloat = 200
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if appState.transcript.isEmpty && !showsLiveReply {
-                        EmptyTranscriptCard(pushToTalkHint: ViewLogic.pushToTalkHint(config: configStore.config,
-                                                                                     activeProfileID: controller.active?.profileID))
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 48)
-                    }
-
-                    ForEach(appState.transcript) { entry in
-                        TranscriptBubble(entry: entry)
-                            .id(entry.id)
-                    }
-
-                    if showsLiveReply {
-                        LiveAssistantBubble(text: appState.liveAssistantText)
-                    }
-
-                    Color.clear
-                        .frame(height: 1)
-                        .id(Self.bottomAnchor)
+        let config = configStore.config
+        let card = ViewLogic.lastReplyCard(controlMode: config.controlMode,
+                                           reply: appState.lastAssistantReply,
+                                           live: appState.liveAssistantText,
+                                           working: appState.status == .thinking,
+                                           speaking: appState.status == .speaking,
+                                           ttsEnabled: config.ttsEnabled)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                SectionLabel(text: card.title, symbol: card.replying ? "ellipsis.bubble" : "text.bubble")
+                Button {
+                    appState.handle(card.replay.intent)
+                } label: {
+                    Label(card.replay.label,
+                          systemImage: card.replay.intent == .stopSpeaking ? "stop.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 11, weight: .medium))
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!card.replay.enabled)
+                .help(card.replay.help)
             }
-            .scrollIndicators(.visible)
-            .onAppear { scrollToBottom(proxy, animated: false) }
-            .onChange(of: appState.transcript.count) { _, _ in
-                scrollToBottom(proxy, animated: true)
+
+            if let text = card.body {
+                ScrollView {
+                    ReplyText(text: text)
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: ReplyHeightKey.self, value: proxy.size.height)
+                        })
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(max(bodyHeight, 16), Self.maxBodyHeight))
+                .onPreferenceChange(ReplyHeightKey.self) { bodyHeight = $0 }
+                .opacity(card.replying ? 0.85 : 1)
+            } else if let empty = card.empty {
+                Text(empty)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .onChange(of: appState.liveAssistantText) { _, _ in
-                scrollToBottom(proxy, animated: false)
+
+            if let caption = card.caption {
+                Text(caption)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var showsLiveReply: Bool {
-        claude.state == .working && !appState.liveAssistantText.isEmpty
-    }
-
-    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool) {
-        if animated {
-            withAnimation(.easeOut(duration: 0.22)) {
-                proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
-            }
-        } else {
-            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .powerUpCard(padding: 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(card.title)
     }
 }
 
-// MARK: - Composer
+/// The reply text's own height, so a short reply's card stays short and a
+/// long one scrolls inside its cap.
+private struct ReplyHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
 
+// MARK: - Prompt box
+
+/// The prompt box (DESIGN v2.59 A): the mic, a field of one to three lines and
+/// Send. Dictation lands here for review, and Send Prompt Box sends it. It is
+/// not a chat composer: nothing it sends is drawn in the window.
 @MainActor
-private struct ComposerBar: View {
+private struct PromptBoxBar: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var configStore: ConfigStore
     @EnvironmentObject private var controller: ControllerService
@@ -785,8 +815,8 @@ private struct ComposerBar: View {
                 sendButton
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background(Color.black.opacity(0.25))
         .animation(.easeInOut(duration: 0.2), value: appState.isPTTActive)
     }
@@ -835,7 +865,7 @@ private struct ComposerBar: View {
             .textFieldStyle(.plain)
             .font(.system(size: 13))
             .foregroundStyle(Theme.textPrimary)
-            .lineLimit(1...6)
+            .lineLimit(1...3)
             .focused($isFocused)
             .onSubmit(send)
             .padding(.horizontal, 14)
@@ -876,7 +906,7 @@ private struct ComposerBar: View {
     private var hasProject: Bool { configStore.config.projectDir != nil }
 
     /// In remote mode input goes to somebody else's session — no project folder
-    /// is needed (or used), so the composer must not be held hostage to one.
+    /// is needed (or used), so the prompt box must not be held hostage to one.
     private var isRemote: Bool { configStore.config.controlMode == "remote" }
 
     private var canCompose: Bool { hasProject || isRemote }

@@ -65,6 +65,22 @@ fn a_new_machine_adopts_its_baselines_silently() {
 }
 
 #[test]
+fn a_mode_switch_with_no_reply_kept_sends_no_blank_reply() {
+    // The blank goes out only when a reply was kept, so a switch on a
+    // fresh launch leaves an app's "no reply yet" (nil) as it was.
+    let mut stored = settings();
+    let mut machine = SessionMachine::new(&stored);
+    stored.control_mode = "remote".to_owned();
+    let effects = machine.sync_settings(&context(stored));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, SessionEffect::SetLastReply(_))),
+        "{effects:?}"
+    );
+}
+
+#[test]
 fn events_from_a_retired_adapter_are_dropped_without_a_status_update() {
     let mut machine = SessionMachine::new(&settings());
     let ctx = context(settings());

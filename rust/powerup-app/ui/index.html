@@ -36,21 +36,24 @@
     </div>
   </section>
 
-  <main id="transcript" class="transcript" aria-label="Transcript" aria-live="polite" tabindex="0">
-    <div id="empty" class="empty"><p id="empty-prompt"></p></div>
-    <ol id="entries" class="entries"></ol>
-    <div id="live" class="entry assistant live" hidden aria-label="Claude is replying">
-      <span class="avatar" aria-hidden="true">✦</span>
-      <div class="column"><div id="live-text" class="bubble"></div><div class="typing" aria-hidden="true"><i></i><i></i><i></i></div></div>
-    </div>
-  </main>
+  <main id="main" class="main-pane" aria-label="PowerUp">
+    <section id="reply" class="reply-card" aria-live="polite" aria-labelledby="reply-title">
+      <div class="card-head">
+        <h2 id="reply-title" class="card-title"></h2>
+        <button id="reply-action" type="button" class="secondary small"></button>
+      </div>
+      <div id="reply-body" class="reply-body" hidden></div>
+      <p id="reply-empty" class="reply-empty" hidden></p>
+      <p id="reply-caption" class="card-caption" hidden></p>
+    </section>
 
-  <details id="activity" class="activity">
-    <summary>Activity <span id="activity-count" class="activity-count"></span></summary>
-    <p id="activity-empty" class="activity-empty"></p>
-    <ol id="activity-entries" class="activity-entries" aria-live="polite"></ol>
-    <p class="activity-caption">The last 20 things PowerUp did, kept only while it runs.</p>
-  </details>
+    <section id="activity" class="activity" aria-labelledby="activity-title">
+      <h2 id="activity-title" class="card-title">Activity <span id="activity-count" class="activity-count"></span></h2>
+      <p id="activity-empty" class="activity-empty"></p>
+      <ol id="activity-entries" class="activity-entries" aria-live="polite"></ol>
+      <p class="activity-caption">The last 20 things PowerUp did, kept only while it runs.</p>
+    </section>
+  </main>
 
   <footer class="composer" aria-label="Prompt">
     <div id="notice" class="notice" hidden role="status" aria-live="assertive"></div>
@@ -59,7 +62,7 @@
     </div>
     <div class="composer-row">
       <button id="mic" type="button" class="mic" aria-label="Start dictation">🎙</button>
-      <textarea id="prompt" rows="2" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
+      <textarea id="prompt" rows="1" placeholder="Ask Claude… (Enter sends, Shift+Enter for a new line)"
                 aria-label="Prompt"></textarea>
     </div>
     <div class="composer-actions">

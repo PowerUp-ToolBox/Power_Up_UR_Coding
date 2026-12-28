@@ -6,8 +6,9 @@
 //! press at its own effect funnel, as [`ActivityStep`]s, and asks this
 //! module for the entry: [`press_entry`] turns the steps into one result
 //! line, [`hook_entry`] turns an accepted Claude Code hook into a status
-//! line, and [`record`] keeps the feed newest first, at most
-//! [`ACTIVITY_LIMIT`] entries.
+//! line, [`error_note_entry`] turns an Error note made outside a press into
+//! a failure line (DESIGN v2.59), and [`record`] keeps the feed newest
+//! first, at most [`ACTIVITY_LIMIT`] entries.
 //!
 //! The feed lives in each app's memory only. Nothing here reads or writes
 //! anything; every function is total.
@@ -327,6 +328,34 @@ pub fn delivery_failed_entry(target: &str, message: &str) -> ActivityEntry {
     }
 }
 
+/// The line for an Error note the app made while no press was open (DESIGN
+/// v2.59): a session error, a microphone that failed during a toggle
+/// capture, a settings file that couldn't be saved. Since the window no
+/// longer draws the transcript, this line is how such an error is seen.
+/// The control is where input goes now: the remote target in remote mode,
+/// else the harness. `None` when the message is blank. A remote delivery
+/// failure is not this line: it is [`delivery_failed_entry`]'s.
+pub fn error_note_entry(
+    target: &ActivityTarget,
+    remote_mode: bool,
+    message: &str,
+) -> Option<ActivityEntry> {
+    let message = message.trim();
+    if message.is_empty() {
+        return None;
+    }
+    Some(ActivityEntry {
+        kind: ActivityKind::Failure,
+        control: if remote_mode {
+            target.remote.clone()
+        } else {
+            target.harness.clone()
+        },
+        action: String::new(),
+        result: message.to_owned(),
+    })
+}
+
 /// The feed with `entry` added: newest first, at most [`ACTIVITY_LIMIT`].
 pub fn record(feed: &[ActivityEntry], entry: ActivityEntry) -> Vec<ActivityEntry> {
     std::iter::once(entry)
@@ -392,6 +421,21 @@ mod tests {
         ];
         let entry = press_entry("Cross (✕)", &Action::Approve, &steps, &target());
         assert_eq!(entry.result, "No Claude session is running.");
+    }
+
+    #[test]
+    fn an_error_note_names_where_input_goes() {
+        let entry = error_note_entry(&target(), false, " No Claude session is running. ");
+        assert_eq!(
+            entry.map(|entry| entry.line()),
+            Some("Claude Code · No Claude session is running.".to_owned())
+        );
+        let entry = error_note_entry(&target(), true, "Couldn't save the settings.");
+        assert_eq!(
+            entry.map(|entry| entry.line()),
+            Some("cmux ws 11 · Couldn't save the settings.".to_owned())
+        );
+        assert_eq!(error_note_entry(&target(), false, " \n "), None);
     }
 
     #[test]

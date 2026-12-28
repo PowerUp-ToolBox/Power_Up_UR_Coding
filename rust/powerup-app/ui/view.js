@@ -1,9 +1,9 @@
 // The window's pure view rules (#171, DESIGN v2.37): how events change
 // what is shown, and the labels it is shown with. No DOM here, so
 // `node --test` checks it (ui-tests/). The macOS app's labels are the
-// reference (AppStatus.label, the transcript views).
-
-export const BUBBLE_KINDS = ['user', 'assistant', 'tool', 'system', 'error'];
+// reference (AppStatus.label, ViewLogic). Since DESIGN v2.59 the window
+// draws no transcript: the Last reply card, the activity feed and the
+// prompt box.
 
 export const STATUS_LABELS = {
   noController: 'No Controller',
@@ -13,13 +13,10 @@ export const STATUS_LABELS = {
   speaking: 'Speaking',
 };
 
-/** The bubbles the window keeps (the macOS app's limit). */
-export const MAX_ENTRIES = 800;
-
 export const IDLE_VOICE = { mode: null, transcribing: false };
 
 export function emptyState() {
-  return { entries: [], live: '', status: null, permission: null, voice: IDLE_VOICE, dictated: null, activity: [] };
+  return { live: '', lastReply: '', status: null, permission: null, voice: IDLE_VOICE, dictated: null, activity: [] };
 }
 
 /** The activity feed's entries as an event or the snapshot carries them;
@@ -30,8 +27,8 @@ function activityList(entries) {
 
 export function fromSnapshot(snapshot) {
   return {
-    entries: Array.isArray(snapshot?.entries) ? snapshot.entries.slice(-MAX_ENTRIES) : [],
     live: typeof snapshot?.live === 'string' ? snapshot.live : '',
+    lastReply: typeof snapshot?.lastReply === 'string' ? snapshot.lastReply : '',
     status: snapshot?.status ?? null,
     permission: snapshot?.permission ?? null,
     voice: snapshot?.voice ?? IDLE_VOICE,
@@ -40,15 +37,16 @@ export function fromSnapshot(snapshot) {
   };
 }
 
-/** The state after one `ui-event`; an event of an unknown type changes nothing. */
+/** The state after one `ui-event`; an event of an unknown type changes
+ * nothing. The runtime still sends `entry` and `transcript` (the transcript
+ * is kept and saved), but the window draws neither (DESIGN v2.59). */
 export function reduce(state, event) {
   switch (event?.type) {
-    case 'entry':
-      return { ...state, entries: [...state.entries, event.entry].slice(-MAX_ENTRIES) };
-    case 'transcript':
-      return { ...state, entries: (event.entries ?? []).slice(-MAX_ENTRIES) };
     case 'live':
       return { ...state, live: event.text ?? '' };
+    case 'lastReply':
+      // What Replay Last Reply speaks: the Last reply card's text.
+      return { ...state, lastReply: typeof event.text === 'string' ? event.text : '' };
     case 'status':
       return { ...state, status: event.status };
     case 'permission':
@@ -86,11 +84,6 @@ export function activityRows(activity) {
 
 export function statusLabel(status) {
   return STATUS_LABELS[status?.status] ?? STATUS_LABELS.noController;
-}
-
-/** The kind a bubble is drawn as; an unknown kind is a system note. */
-export function bubbleKind(kind) {
-  return BUBBLE_KINDS.includes(kind) ? kind : 'system';
 }
 
 /** "my-project" for "C:\code\my-project" or "/home/me/my-project". */
@@ -308,11 +301,6 @@ export function mergeDictation(draft, heard) {
   return /[ \n]$/.test(draft) ? draft + words : `${draft} ${words}`;
 }
 
-/** The empty transcript's hint (macOS `emptyTranscriptPrompt`, no pad mapped). */
-export function emptyTranscriptPrompt() {
-  return 'Click the mic (or press Ctrl+D) to dictate, or type a message below — no controller needed.';
-}
-
 /** The in-window shortcuts: macOS's chords with Ctrl for ⌘ (AppState
  * `keyboardCommand`). Alt or the Windows/Super key make a chord not ours,
  * so text-editing combinations pass through. */
@@ -338,24 +326,51 @@ export function isSendKey(event) {
   return event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.isComposing && event.keyCode !== 229;
 }
 
-/** A tool line's name and detail ("Edit — src/main.py"), split at the
- * first of " — ", " - ", ": " (macOS `ToolRow`). */
-export function toolParts(text) {
-  for (const separator of [' — ', ' - ', ': ']) {
-    const at = text.indexOf(separator);
-    if (at >= 0) {
-      const detail = text.slice(at + separator.length);
-      return { name: text.slice(0, at), detail: detail === '' ? null : detail };
-    }
+export const LAST_REPLY_TITLE = 'Last reply';
+export const REPLYING_TITLE = 'Replying…';
+
+const blank = (text) => typeof text !== 'string' || text.trim() === '';
+
+/** The Last reply card (DESIGN v2.59 B; macOS `ViewLogic.lastReplyCard`,
+ * played from Tests/Fixtures/view/last-reply-card.json). `reply` is what
+ * Replay Last Reply speaks, `live` the streamed text, `working` and
+ * `speaking` the status pill's thinking and speaking. It shows exactly
+ * what Replay would speak, or the live text while a turn streams. */
+export function lastReplyCard({ controlMode, reply, live, working, speaking, ttsEnabled }) {
+  const remote = controlMode === 'remote';
+  const finished = blank(reply) ? null : reply;
+  const streaming = Boolean(working) && !blank(live);
+  const body = streaming ? live : finished;
+  let empty = null;
+  if (body === null) {
+    if (remote) empty = "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks.";
+    else if (working) empty = "Claude is working — the reply shows here when it's done.";
+    else empty = "Claude's replies show here, and are read aloud.";
   }
-  return { name: text, detail: null };
+  let caption = null;
+  if (!ttsEnabled) caption = 'Spoken replies are off. Replay still reads it aloud.';
+  else if (remote && body !== null) caption = 'From the Claude Code session in your terminal.';
+  let replay;
+  if (speaking) replay = { label: 'Stop', intent: 'stopSpeaking', enabled: true, help: 'Stop reading aloud' };
+  else if (streaming) replay = { label: 'Replay', intent: 'replayLastReply', enabled: false, help: 'Replay works once this reply is done' };
+  else if (finished !== null) replay = { label: 'Replay', intent: 'replayLastReply', enabled: true, help: 'Read the last reply aloud again' };
+  else replay = { label: 'Replay', intent: 'replayLastReply', enabled: false, help: 'Nothing to replay yet' };
+  return { title: streaming ? REPLYING_TITLE : LAST_REPLY_TITLE, body, replying: streaming, empty, caption, replay };
 }
 
-/** "HH:mm" in local time, as the bubbles show it (Theme.timeString). */
-export function timeString(seconds) {
-  const date = new Date(seconds * 1000);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** The card's input from the window's state: the status pill drives
+ * working and speaking, as on macOS. Speech counts as on until the status
+ * says otherwise. */
+export function replyCardInput(state) {
+  const status = state?.status;
+  return {
+    controlMode: status?.controlMode ?? 'builtin',
+    reply: state?.lastReply ?? '',
+    live: state?.live ?? '',
+    working: status?.status === 'thinking',
+    speaking: status?.status === 'speaking',
+    ttsEnabled: status?.ttsEnabled !== false,
+  };
 }
 
 const INLINE = new RegExp(
@@ -375,7 +390,8 @@ const INLINE = new RegExp(
 /** A reply's inline Markdown as runs to draw, whitespace kept (the macOS
  * app's `inlineOnlyPreservingWhitespace`): text, strong, em, code, strike
  * and link. Never markup: the window sets each run as textContent. One
- * level only; a run's own Markdown is shown as typed. */
+ * level only; a run's own Markdown is shown as typed. The Last reply card
+ * draws its body with it (DESIGN v2.59 B.6). */
 export function inlineMarkdown(source) {
   const text = String(source ?? '');
   const runs = [];

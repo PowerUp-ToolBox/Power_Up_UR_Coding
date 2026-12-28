@@ -92,8 +92,11 @@ in a terminal.
    This Folder**. Claude Code starts there.
 2. **The hands-free loop.** Hold **R2** (RT on an Xbox pad) and say "List
    the files in this project". Let go: what you said is sent, and the
-   reply is read aloud. Press **Triangle** (Y) to stop the voice, and
-   **Cross** (A) to approve when Claude asks.
+   reply is read aloud and shown on the **Last reply** card. Press
+   **Triangle** (Y) to stop the voice, and **Cross** (A) to approve when
+   Claude asks. The **Activity** feed under the card says what each press
+   did. The window is not a chat; the whole conversation is saved per
+   project ([Configuration](configuration.md#transcript-history)).
 3. No controller? **Ctrl+Shift+D** starts and stops the same loop from the
    keyboard.
 

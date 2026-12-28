@@ -10,11 +10,12 @@ here, and is the checklist to run before a release.
 
 ## What works today
 
-- The transcript: your prompts, Claude's replies (streamed as they arrive),
-  tool lines, notes and errors, in the same five kinds of bubbles as the
-  macOS app. Each project folder keeps its own history, restored when you
-  come back.
-- The prompt box: Enter sends, Shift+Enter starts a new line, and Enter
+- The Last reply card, as on macOS: Claude's newest reply (shown as it
+  streams, titled "Replying…"), which is also read aloud, with **Replay**,
+  or **Stop** while PowerUp speaks. The window is not a chat: earlier
+  replies, tool lines and notes are saved in each project folder's
+  transcript file, not shown.
+- The prompt box, one to three lines: Enter sends, Shift+Enter starts a new line, and Enter
   waits while an input method (Chinese, Japanese, …) is still composing.
 - Dictation, on Windows and Linux: the mic button, the shortcuts below and
   a controller's talk triggers.
@@ -49,11 +50,12 @@ here, and is the checklist to run before a release.
 - The permission banner, when an agent asks: Allow becomes Confirm for a
   destructive request, which takes a second press. Only ACP agents ask
   this way, and they reach this app in a later step.
-- The Activity panel above the prompt box: the last 20 controller and key
-  presses, what each did and where it went ("D-Pad Up · Send prompt → sent
-  … to Claude Code", "PS Button · has no job yet"). It is kept only while
-  PowerUp runs. With the hooks installed, a remote session's statuses are
-  in it too ("Claude Code · app → finished").
+- The Activity feed under the Last reply card, always open: the last 20
+  controller and key presses, what each did and where it went ("D-Pad Up ·
+  Send prompt → sent … to Claude Code", "PS Button · has no job yet"), and
+  in amber any error no press caused. It is kept only while PowerUp runs.
+  With the hooks installed, a remote session's statuses are in it too
+  ("Claude Code · app → finished").
 - The tray icon: Start/Stop Listening (talk to Claude, sent when you stop),
   Speak Replies, Show PowerUp and Quit PowerUp. Closing the window keeps
   PowerUp running in the tray, so a controller still works; quit from the
@@ -202,7 +204,8 @@ The first time, paste the full path of your project folder into the bar at
 the top and choose **Use This Folder**. Claude Code starts there.
 
 Settings and transcripts are kept in `%APPDATA%\PowerUp` on Windows and
-`~/.config/PowerUp` on Linux.
+`~/.config/PowerUp` on Linux. The transcripts are saved there, one file per
+project, but the window doesn't show them.
 
 ## Keyboard shortcuts
 

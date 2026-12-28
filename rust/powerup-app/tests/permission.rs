@@ -149,3 +149,38 @@ fn an_ordinary_request_is_answered_by_one_allow() {
     );
     assert_eq!(banner(&allowed), Some(Value::Null));
 }
+
+/// DESIGN v2.59 D: approvals don't depend on the transcript view. The
+/// pad's Approve intent arms a destructive request, then answers it; the
+/// Last reply card's Replay is an intent like any other, so it disarms an
+/// armed request exactly as the pad's Replay does, and the request stays.
+#[test]
+fn the_approve_intent_arms_and_confirms_and_the_cards_replay_disarms() {
+    let mut runtime = runtime("intents");
+    runtime.harness_event(request("git reset --hard HEAD~3"));
+    let first = command(&mut runtime, json!({"type": "intent", "name": "approve"}));
+    let armed = banner(&first).unwrap_or_else(|| panic!("{first:?}"));
+    assert_eq!(armed["armed"], true, "the first Approve arms");
+
+    let replay = command(
+        &mut runtime,
+        json!({"type": "intent", "name": "replayLastReply"}),
+    );
+    let disarmed = banner(&replay).unwrap_or_else(|| panic!("{replay:?}"));
+    assert_eq!(
+        disarmed["armed"], false,
+        "the card's Replay disarms (HK-098)"
+    );
+    assert_eq!(disarmed["name"], "Bash", "and the request stays");
+
+    command(&mut runtime, json!({"type": "intent", "name": "approve"}));
+    let before = writes(&runtime);
+    let confirmed = command(&mut runtime, json!({"type": "intent", "name": "approve"}));
+    assert_eq!(banner(&confirmed), Some(Value::Null), "{confirmed:?}");
+    assert!(runtime.snapshot().permission.is_none());
+    assert_eq!(
+        writes(&runtime),
+        before,
+        "the Claude adapter answers nothing on the wire (it never asks)"
+    );
+}

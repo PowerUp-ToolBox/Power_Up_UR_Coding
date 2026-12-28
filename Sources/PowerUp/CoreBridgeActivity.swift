@@ -99,6 +99,17 @@ extension CoreBridge {
         }
     }
 
+    /// An Error note made while no press is open, as its own failure line
+    /// (DESIGN v2.59): the control is the remote target in remote mode,
+    /// else the harness. Nil for a blank message, and when the core fails.
+    static func activityErrorNote(target: ActivityTarget, remoteMode: Bool, message: String) -> ActivityEntry? {
+        call("activityErrorNoteEntry", fallback: nil) {
+            try PowerUpCore.activityErrorNoteEntry(
+                target: CoreActivityTarget(harness: target.harness, remote: target.remote),
+                remoteMode: remoteMode, message: message).map(ActivityEntry.init)
+        }
+    }
+
     /// The feed with `entry` added: newest first, at most the core's limit.
     /// The core returns `entry` and then the feed's first entries in order,
     /// so each keeps its id. When the core fails, the feed is unchanged.

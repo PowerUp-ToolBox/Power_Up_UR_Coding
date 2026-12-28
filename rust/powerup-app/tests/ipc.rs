@@ -144,6 +144,15 @@ fn a_prompt_streams_into_the_transcript() {
         "no pad yet: the resting state"
     );
     assert_eq!(runtime.last_reply(), "Hi there.");
+    // The Last reply card's text (DESIGN v2.59).
+    assert_eq!(
+        of_type(&done, "lastReply")
+            .iter()
+            .map(|event| (*event).clone())
+            .collect::<Vec<_>>(),
+        vec![json!({"type": "lastReply", "text": "Hi there."})],
+        "{done:?}"
+    );
     assert_eq!(
         runtime.config().last_session_id.as_deref(),
         Some("s1"),
@@ -162,6 +171,94 @@ fn a_prompt_streams_into_the_transcript() {
         "{texts:?}"
     );
     assert_eq!(snapshot["live"], "");
+    assert_eq!(
+        snapshot["lastReply"], "Hi there.",
+        "the card's text at first render"
+    );
+    assert!(snapshot.get("last_reply").is_none());
+}
+
+/// DESIGN v2.59: the Last reply card is what Replay speaks. An error turn
+/// is never the reply, and the card's caption follows Speech on/off.
+#[test]
+fn the_last_reply_card_follows_replay_and_speech() {
+    let mut runtime = Runtime::new(host(), in_project("card"), None);
+    runtime.launch();
+    let snapshot = serde_json::to_value(runtime.snapshot()).unwrap();
+    assert_eq!(snapshot["lastReply"], "", "a fresh window has no reply");
+    assert_eq!(snapshot["status"]["ttsEnabled"], true);
+
+    runtime.command(command(
+        json!({"type": "intent", "name": "sendPrompt", "text": "go"}),
+    ));
+    stdout(
+        &mut runtime,
+        1,
+        concat!(
+            "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\",\"model\":\"m\"}\n",
+            "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"First.\"}\n",
+        ),
+    );
+    let first = wire(&runtime.poll());
+    assert_eq!(of_type(&first, "lastReply").len(), 1, "{first:?}");
+
+    runtime.command(command(
+        json!({"type": "intent", "name": "sendPrompt", "text": "again"}),
+    ));
+    stdout(
+        &mut runtime,
+        1,
+        "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"boom\"}\n",
+    );
+    let failed = wire(&runtime.poll());
+    assert!(
+        of_type(&failed, "lastReply").is_empty(),
+        "an error turn is never the reply: {failed:?}"
+    );
+    assert_eq!(runtime.last_reply(), "First.");
+
+    let off = wire(&runtime.command(command(
+        json!({"type": "updateSettings", "changes": [{"key": "ttsEnabled", "value": false}]}),
+    )));
+    assert_eq!(
+        of_type(&off, "status").last().unwrap()["status"]["ttsEnabled"],
+        false,
+        "{off:?}"
+    );
+}
+
+/// A control-mode switch blanks the card (DESIGN v2.59 B): the built-in
+/// reply is not the terminal session's, and Replay has nothing to speak.
+#[test]
+fn a_control_mode_switch_blanks_the_last_reply() {
+    let mut runtime = Runtime::new(host(), in_project("card-mode"), None);
+    runtime.launch();
+    runtime.command(command(
+        json!({"type": "intent", "name": "sendPrompt", "text": "go"}),
+    ));
+    stdout(
+        &mut runtime,
+        1,
+        concat!(
+            "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\",\"model\":\"m\"}\n",
+            "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done, tests pass.\"}\n",
+        ),
+    );
+    runtime.poll();
+    assert_eq!(runtime.last_reply(), "Done, tests pass.");
+
+    let switched = wire(&runtime.command(command(
+        json!({"type": "updateSettings", "changes": [{"key": "controlMode", "value": "remote"}]}),
+    )));
+    assert_eq!(
+        of_type(&switched, "lastReply"),
+        vec![&json!({"type": "lastReply", "text": ""})],
+        "{switched:?}"
+    );
+    assert_eq!(runtime.last_reply(), "");
+    let snapshot = serde_json::to_value(runtime.snapshot()).unwrap();
+    assert_eq!(snapshot["lastReply"], "");
+    assert_eq!(snapshot["status"]["controlMode"], "remote");
 }
 
 #[test]

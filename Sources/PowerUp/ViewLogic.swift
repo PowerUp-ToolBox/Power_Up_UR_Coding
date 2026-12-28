@@ -70,17 +70,79 @@ enum ViewLogic {
         }
     }
 
-    // MARK: - Empty transcript
+    // MARK: - Last reply card (DESIGN v2.59)
 
-    /// The line under "Ready when you are" on the empty-transcript card. Names
-    /// the push-to-talk button when one is mapped (see `pushToTalkButtonName`);
-    /// otherwise leads with the mic and ⌘D so a controller-less launch never
-    /// reads as a dead end (DESIGN v2.6 C).
-    static func emptyTranscriptPrompt(pushToTalkHint: String?) -> String {
-        if let pushToTalkHint {
-            return "Hold \(pushToTalkHint) on the controller and speak, click the mic (or press ⌘D) to dictate, or type a message below."
+    /// The card's Replay/Stop button: Stop while PowerUp is speaking, else
+    /// Replay, which works once there is a finished reply.
+    struct ReplayButton: Equatable {
+        let label: String
+        let intent: Intent
+        let enabled: Bool
+        let help: String
+    }
+
+    /// What the main window's Last reply card shows (Tauri: `lastReplyCard`,
+    /// pinned by view/last-reply-card.json). It shows exactly what Replay
+    /// Last Reply would speak, or the live text while a turn streams.
+    struct LastReplyCard: Equatable {
+        let title: String
+        /// The reply (or the live text); nil when there is none.
+        let body: String?
+        /// The body is the live text of a turn still streaming.
+        let replying: Bool
+        /// What the card says when there is no body.
+        let empty: String?
+        let caption: String?
+        let replay: ReplayButton
+    }
+
+    static let lastReplyTitle = "Last reply"
+    static let replyingTitle = "Replying…"
+
+    /// The Last reply card (DESIGN v2.59 B). `reply` is what Replay speaks
+    /// (`AppState.lastAssistantReply`), `live` the streamed text, `working`
+    /// the status pill's thinking and `speaking` its speaking, so the card
+    /// follows the pill (a capture's listening hides both). The live text
+    /// wins only while working; whitespace counts as nothing.
+    static func lastReplyCard(controlMode: String, reply: String?, live: String, working: Bool,
+                              speaking: Bool, ttsEnabled: Bool) -> LastReplyCard {
+        let remote = controlMode == "remote"
+        let finished = reply.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let streaming = working && !live.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let body = streaming ? live : finished
+        let empty: String?
+        if body != nil {
+            empty = nil
+        } else if remote {
+            empty = "When Claude Code finishes in your terminal, its reply shows here. This needs PowerUp's hooks."
+        } else if working {
+            empty = "Claude is working — the reply shows here when it's done."
+        } else {
+            empty = "Claude's replies show here, and are read aloud."
         }
-        return "Click the mic (or press ⌘D) to dictate, or type a message below — no controller needed."
+        let caption: String?
+        if !ttsEnabled {
+            caption = "Spoken replies are off. Replay still reads it aloud."
+        } else if remote, body != nil {
+            caption = "From the Claude Code session in your terminal."
+        } else {
+            caption = nil
+        }
+        let replay: ReplayButton
+        if speaking {
+            replay = ReplayButton(label: "Stop", intent: .stopSpeaking, enabled: true, help: "Stop reading aloud")
+        } else if streaming {
+            replay = ReplayButton(label: "Replay", intent: .replayLastReply, enabled: false,
+                                  help: "Replay works once this reply is done")
+        } else if finished != nil {
+            replay = ReplayButton(label: "Replay", intent: .replayLastReply, enabled: true,
+                                  help: "Read the last reply aloud again")
+        } else {
+            replay = ReplayButton(label: "Replay", intent: .replayLastReply, enabled: false,
+                                  help: "Nothing to replay yet")
+        }
+        return LastReplyCard(title: streaming ? replyingTitle : lastReplyTitle, body: body, replying: streaming,
+                             empty: empty, caption: caption, replay: replay)
     }
 
     // MARK: - Controller info chip
