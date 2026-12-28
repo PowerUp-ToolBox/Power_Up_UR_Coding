@@ -122,7 +122,8 @@ The details, honestly stated:
   matching voice.
 - A summary still being made is dropped when you press Stop Speaking, start
   talking, send the next prompt, start a new session or turn spoken replies
-  off. On Windows and Linux its `claude` process is stopped too.
+  off. On Windows and Linux its `claude` process is stopped too (on
+  Windows with the `node` that npm's `claude.cmd` started).
 
 It works the same way on **Windows and Linux** (Settings → Voice → Text to
 Speech). The summary uses the same `claude` as the built-in session: the

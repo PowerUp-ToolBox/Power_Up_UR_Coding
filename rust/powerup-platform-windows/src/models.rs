@@ -2,13 +2,16 @@
 //! downloaded only when the person asks, with the size shown first and
 //! progress while it runs. Portable: it drives `curl` (in Windows 10 and
 //! later as `curl.exe`), so no TLS code is linked, and the test serves a
-//! file from 127.0.0.1 on every OS.
+//! file from 127.0.0.1 on every OS. On Windows curl runs in a Job Object
+//! (#287, DESIGN v2.69 C), so quitting PowerUp mid-download ends it.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use powerup_core::platform::{ModelInfo, ModelStore, PlatformError, PlatformResult};
+
+use crate::processes::ProcessTree;
 
 /// The models offered: id, file name, and the approximate size shown
 /// before the real one is asked for.
@@ -137,6 +140,9 @@ impl ModelStore for CurlModelStore {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| PlatformError::Failed(format!("Couldn't run curl: {error}")))?;
+        // No kill path: the tree only matters when PowerUp quits while curl
+        // runs, and the OS closes the job's handle then.
+        let _tree = ProcessTree::contain(&child);
         progress(0, total);
         let status = loop {
             match child.try_wait() {

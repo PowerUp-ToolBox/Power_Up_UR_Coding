@@ -6,6 +6,8 @@
 //! writes `<prefix>.txt`, its stdout and stderr are drained at once (so a
 //! chatty engine never blocks on a full pipe), and a run past the timeout
 //! is killed. The rules (arguments, cleanup, too short) are the core's.
+//! On Windows the kill ends the run's whole process tree (#287, DESIGN
+//! v2.69 C).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -18,6 +20,8 @@ use powerup_core::platform::voice::{
     CAPTURE_RATE,
 };
 use powerup_core::platform::{PlatformError, PlatformResult, SpeechRecognizer};
+
+use crate::processes::ProcessTree;
 
 static UTTERANCE: AtomicU64 = AtomicU64::new(0);
 
@@ -99,6 +103,7 @@ fn run(
             recognizer.cli.display()
         ))
     })?;
+    let tree = ProcessTree::contain(&child);
     let stdout = child.stdout.take().map(drain);
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now() + recognizer.timeout;
@@ -106,7 +111,7 @@ fn run(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
+                tree.kill(&mut child);
                 let _ = child.wait();
                 return Err(PlatformError::Failed(format!(
                     "Transcribing took longer than {} s and was stopped.",

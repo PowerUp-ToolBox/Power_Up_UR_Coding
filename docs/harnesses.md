@@ -97,7 +97,8 @@ What differs is where it looks for them:
 
 Stop and New Session close the agent's input, and an agent that hasn't
 left after 2 seconds is ended. On Windows the bridges run node under
-`cmd.exe`; they exit when their input closes.
+`cmd.exe`; ending the agent ends both, and anything else it started
+(see [troubleshooting](troubleshooting.md#windows)).
 
 ## Troubleshooting
 

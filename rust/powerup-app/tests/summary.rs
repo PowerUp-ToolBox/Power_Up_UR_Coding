@@ -418,6 +418,27 @@ fn alive(pid: &str) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// Whether `pid` still runs after up to 5 s. On Windows it is the python
+/// under `claude.cmd`, ended through the summary's Job Object (DESIGN
+/// v2.69 C), and a job's kill finishes asynchronously, so it is polled.
+#[cfg(windows)]
+fn alive(pid: &str) -> bool {
+    let pid = pid.trim();
+    let filter = format!("PID eq {pid}");
+    let quoted = format!("\"{pid}\"");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let listed = Command::new("tasklist")
+            .args(["/FI", &filter, "/NH", "/FO", "CSV"])
+            .output()
+            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains(&quoted));
+        if !listed || Instant::now() >= deadline {
+            return listed;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn a_summary_is_the_fakes_answer_to_the_prompt() {
     let _turn = turn_lock();
@@ -499,9 +520,7 @@ fn a_slow_summary_is_killed_at_the_deadline() {
         "well before the fake's sleep ends: {:?}",
         started.elapsed()
     );
-    #[cfg(unix)]
     assert!(!alive(&read(&sandbox.0, "pid.txt")), "the child is gone");
-    let _ = sandbox;
 }
 
 #[test]
@@ -528,7 +547,6 @@ fn a_cancelled_summary_is_killed() {
         started.elapsed()
     );
     let _ = canceller.join();
-    #[cfg(unix)]
     assert!(!alive(&read(&sandbox.0, "pid.txt")), "the child is gone");
 }
 

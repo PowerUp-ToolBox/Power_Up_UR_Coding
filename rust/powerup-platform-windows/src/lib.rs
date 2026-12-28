@@ -25,7 +25,7 @@ pub use controllers::WindowsControllers;
 pub use hooks::WindowsHookHost;
 pub use injector::{foreground_is_own, WindowsInjector};
 pub use models::CurlModelStore;
-pub use processes::StdProcesses;
+pub use processes::{ProcessTree, StdProcesses};
 /// Child processes on Windows are the portable std host.
 pub type WindowsProcesses = StdProcesses;
 pub use sockets::LoopbackSockets;
