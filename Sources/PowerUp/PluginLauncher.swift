@@ -20,7 +20,7 @@ enum PluginLauncher {
 
         var description: String {
             switch self {
-            case .listenerStopped: return "Turn on the listener in Settings → Remote before starting a plugin."
+            case .listenerStopped: return "Turn on the listener in Settings → Plugins → Local Listener before starting a plugin."
             case .tokenInArguments: return "A plugin's arguments must not carry the plugin token."
             }
         }

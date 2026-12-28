@@ -10,6 +10,12 @@ amends DESIGN's MainView spec ("Center: transcript list…", "Bottom bar"),
 the v1.x "B. Main-window layout" text, v2.37's transcript list for the
 Tauri window and v2.57 D's place for the activity feed.
 
+Amended by ADR 0019 (2026-12-24, DESIGN v2.72): Decision 1's order and
+places are replaced by the Device first window (the status header and
+device chips, the session strip, the picture column and the aside that
+holds the Last reply card and the feed, the prompt bar, the footer nav).
+Decisions 2–6 stand as written.
+
 ## Context
 
 PowerUp is becoming a hardware and routing manager: devices, button

@@ -1,4 +1,4 @@
-// The shared view tables (Tests/Fixtures/view/, DESIGN v2.39): the macOS
+// The shared view tables (Tests/Fixtures/view/, DESIGN v2.39, v2.72): the macOS
 // app's ViewLogic plays them in Tests/PowerUpTests/ViewFixtureTests.swift
 // and view.js plays them here, so both UIs say the same thing.
 import test from 'node:test';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   costChip, permissionBanner, effortChip, permissionChip, modeChip, controllerChip, meterFraction,
   mappingEditor, promptEditor, PROMPT_STARTERS, testPressLine, lastReplyCard, batteryGauge, replyLink,
-  inlineMarkdown,
+  inlineMarkdown, statusLine, deviceChips, profileOff, actionHelp, settingsSections, pictureHint,
 } from '../ui/view.js';
 
 const folder = fileURLToPath(new URL('../../../Tests/Fixtures/view/', import.meta.url));
@@ -32,6 +32,13 @@ const rules = {
   'battery-gauge.json': (input) => batteryGauge(input),
   'reply-link.json': (input) => ({ opens: replyLink(input.href) !== null }),
   'reply-markdown.json': (input) => inlineMarkdown(input.text),
+  // The Device first window (DESIGN v2.72).
+  'status-line.json': (input) => statusLine(input),
+  'device-chips.json': (input) => deviceChips(input),
+  'profile-off.json': (input) => profileOff(input),
+  'action-help.json': (input) => actionHelp(input),
+  'settings-sections.json': () => settingsSections(),
+  'picture-hint.json': (input) => pictureHint(input),
 };
 
 test('every view table has a rule here', () => {

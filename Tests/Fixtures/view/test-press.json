@@ -1,5 +1,5 @@
 {
-  "description": "Settings → Buttons' test mode line (DESIGN v2.55 F): what one reported press or release would have done, from its phase, the hold rule's effect (with the capture mode for beginCapture) and the action's name in the action menu's words (null for a control with no action). Input is {phase: \"began\" or \"ended\", effect: beginCapture, endCapture, cancelCapture, deliver or ignore, mode: \"send\", \"draft\" or null, actionName}. Expected is the line.",
+  "description": "The button editor's test mode line (DESIGN v2.55 F): what one reported press or release would have done, from its phase, the hold rule's effect (with the capture mode for beginCapture) and the action's name in the action menu's words (null for a control with no action). Input is {phase: \"began\" or \"ended\", effect: beginCapture, endCapture, cancelCapture, deliver or ignore, mode: \"send\", \"draft\" or null, actionName}. Expected is the line.",
   "function": "ViewLogic.testPressLine(phase:effect:actionName:) (Tauri: testPressLine) — input {phase, effect, mode, actionName}, expected the line",
   "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testTestPressTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two editors' lines the same.",
   "cases": [

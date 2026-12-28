@@ -214,7 +214,7 @@ pub struct CorePadCandidate {
 
 /// The profile a gamepad uses and why: `source` is `picked`, `matched` or
 /// `builtIn`; `file_name` is set for a profile file; `reason` is the
-/// sentence Settings → Buttons shows.
+/// sentence the button editor shows.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CorePadProfile {
     pub profile_id: String,

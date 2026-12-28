@@ -1,0 +1,94 @@
+{
+  "description": "The notice above the picture when the shown keys profile cannot work (DESIGN v2.72 C): a desktop that cannot deliver the keys says so with no button; keys that are off say so with Turn On, which sets the named setting to true. Null for any other profile and for keys that are on.",
+  "function": "ViewLogic.profileOff(profileID:off:unavailable:) (Tauri: profileOff) — input {profileId, off, unavailable}; expected {text, setting, button} or null",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testProfileOffTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
+  "cases": [
+    {
+      "name": "pedal and macro keys off",
+      "input": {
+        "profileId": "keyboard",
+        "off": true,
+        "unavailable": false
+      },
+      "expected": {
+        "text": "The pedal and macro keys are off, so these keys do nothing yet.",
+        "setting": "keyboardKeysEnabled",
+        "button": "Turn On"
+      },
+      "reason": "Turn On sets keyboardKeysEnabled from the main window."
+    },
+    {
+      "name": "media keys off",
+      "input": {
+        "profileId": "media-keys",
+        "off": true,
+        "unavailable": false
+      },
+      "expected": {
+        "text": "Media keys are off, so these keys work as usual.",
+        "setting": "mediaKeysEnabled",
+        "button": "Turn On"
+      },
+      "reason": "Turn On sets mediaKeysEnabled from the main window."
+    },
+    {
+      "name": "keys on",
+      "input": {
+        "profileId": "keyboard",
+        "off": false,
+        "unavailable": false
+      },
+      "expected": null,
+      "reason": "Keys that work need no notice."
+    },
+    {
+      "name": "keys unavailable",
+      "input": {
+        "profileId": "keyboard",
+        "off": true,
+        "unavailable": true
+      },
+      "expected": {
+        "text": "This desktop doesn’t let apps hear the F13–F24 keys from the background, so they can’t be used here.",
+        "setting": null,
+        "button": null
+      },
+      "reason": "The desktop's reason wins over the switch, and there is nothing to turn on."
+    },
+    {
+      "name": "media keys unavailable",
+      "input": {
+        "profileId": "media-keys",
+        "off": false,
+        "unavailable": true
+      },
+      "expected": {
+        "text": "This desktop doesn’t let apps take the media keys, so they can’t be used here. They work on X11 and on Windows.",
+        "setting": null,
+        "button": null
+      },
+      "reason": "Wayland cannot take the media keys (DESIGN v2.62 C)."
+    },
+    {
+      "name": "a gamepad",
+      "input": {
+        "profileId": "dualsense",
+        "off": false,
+        "unavailable": false
+      },
+      "expected": null,
+      "reason": "Gamepads have no switch."
+    },
+    {
+      "name": "a gamepad marked off",
+      "input": {
+        "profileId": "xbox",
+        "off": true,
+        "unavailable": true
+      },
+      "expected": null,
+      "reason": "Only the keys profiles have a notice."
+    }
+  ]
+}

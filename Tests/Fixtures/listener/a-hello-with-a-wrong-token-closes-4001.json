@@ -74,7 +74,7 @@
           "message": {
             "type": "error",
             "code": "auth_failed",
-            "message": "The token doesn't match — copy it from Settings → Remote → Read-back."
+            "message": "The token doesn't match — copy it from Settings → Plugins → Local Listener."
           }
         },
         {
@@ -137,7 +137,7 @@
           "message": {
             "type": "error",
             "code": "auth_failed",
-            "message": "The token doesn't match — copy it from Settings → Remote → Read-back."
+            "message": "The token doesn't match — copy it from Settings → Plugins → Local Listener."
           }
         },
         {

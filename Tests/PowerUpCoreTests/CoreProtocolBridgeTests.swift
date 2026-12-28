@@ -136,7 +136,7 @@ final class CoreProtocolBridgeTests: XCTestCase {
         let failed = try listener.bindFailed(generation: 2, error: .addressInUse)
         XCTAssertEqual(failed.last, .scheduleBindRetry(generation: 3, seconds: 2))
         XCTAssertEqual(try listener.status().problem,
-                       "Port 48738 is already in use — pick a different port in Settings → Remote.")
+                       "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener.")
         // The retry starts again: the problem clears, and the start's own
         // stop and bind each bump the generation.
         XCTAssertEqual(try listener.retryFired(generation: 3), [

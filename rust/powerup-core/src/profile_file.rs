@@ -576,7 +576,7 @@ pub fn pad_profile(
     }
 }
 
-/// Why a gamepad uses its profile, as Settings → Buttons says it on both
+/// Why a gamepad uses its profile, as the button editor says it in both
 /// apps: `Matched acme-pad.json by name "8BitDo*"`, `Picked by hand`,
 /// `Built in for this kind of controller`.
 pub fn pad_profile_reason(profile: &PadProfile) -> String {

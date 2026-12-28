@@ -157,14 +157,14 @@ impl ListenerProblem {
                 "Port {port} isn't a usable port number \u{2014} pick one between 1024 and 65535."
             ),
             ListenerProblem::EmptyToken => {
-                "The read-back token is empty \u{2014} reinstall the hooks from Settings \u{2192} Remote."
+                "The read-back token is empty \u{2014} reinstall the hooks from Settings \u{2192} Where Input Goes."
                     .to_owned()
             }
             ListenerProblem::CannotListen { port, detail } => {
                 format!("Couldn't listen on 127.0.0.1:{port} \u{2014} {detail}")
             }
             ListenerProblem::PortInUse(port) => format!(
-                "Port {port} is already in use \u{2014} pick a different port in Settings \u{2192} Remote."
+                "Port {port} is already in use \u{2014} pick a different port in Settings \u{2192} Plugins \u{2192} Local Listener."
             ),
             ListenerProblem::Failed { port, detail } => {
                 format!("Listener problem on port {port}: {detail}")

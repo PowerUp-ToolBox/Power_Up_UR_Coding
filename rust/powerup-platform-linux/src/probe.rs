@@ -142,7 +142,7 @@ pub struct Capabilities {
     pub prefer_cmux: bool,
     /// The uinput fallback may be offered (behind its own consent).
     pub offer_uinput: bool,
-    /// What Settings → Remote tells the person.
+    /// What Settings → Where Input Goes tells the person.
     pub message: String,
 }
 

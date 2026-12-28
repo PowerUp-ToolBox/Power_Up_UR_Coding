@@ -1007,7 +1007,7 @@ fn a_really_taken_port_reads_port_in_use_in_settings() {
         config.listener_port = i64::from(port)
     });
     let expected = format!(
-        "Port {port} is already in use \u{2014} pick a different port in Settings \u{2192} Remote."
+        "Port {port} is already in use \u{2014} pick a different port in Settings \u{2192} Plugins \u{2192} Local Listener."
     );
     // The first failed bind already sets the problem; the retry comes
     // seconds later.

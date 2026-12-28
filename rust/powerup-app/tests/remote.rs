@@ -2,7 +2,8 @@
 //! core's mocks: the session's remote effects become jobs with the target
 //! as the config said when they were queued, a failed job is an error
 //! bubble and the two-buzz cue, the two AppState rules copied here (remote
-//! draft dictation, the empty-box Enter), and Settings → Remote's values.
+//! draft dictation, the empty-box Enter), and Settings → Where Input
+//! Goes' remote values.
 //!
 //! No test here registers a remote worker: the jobs wait in the runtime
 //! and are read with `take_remote_jobs`, so nothing finds or runs cmux and

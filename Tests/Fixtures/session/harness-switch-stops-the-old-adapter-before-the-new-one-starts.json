@@ -18,7 +18,7 @@
     },
     {
       "settings": { "harnessKind": "acp", "acpAgent": "custom", "acpCustomCommand": "scripted-agent --acp" },
-      "reason": "The person picks an ACP agent in Settings → General.",
+      "reason": "The person picks an ACP agent in Settings → Where Input Goes.",
       "expect": {
         "harnessCalls": [
           { "adapter": "claude", "type": "start" },

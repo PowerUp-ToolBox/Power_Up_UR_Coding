@@ -30,7 +30,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "Port 48738 is already in use — pick a different port in Settings → Remote."
+          "problem": "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener."
         },
         {
           "effect": "stopListening"
@@ -108,7 +108,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "Port 48738 is already in use — pick a different port in Settings → Remote."
+          "problem": "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener."
         },
         {
           "effect": "stopListening"
@@ -146,7 +146,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "Port 48738 is already in use — pick a different port in Settings → Remote."
+          "problem": "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener."
         },
         {
           "effect": "stopListening"
@@ -190,7 +190,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "Port 48738 is already in use — pick a different port in Settings → Remote."
+          "problem": "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener."
         },
         {
           "effect": "stopListening"
@@ -237,7 +237,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "Port 48738 is already in use — pick a different port in Settings → Remote."
+          "problem": "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener."
         },
         {
           "effect": "stopListening"
@@ -283,7 +283,7 @@
         {
           "effect": "publish",
           "running": false,
-          "problem": "Port 48738 is already in use — pick a different port in Settings → Remote."
+          "problem": "Port 48738 is already in use — pick a different port in Settings → Plugins → Local Listener."
         }
       ]
     },

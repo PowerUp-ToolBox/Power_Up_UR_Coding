@@ -234,4 +234,89 @@ final class ViewFixtureTests: XCTestCase {
             return runs
         }
     }
+
+    // MARK: - The Device first window (DESIGN v2.72)
+
+    struct Battery: Decodable { let level: Double?; let charging: Bool; let wired: Bool? }
+    struct Gauge: Decodable, Equatable {
+        let percent: String; let fraction: Double?; let tint: String; let help: String; let charging: Bool
+    }
+
+    private func reading(_ battery: Battery?) -> ViewLogic.BatteryReading? {
+        battery.map { ViewLogic.BatteryReading(level: $0.level, charging: $0.charging, wired: $0.wired ?? false) }
+    }
+
+    func testStatusLineTable() throws {
+        struct Input: Decodable {
+            let status: String; let controllerName: String?; let isConnected: Bool; let isDualSense: Bool
+            let pinnedAwayNote: String?; let battery: Battery?; let target: String; let permissionPending: Bool
+        }
+        struct Expected: Decodable, Equatable { let line: String; let dot: String; let help: String }
+        try play("status-line.json", Input.self, Expected.self) { input in
+            let view = ViewLogic.statusLine(status: input.status, controllerName: input.controllerName,
+                                            isConnected: input.isConnected, isDualSense: input.isDualSense,
+                                            pinnedAwayNote: input.pinnedAwayNote, battery: reading(input.battery),
+                                            target: input.target, permissionPending: input.permissionPending)
+            return Expected(line: view.line, dot: view.dot, help: view.help)
+        }
+    }
+
+    func testDeviceChipsTable() throws {
+        struct Profile: Decodable {
+            let id: String; let displayName: String; let inUse: Bool; let connected: Bool; let off: Bool
+            let unavailable: Bool
+        }
+        struct Input: Decodable { let profiles: [Profile]; let picked: String?; let battery: Battery? }
+        struct Chip: Decodable, Equatable {
+            let id: String; let label: String; let selected: Bool; let dot: String; let status: String
+            let battery: Gauge?; let name: String
+        }
+        try play("device-chips.json", Input.self, [Chip].self) { input in
+            ViewLogic.deviceChips(input.profiles.map {
+                ViewLogic.DeviceChipInput(id: $0.id, displayName: $0.displayName, inUse: $0.inUse,
+                                          connected: $0.connected, off: $0.off, unavailable: $0.unavailable)
+            }, picked: input.picked, battery: reading(input.battery)).map { chip in
+                Chip(id: chip.id, label: chip.label, selected: chip.selected, dot: chip.dot, status: chip.status,
+                     battery: chip.battery.map {
+                         Gauge(percent: $0.percent, fraction: $0.fraction, tint: $0.tint.rawValue, help: $0.help,
+                               charging: $0.charging)
+                     },
+                     name: chip.name)
+            }
+        }
+    }
+
+    func testProfileOffTable() throws {
+        struct Input: Decodable { let profileId: String; let off: Bool; let unavailable: Bool }
+        struct Expected: Decodable, Equatable { let text: String; let setting: String?; let button: String? }
+        try play("profile-off.json", Input.self, Expected?.self) { input in
+            ViewLogic.profileOff(profileID: input.profileId, off: input.off, unavailable: input.unavailable)
+                .map { Expected(text: $0.text, setting: $0.setting, button: $0.button) }
+        }
+    }
+
+    func testActionHelpTable() throws {
+        struct Input: Decodable { let kind: String; let controlMode: String }
+        try play("action-help.json", Input.self, String?.self) { input in
+            ViewLogic.actionHelp(kind: input.kind, controlMode: input.controlMode)
+        }
+    }
+
+    func testSettingsSectionsTable() throws {
+        struct Input: Decodable {}
+        struct Section: Decodable, Equatable { let id: String; let title: String; let intro: String }
+        struct Mode: Decodable, Equatable { let value: String; let title: String; let subtitle: String }
+        struct Expected: Decodable, Equatable { let sections: [Section]; let modes: [Mode] }
+        try play("settings-sections.json", Input.self, Expected.self) { _ in
+            Expected(sections: ViewLogic.settingsSections.map { Section(id: $0.id, title: $0.title, intro: $0.intro) },
+                     modes: ViewLogic.controlModeCards.map { Mode(value: $0.value, title: $0.title, subtitle: $0.subtitle) })
+        }
+    }
+
+    func testPictureHintTable() throws {
+        struct Input: Decodable { let testMode: Bool }
+        try play("picture-hint.json", Input.self, String.self) { input in
+            ViewLogic.pictureHint(testMode: input.testMode)
+        }
+    }
 }

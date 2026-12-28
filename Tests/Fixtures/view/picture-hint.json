@@ -1,0 +1,24 @@
+{
+  "description": "The line under the device picture (DESIGN v2.72 C): what a click does, or the test mode banner while test mode is on (a click still selects then).",
+  "function": "ViewLogic.pictureHint(testMode:) (Tauri: pictureHint) — input {testMode}; expected a string",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testPictureHintTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
+  "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
+  "cases": [
+    {
+      "name": "editing",
+      "input": {
+        "testMode": false
+      },
+      "expected": "Click a button to change what it does.",
+      "reason": "A click on a key selects it for the Selected button card."
+    },
+    {
+      "name": "test mode",
+      "input": {
+        "testMode": true
+      },
+      "expected": "Test mode — presses show here and nothing is sent.",
+      "reason": "Test mode reports presses and sends nothing (DESIGN v2.55)."
+    }
+  ]
+}

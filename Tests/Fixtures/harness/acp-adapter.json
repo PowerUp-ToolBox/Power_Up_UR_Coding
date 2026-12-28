@@ -312,7 +312,7 @@
               "effect": "emit",
               "event": {
                 "type": "runtimeError",
-                "message": "No ACP agent command is configured — check Settings → General → Harness."
+                "message": "No ACP agent command is configured — check Settings → Where Input Goes → Harness."
               }
             }
           ]
@@ -345,7 +345,7 @@
               "effect": "emit",
               "event": {
                 "type": "runtimeError",
-                "message": "No ACP agent command is configured — check Settings → General → Harness."
+                "message": "No ACP agent command is configured — check Settings → Where Input Goes → Harness."
               }
             }
           ]

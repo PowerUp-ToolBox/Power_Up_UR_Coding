@@ -457,7 +457,7 @@ const CAPTURE_HAPTIC: (f64, f64) = (0.5, 0.05);
 const ERROR_BUZZ: (f64, f64) = (0.9, 0.06);
 const ERROR_BUZZ_GAP: Duration = Duration::from_millis(140);
 
-/// Settings → Buttons' test mode while it is on (DESIGN v2.55): the core's
+/// The button editor's test mode while it is on (DESIGN v2.55): the core's
 /// test state and the last press reported.
 #[derive(Debug, Clone, Default)]
 struct TestMode {
@@ -549,6 +549,16 @@ pub struct Runtime<
     outputs_listed_at: Option<Instant>,
     output_listing_due: bool,
     output_listing_in_flight: bool,
+    /// The Input slot's microphones as last listed (DESIGN v2.72 H): at
+    /// the first Settings build and at each new meter lease (the Devices
+    /// drawer opening), never per build, since the window now reads
+    /// Settings on every change and Linux lists them with two `pactl` runs.
+    /// Empty until a listing worked; it is what every build serves.
+    inputs: Vec<AudioDevice>,
+    /// Whether a listing was tried, worked or not: a build lists only
+    /// when none was, so a listing that keeps failing isn't retried per
+    /// build; only a new meter lease tries again.
+    inputs_tried: bool,
     /// The chosen speaker's came-and-went notes (HK-046).
     output_availability: AvailabilityTracker,
     /// The profiles folder as last read (DESIGN v2.60): the kept files and
@@ -588,7 +598,7 @@ pub struct Runtime<
     battery: BTreeMap<String, PadPower>,
     /// Which control owns a hold-to-talk capture (the core's hold rule).
     hold: HoldState,
-    /// Settings → Buttons' test mode (DESIGN v2.55): `None` when off. While
+    /// The button editor's test mode (DESIGN v2.55): `None` when off. While
     /// on, presses step this state instead of `hold` and nothing runs.
     test_mode: Option<TestMode>,
     /// The light last shown: the slot, the status and the setting.
@@ -639,7 +649,8 @@ pub struct Runtime<
     /// that don't set one: no listener and no Install.
     read_back: Option<ReadBack>,
     /// Why the last Install or Remove Hooks failed, and what the last one
-    /// that worked did, for Settings → Remote → Read-back.
+    /// that worked did, for Settings → Where Input Goes → Claude Code
+    /// Hooks.
     hooks_error: Option<String>,
     hooks_notice: Option<String>,
     /// `CLAUDE_CONFIG_DIR` as this process saw it at start, shown only as
@@ -743,6 +754,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             outputs_listed_at: None,
             output_listing_due: false,
             output_listing_in_flight: false,
+            inputs: Vec::new(),
+            inputs_tried: false,
             output_availability: AvailabilityTracker::default(),
             profile_load: ProfileLoad::default(),
             applied: BTreeMap::new(),
@@ -1131,10 +1144,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 let now = self.meter_now();
                 if on {
                     // A new lease (not a renewal) tries a failed device
-                    // again and lists the speakers again (DESIGN v2.66 D).
+                    // again and lists the speakers (DESIGN v2.66 D) and the
+                    // microphones (v2.72 H) again.
                     if !self.meter_until.is_some_and(|until| now < until) {
                         self.meter_failed = None;
                         self.ask_for_outputs();
+                        self.list_inputs(&mut out);
                     }
                     self.meter_until = Some(now + METER_LEASE);
                 } else {
@@ -1714,7 +1729,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         out
     }
 
-    /// Settings → Buttons' Test buttons (DESIGN v2.55). Turning it on is
+    /// The button editor's Test buttons (DESIGN v2.55). Turning it on is
     /// refused while a capture runs or is being transcribed, so a live hold
     /// keeps its release; the window hears `test: None` and a notice.
     /// Turning it off drops the test state: a control still held then
@@ -1853,6 +1868,22 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             out.push(UiEvent::SettingsChanged);
         }
         out
+    }
+
+    /// Lists the microphones again (DESIGN v2.72 H). A failed listing keeps
+    /// the list as it was; one that differs from what the builds serve
+    /// (empty before any listing worked) tells the window to read
+    /// Settings. A build's own listing drops that event: the build serves
+    /// the new list itself.
+    fn list_inputs(&mut self, out: &mut Vec<UiEvent>) {
+        self.inputs_tried = true;
+        let Ok(inputs) = self.audio.devices() else {
+            return;
+        };
+        if self.inputs != inputs {
+            self.inputs = inputs;
+            out.push(UiEvent::SettingsChanged);
+        }
     }
 
     /// Asks for a listing of the speakers, unless one is running: its
@@ -3156,6 +3187,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 connected: true,
                 active: self.slot.as_deref() == Some(pad.id.as_str()),
                 registered: is_registered_id(&pad.id),
+                profile: Some(if is_registered_id(&pad.id) {
+                    pad.profile_id.clone()
+                } else {
+                    self.applied_profile(pad).profile_id
+                }),
             })
             .collect();
         // A pin that is away stays listed, so the picker never snaps back
@@ -3171,13 +3207,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     connected: false,
                     active: false,
                     registered,
+                    profile: None,
                 });
             }
         }
+        if !self.inputs_tried {
+            self.list_inputs(&mut Vec::new());
+        }
         let inputs = self
-            .audio
-            .devices()
-            .unwrap_or_default()
+            .inputs
+            .clone()
             .into_iter()
             .map(|device| UiAudioChoice {
                 uid: device.uid,
@@ -3452,7 +3491,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.config.control_mode == "remote"
     }
 
-    /// Settings → Remote: the target kinds this system offers and cmux.
+    /// Settings → Where Input Goes: the target kinds this system offers
+    /// and cmux.
     fn remote_view(&self) -> UiRemote {
         let capabilities = self
             .linux
@@ -3471,8 +3511,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     // MARK: Hook read-back (DESIGN v2.58)
 
-    /// Settings → Remote → Read-back. The hooks' state is read here, when
-    /// Settings is built, never per poll.
+    /// Read-back (Where Input Goes → Claude Code Hooks and Plugins → Local
+    /// Listener). The hooks' state is read here, when Settings is built,
+    /// never per poll.
     fn read_back_view(&self) -> UiReadBack {
         let Some(read_back) = self.read_back.as_ref() else {
             return UiReadBack {
@@ -3969,12 +4010,12 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .collect()
     }
 
-    /// Settings → Buttons' profiles, each with the mapping its presses
-    /// resolve to: the built-ins (the gamepads, the keyboard, then the media
-    /// keys, DESIGN v2.62 D), then the profiles folder's files in load
-    /// order (DESIGN v2.60 D), then each connected registered device's
-    /// profile, newest first (DESIGN v2.63 D), each with the layout it
-    /// brought until one is stored and no picture.
+    /// The button editor's profiles (the device chips), each with the
+    /// mapping its presses resolve to: the built-ins (the gamepads, the
+    /// keyboard, then the media keys, DESIGN v2.62 D), then the profiles
+    /// folder's files in load order (DESIGN v2.60 D), then each connected
+    /// registered device's profile, newest first (DESIGN v2.63 D), each
+    /// with the layout it brought until one is stored and no picture.
     fn profiles(&self) -> Vec<crate::ipc::UiProfile> {
         let slot_profile = self.slot_pad().map(|pad| self.applied_profile(&pad));
         let slot_registered = self
@@ -4068,7 +4109,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .find(|pad| &pad.id == slot)
     }
 
-    /// Settings → Buttons' Profile for this controller (DESIGN v2.61 F):
+    /// The button editor's Profile for this controller (DESIGN v2.61 F):
     /// for the gamepad in the slot, what it uses, what was picked, and
     /// what can be: the three gamepad built-ins, then each file with
     /// element bindings that is on, or that it uses now.

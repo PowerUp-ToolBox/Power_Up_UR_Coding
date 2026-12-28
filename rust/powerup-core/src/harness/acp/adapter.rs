@@ -30,7 +30,8 @@ pub const KILL_GRACE_SECONDS: f64 = 2.0;
 /// The ACP protocol version `initialize` declares (HK-132).
 pub const PROTOCOL_VERSION: i64 = 1;
 
-const NO_COMMAND: &str = "No ACP agent command is configured — check Settings → General → Harness.";
+const NO_COMMAND: &str =
+    "No ACP agent command is configured — check Settings → Where Input Goes → Harness.";
 const NOT_RUNNING: &str = "Can't send that — the agent session isn't running.";
 const START_TIMED_OUT: &str = "The ACP agent didn't finish starting within 30 seconds.";
 const NO_SESSION_HINT: &str =

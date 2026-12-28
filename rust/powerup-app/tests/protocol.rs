@@ -712,7 +712,7 @@ fn a_registered_device_is_inert_until_picked() {
     assert_eq!(
         controller(&mut runtime, PEDAL),
         Some(
-            json!({"id": PEDAL, "name": "Fake Pedal", "connected": true, "active": false, "registered": true})
+            json!({"id": PEDAL, "name": "Fake Pedal", "connected": true, "active": false, "registered": true, "profile": "fake-pedal"})
         )
     );
     assert_eq!(
@@ -892,7 +892,7 @@ fn a_stored_mapping_overrides_the_registered_default() {
         .flatten()
         .find(|profile| profile["id"] == "fake-pedal")
         .cloned()
-        .unwrap_or_else(|| panic!("no Buttons tab"));
+        .unwrap_or_else(|| panic!("no device chip for the pedal"));
     assert_eq!(tab["source"], "registered");
     assert_eq!(tab["inUse"], true);
     assert_eq!(tab["mapping"]["pedal"]["kind"], "pushToTalk");
@@ -967,7 +967,7 @@ fn device_gone_mid_hold_ends_the_capture() {
     assert_eq!(
         controller(&mut runtime, PEDAL),
         Some(
-            json!({"id": PEDAL, "name": "Fake Pedal", "connected": false, "active": false, "registered": true})
+            json!({"id": PEDAL, "name": "Fake Pedal", "connected": false, "active": false, "registered": true, "profile": null})
         ),
         "the pin stays listed, named by the profile it brought"
     );
