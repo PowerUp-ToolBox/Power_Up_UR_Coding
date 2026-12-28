@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PowerUp 仓库全景</title>
+<meta name="claude:search" content="一页读懂 PowerUp 仓库的中文总览：把 DualSense 手柄变成 Claude Code 语音遥控器的 macOS SwiftUI 应用、Rust 核心库与 Windows/Linux Tauri 应用。页面有可点亮的手柄示意图、架构与运行流程、代码地图、线协议、测试与夹具统计、ADR 与 DESIGN 附录目录、路线图和工程规则。深色界面，配色取自应用自身的设计规范，类似项目 wiki 或架构手册。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#111316;--band:#16181D;--card:#1B1E23;--line:#2C3037;--key:#2E333B;--body:#23272E;--ink:#F2F2F2;--ink2:#A3A8B0;--mute:#C4C8CE;--acc:#2F6FEB;--acct:#7FA6FF;--wash:#1E2A44;--ready:#34C778;--listen:#F06A6A;--work:#F0A35E;--speak:#9B83F0;--warnbg:#2A2113;--warnbd:#9A7428;--warn:#F7C978;--lb:var(--ready)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.band.alt{background:var(--band)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 14px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:clamp(26px,3.2vw,36px);line-height:1.1;margin:0 0 10px}
+h3{font-size:19px;margin:26px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18px;color:var(--mute);max-width:62ch}
+.sub{color:var(--ink2)}
+a{color:var(--acct)}
+code,pre,.mono{font-family:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;font-size:.9em}
+code{overflow-wrap:anywhere;background:var(--key);padding:1px 5px;border-radius:4px}
+pre{overflow-x:auto;background:#0B0D10;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0;font-size:13.5px;line-height:1.55}
+pre code{background:none;padding:0}
+.scroll{overflow-x:auto}
+nav.toc{position:sticky;top:0;z-index:5;background:rgba(17,19,22,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav.toc .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:8px max(5vw,16px)}
+nav.toc a{flex:none;color:var(--mute);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:14px;min-height:44px;display:flex;align-items:center}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--wash);color:var(--ink)}
+@media(max-width:900px){nav.toc{position:static}}
+a:focus-visible,button:focus-visible{outline:2px solid var(--acct);outline-offset:2px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(20px,4vw,56px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:22px}
+.figs div{background:var(--card);padding:12px 14px}
+.figs b{display:block;font-size:26px;line-height:1.1}
+.figs span{font-size:13px;color:var(--ink2)}
+.pad svg{width:100%;height:auto;display:block}
+.states{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.states button{font:inherit;font-size:15px;color:var(--ink);background:var(--card);border:1px solid #6B717A;border-radius:999px;padding:0 16px;min-height:44px;cursor:pointer;display:flex;align-items:center;gap:8px}
+.states button[aria-pressed=true]{background:var(--wash);border-color:var(--acct)}
+.states i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:860px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card h3{margin-top:0}
+.card p:last-child,.card ul:last-child{margin-bottom:0}
+ul{padding-left:1.2em;margin:0 0 12px}
+li{margin:3px 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--ink2);font-weight:600;font-size:13.5px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow-x:auto;margin:10px 0 0}
+.tbl table{min-width:0}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.3fr) auto minmax(0,1fr);gap:10px;align-items:stretch}
+.flow .arr{display:flex;align-items:center;color:var(--acct);font-size:22px}
+@media(max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.flow .arr{justify-content:center;transform:rotate(90deg)}}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.box.core{border-color:var(--acc);background:var(--wash)}
+.box h4{margin:0 0 6px;font-size:16px}
+.box ul{margin:0;font-size:14.5px}
+.back{margin-top:10px;font-size:14.5px;color:var(--mute);text-align:center}
+ol.steps{list-style:none;padding:0;margin:0;counter-reset:s;display:grid;gap:8px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0}
+ol.steps li::before{content:counter(s);width:30px;height:30px;border-radius:50%;background:var(--wash);color:var(--acct);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.bars{display:grid;gap:7px;margin-top:8px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14.5px}
+.bar .t{height:14px;background:var(--key);border-radius:4px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.bar .t i.hi{background:var(--acct)}
+.bar b{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.warnbox{background:var(--warnbg);border:1px solid var(--warnbd);border-radius:12px;padding:16px 18px;color:var(--ink)}
+.warnbox h3{color:var(--warn);margin-top:0}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:999px;background:var(--key);color:var(--mute);white-space:nowrap}
+.tag.ok{background:#173326;color:#7FE0A8}.tag.no{background:#3a1c1c;color:#F6A3A3}.tag.wait{background:var(--warnbg);color:var(--warn)}.tag.sup{background:#26222f;color:#C9BDF7}
+.copy{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid #6B717A;border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer;margin-bottom:8px}
+.codehead{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 16px;margin-top:10px}
+summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-weight:600}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+details .tbl{border:0;margin:0 -16px 8px;border-radius:0}
+.cols{columns:2 320px;column-gap:28px}
+.cols li{break-inside:avoid}
+footer{color:var(--ink2);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--ink2)}.stack td:empty{display:none}.stack td.n{text-align:start}.bar{grid-template-columns:minmax(0,7em) minmax(0,1fr) 3.8em}}
+@media(prefers-reduced-motion:no-preference){.lbar{transition:fill .35s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap hero">
+  <div>
+    <h1>PowerUp 仓库全景</h1>
+    <p class="lead">一只 PS5 DualSense 手柄，就能用语音遥控 Claude Code：按住扳机说话，回复会读给你听，手柄的灯条和震动会同步显示会话状态。这个仓库里有三样东西：一个原生 macOS SwiftUI app，一个所有平台共用的 Rust 核心库，还有一个 Windows/Linux 共用的 Tauri v2 app。</p>
+    <p class="sub">规则由核心统一决定，各 OS 的平台适配器只负责执行。Swift 与 Rust 读取同一批 JSON 夹具来互相验收。截至 2026-12-28 合并后的 main（<code>ba891f6</code>），路线图的阶段 0–4 已经全部交付，没有未合并的 PR。</p>
+    <div class="figs">
+      <div><b>670</b><span>受 Git 管理的文件</span></div>
+      <div><b>467</b><span>次提交，始于 2026-08-26</span></div>
+      <div><b>75</b><span>DESIGN.md 附录（v1.1–v2.75）</span></div>
+      <div><b>1,877</b><span>测试：Swift 862 · Rust 934 · JS 81</span></div>
+      <div><b>191</b><span>Swift 与 Rust 共用的夹具文件</span></div>
+      <div><b>456</b><span>移植账本里的 hidden knowledge 条目</span></div>
+    </div>
+  </div>
+  <figure class="pad" style="margin:0">
+    <svg viewBox="0 0 900 470" role="img" aria-labelledby="padt">
+      <title id="padt">DualSense 默认按键示意：R2 直接对 Claude 说话，L2 口述到输入框，L1 发送输入框，叉键批准，圈键打断</title>
+      <g fill="none" stroke="#6B717A" stroke-width="1.5">
+        <path d="M282 92 L230 92 M228 60 L180 60 M618 92 L670 92 M622 60 L720 60"/>
+        <path d="M268 210 L200 250 M641 152 L700 130 M681 196 L720 196 M643 240 L700 262 M588 213 L610 330 L700 330 M370 300 L330 395 M530 300 L570 395 M450 100 L450 40"/>
+      </g>
+      <g fill="#C4C8CE" font-size="17" font-family="Inter,'Noto Sans SC',sans-serif">
+        <text x="176" y="56" text-anchor="end"><tspan fill="#F2F2F2" font-weight="700">L2</tspan> 口述到输入框</text>
+        <text x="226" y="97" text-anchor="end"><tspan fill="#F2F2F2" font-weight="700">L1</tspan> 发送输入框</text>
+        <text x="196" y="262" text-anchor="end"><tspan fill="#F2F2F2" font-weight="700">十字键</tspan> 四条快捷提示</text>
+        <text x="724" y="56"><tspan fill="#F2F2F2" font-weight="700">R2</tspan> 直接对 Claude 说</text>
+        <text x="674" y="97"><tspan fill="#F2F2F2" font-weight="700">R1</tspan> 朗读开/关</text>
+        <text x="704" y="134"><tspan fill="#F2F2F2" font-weight="700">△</tspan> 停止朗读</text>
+        <text x="724" y="201"><tspan fill="#F2F2F2" font-weight="700">○</tspan> 打断</text>
+        <text x="704" y="268"><tspan fill="#F2F2F2" font-weight="700">✕</tspan> 批准</text>
+        <text x="704" y="336"><tspan fill="#F2F2F2" font-weight="700">□</tspan> “Continue”</text>
+        <text x="330" y="414" text-anchor="middle"><tspan fill="#F2F2F2" font-weight="700">L3</tspan> 切换模型</text>
+        <text x="570" y="414" text-anchor="middle"><tspan fill="#F2F2F2" font-weight="700">R3</tspan> 切换 effort</text>
+        <text x="450" y="32" text-anchor="middle"><tspan fill="#F2F2F2" font-weight="700">触控板</tspan> 切换权限模式</text>
+      </g>
+      <!-- shoulders -->
+      <path d="M232 52 Q262 34 300 40 L306 70 L240 74 Z" fill="#2E333B" stroke="#7A808A"/>
+      <path d="M668 52 Q638 34 600 40 L594 70 L660 74 Z" fill="#2E333B" stroke="#7A808A"/>
+      <rect x="240" y="80" width="78" height="16" rx="8" fill="#2E333B" stroke="#7A808A"/>
+      <rect x="582" y="80" width="78" height="16" rx="8" fill="#2E333B" stroke="#7A808A"/>
+      <!-- body shadow + body -->
+      <ellipse cx="450" cy="440" rx="250" ry="14" fill="#0A0B0D"/>
+      <path d="M270 98 C330 84 570 84 630 98 C700 116 745 210 758 310 C766 372 728 404 690 392 C652 380 620 330 592 296 L308 296 C280 330 248 380 210 392 C172 404 134 372 142 310 C155 210 200 116 270 98 Z" fill="#23272E" stroke="#6B717A" stroke-width="2"/>
+      <path d="M592 296 C620 330 652 380 690 392 C716 400 744 388 754 356 C730 372 700 360 676 330 C650 298 630 280 600 280 Z" fill="#1B1E23"/>
+      <path d="M308 296 C280 330 248 380 210 392 C184 400 156 388 146 356 C170 372 200 360 224 330 C250 298 270 280 300 280 Z" fill="#1B1E23"/>
+      <path d="M280 104 C340 92 560 92 620 104" fill="none" stroke="#3A3F47" stroke-width="2"/>
+      <!-- touchpad + light bars -->
+      <rect x="370" y="100" width="160" height="100" rx="14" fill="#2E333B" stroke="#7A808A"/>
+      <path d="M380 196 L520 196" stroke="#3A3F47"/>
+      <rect class="lbar" x="356" y="112" width="7" height="80" rx="3.5" fill="var(--lb)"/>
+      <rect class="lbar" x="537" y="112" width="7" height="80" rx="3.5" fill="var(--lb)"/>
+      <!-- create / options -->
+      <rect x="338" y="112" width="8" height="20" rx="4" fill="#7A808A"/>
+      <rect x="554" y="112" width="8" height="20" rx="4" fill="#7A808A"/>
+      <!-- dpad -->
+      <g fill="#2E333B" stroke="#7A808A">
+        <rect x="256" y="152" width="24" height="30" rx="5"/><rect x="256" y="212" width="24" height="30" rx="5"/>
+        <rect x="222" y="185" width="30" height="24" rx="5"/><rect x="284" y="185" width="30" height="24" rx="5"/>
+      </g>
+      <!-- face buttons -->
+      <g stroke="#7A808A" fill="#2E333B">
+        <circle cx="626" cy="158" r="17"/><circle cx="664" cy="196" r="17"/><circle cx="626" cy="234" r="17"/><circle cx="588" cy="196" r="17"/>
+      </g>
+      <g fill="none" stroke-width="2.4">
+        <path d="M626 149 L634 164 L618 164 Z" stroke="#7FE0A8"/>
+        <circle cx="664" cy="196" r="7" stroke="#F06A6A"/>
+        <path d="M620 228 L632 240 M632 228 L620 240" stroke="#7FA6FF"/>
+        <rect x="581" y="189" width="14" height="14" stroke="#E79BD0"/>
+      </g>
+      <!-- sticks -->
+      <circle cx="370" cy="262" r="32" fill="#16181D" stroke="#7A808A"/><circle cx="370" cy="262" r="22" fill="#2E333B"/>
+      <circle cx="530" cy="262" r="32" fill="#16181D" stroke="#7A808A"/><circle cx="530" cy="262" r="22" fill="#2E333B"/>
+      <circle cx="450" cy="250" r="11" fill="#2E333B" stroke="#7A808A"/>
+      <text x="450" y="178" text-anchor="middle" fill="#A3A8B0" font-size="15" font-family="Inter,'Noto Sans SC',sans-serif" id="lbtext">空闲 · 绿</text>
+    </svg>
+    <div class="states" role="group" aria-label="灯条状态">
+      <button type="button" id="st-idle" data-c="var(--ready)" data-t="空闲 · 绿" aria-pressed="true"><i style="background:var(--ready)"></i>空闲</button>
+      <button type="button" id="st-listen" data-c="var(--listen)" data-t="聆听 · 红" aria-pressed="false"><i style="background:var(--listen)"></i>聆听</button>
+      <button type="button" id="st-think" data-c="var(--work)" data-t="思考 · 琥珀" aria-pressed="false"><i style="background:var(--work)"></i>思考</button>
+      <button type="button" id="st-speak" data-c="var(--speak)" data-t="朗读 · 紫" aria-pressed="false"><i style="background:var(--speak)"></i>朗读</button>
+    </div>
+    <figcaption class="sub" style="font-size:14px;margin-top:8px">点按钮可以切换灯条颜色。状态的优先级是：聆听 &gt; 朗读 &gt; 思考 &gt; 空闲/无手柄。在 macOS 27.2 及以上版本，灯条写不进去（spike S1 的结论是 NO-GO），所以这个开关会变灰。</figcaption>
+  </figure>
+</div>
+</header>
+
+<nav class="toc" aria-label="章节"><div class="scroll">
+  <a href="#what">产品</a><a href="#arch">架构</a><a href="#flow">运行流程</a><a href="#code">代码地图</a><a href="#wire">线协议</a><a href="#config">配置</a><a href="#tests">测试与夹具</a><a href="#docs">文档体系</a><a href="#adr">ADR</a><a href="#addenda">DESIGN 附录</a><a href="#roadmap">路线图</a><a href="#rules">工程规则</a><a href="#ci">CI 与发布</a><a href="#now">现状与缺口</a>
+</div></nav>
+
+<section class="band" id="what"><div class="wrap">
+  <h2>PowerUp 是什么：一个不是聊天窗口的遥控器</h2>
+  <p>PowerUp 的窗口不是聊天界面。窗口里有这些：状态、输入的去向、Claude 的最后一条回复、每个按键做了什么，还有一个一到三行的小输入框。完整的对话记录（transcript）保存在磁盘上，但窗口不画它（ADR 0015）。</p>
+  <div class="grid3" style="margin-top:16px">
+    <div class="card"><h3>三个核心按键</h3><ul><li><b>L2</b>：按住说话，松开后文字进入输入框，这时还没有发送</li><li><b>L1</b>：把输入框里的内容立刻发出去</li><li><b>R2</b>：按住说话，松开立刻发给 Claude</li></ul><p class="sub">没有手柄也能用键盘走完整个流程：<code>⌘D</code> 口述，<code>⇧⌘D</code> 直接说，<code>⌘↩</code> 发送，<code>⌘N</code> 新会话。Windows 和 Linux 用 Ctrl 代替 ⌘。也可以把键盘本身当成一台设备，自己录制在任何 app 里都能用的快捷键（ADR 0020）。</p></div>
+    <div class="card"><h3>两种控制模式</h3><ul><li><b>Built-in mode</b>：PowerUp 自己运行 harness。可以是 <code>claude</code> 的 stream-json 模式，也可以是一个 ACP agent（opencode、Claude/Codex 的 ACP bridge，或自定义命令）。</li><li><b>Remote mode</b>：驱动一个已经在别处运行的会话。PowerUp 通过 cmux 套接字或模拟键盘输入把文字送过去，再通过 Claude Code hooks 把回复读回来。</li></ul></div>
+    <div class="card"><h3>三个平台</h3><ul><li><b>macOS 14+</b>：原生 SwiftUI，用 SwiftPM 构建，不需要 Xcode 工程</li><li><b>Windows 10/11</b>：Tauri v2，发布 zip，未签名</li><li><b>Linux X11/Wayland</b>：同一个 Tauri app，发布 .deb 和 AppImage</li></ul><p class="sub">各平台之间的差异逐条列在 <code>docs/parity.md</code>。</p></div>
+  </div>
+  <h3>完整默认映射（DualSense）</h3>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>按键</th><th>动作</th><th>按键</th><th>动作</th></tr></thead>
+    <tbody>
+      <tr><td>R2</td><td>Push to Talk（hold）</td><td>L2</td><td>Dictate to Prompt Box（hold）</td></tr>
+      <tr><td>L1</td><td>Send Prompt Box</td><td>R1</td><td>Toggle Speech</td></tr>
+      <tr><td>✕</td><td>Approve</td><td>○</td><td>Interrupt</td></tr>
+      <tr><td>□</td><td>发送 “Continue”</td><td>△</td><td>Stop Speaking</td></tr>
+      <tr><td>十字键 ↑</td><td>“Run the tests and report the results”</td><td>十字键 ↓</td><td>“Explain what you just did, briefly”</td></tr>
+      <tr><td>十字键 ←</td><td>“Undo the last change you made”</td><td>十字键 →</td><td>“Commit the current changes with a good message”</td></tr>
+      <tr><td>Options</td><td>New Session</td><td>Create</td><td>Show Window</td></tr>
+      <tr><td>L3 / R3</td><td>Cycle Model / Cycle Effort</td><td>触控板</td><td>Cycle Permission Mode</td></tr>
+      <tr><td>PS</td><td>无</td><td>无默认键</td><td>Replay Last Reply、Cycle Project、Cycle Focus、Toggle Control Mode</td></tr>
+    </tbody></table></div>
+  <p class="sub" style="margin-top:10px">Xbox 和通用手柄布局把同样的动作放在同样的物理位置。Xbox 没有触控板，所以 Cycle Permission Mode 不映射。三种键盘类设备都在 Controller 槽位之外工作，默认都关闭：<b>Macro Pad</b>（profile id <code>keyboard</code>，F13–F24，F13 说话、F14 口述、F15 发送、F16 批准、F17 打断、F18 停止朗读）；<b>Media Remote</b>（<code>media-keys</code>，媒体键）；<b>Keyboard</b>（<code>shortcuts</code>，自己录制的快捷键，最多 12 个，必须带 ⌃/⌥/⌘ 或 Ctrl/Alt/Win，所以普通打字永远不会被截获）。注意 id <code>keyboard</code> 指的是 Macro Pad，不是 Keyboard。各项循环的顺序：effort 是 low→medium→high→xhigh→max（max 显示为 “Ultra”，会加上 <code>ultracode</code> 前缀）；权限模式是 acceptEdits→plan→default，<b>永远不会到 bypassPermissions</b>；模型是 sonnet→opus→haiku→fable。同一台设备上同时出现第二个 hold，两个都会取消，并连续震两下。</p>
+</div></section>
+
+<section class="band alt" id="arch"><div class="wrap">
+  <h2>架构：核心是库，每个 OS 一套 UI</h2>
+  <p>ADR 0012 定下的形状：Rust 核心 <code>powerup-core</code> 是一个库，编进每个 OS 的 app 里。它不是守护进程，也不是协议客户端。核心只做决定，返回一串 <b>Effect</b>；平台适配器按顺序执行这些 Effect，再把结果喂回核心。</p>
+  <div class="flow" style="margin-top:18px">
+    <div class="box"><h4>设备 → 意图</h4><ul><li>DualSense、Xbox、通用手柄</li><li>Macro Pad（F13–F24）、Media Remote（媒体键）</li><li>Keyboard：自己录制的快捷键</li><li>profile 文件、协议注册的设备</li><li>屏幕上的麦克风按钮、键盘快捷键</li><li>三个槽位：Controller / Input / Output</li></ul></div>
+    <div class="arr" aria-hidden="true">→</div>
+    <div class="box core"><h4>powerup-core（逻辑只写一遍）</h4><ul><li>Intent、mapping、hold 规则、槽位选择</li><li>Claude stream-json 解析与 ACP 状态机</li><li><code>SessionMachine</code> → <code>Vec&lt;SessionEffect&gt;</code></li><li>配置、transcript JSONL、hooks 合并</li><li>远程文本安全、语音文本、协议与监听策略</li></ul></div>
+    <div class="arr" aria-hidden="true">→</div>
+    <div class="box"><h4>harness</h4><ul><li>Claude Code：<code>claude -p</code> stream-json</li><li>ACP：opencode、claude-agent-acp、codex-acp、自定义命令</li><li>Remote：cmux / 键盘注入 + hooks 读回</li></ul></div>
+  </div>
+  <p class="back">反方向：回复、工具调用、权限请求、费用 → 会话 → TTS 朗读、灯条、震动、协议广播</p>
+  <h3>每个 OS 的分层</h3>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>层</th><th>macOS</th><th>Windows</th><th>Linux</th></tr></thead>
+    <tbody>
+      <tr><td>UI</td><td>SwiftUI（永久保留）</td><td>Tauri v2 web 界面</td><td>同一个 Tauri app</td></tr>
+      <tr><td>核心接入</td><td>uniffi 0.32.2 → <code>PowerUpCore.swift</code> + xcframework</td><td>直接链接</td><td>直接链接</td></tr>
+      <tr><td>手柄</td><td>GameController + CoreHaptics</td><td>DualSense 用原始 HID，Xbox 用 XInput</td><td>hidraw / evdev + udev 规则</td></tr>
+      <tr><td>听写</td><td>SFSpeechRecognizer</td><td>whisper.cpp <code>whisper-cli</code> 子进程</td><td>parecord/pw-record/arecord → whisper-cli</td></tr>
+      <tr><td>朗读</td><td>AVSpeechSynthesizer</td><td>经 PowerShell 调 SAPI</td><td>speech-dispatcher <code>spd-say</code></td></tr>
+      <tr><td>注入</td><td>CGEvent + Accessibility</td><td>SendInput <code>KEYEVENTF_UNICODE</code></td><td>XTEST；Wayland 用 RemoteDesktop portal；uinput 需用户同意</td></tr>
+      <tr><td>快捷键</td><td>Carbon <code>RegisterEventHotKey</code>，不需要 Input Monitoring</td><td><code>RegisterHotKey</code> + 轮询</td><td>X11 <code>XGrabKey</code>；Wayland 用 GlobalShortcuts portal</td></tr>
+      <tr><td>hook relay</td><td><code>powerup-hook.sh</code>（curl）</td><td><code>powerup.exe hook-relay</code></td><td><code>powerup hook-relay</code></td></tr>
+    </tbody></table></div>
+  <h3>两条设计铁律</h3>
+  <div class="grid2">
+    <div class="card"><p>受 TCC 管理的一切（麦克风、语音识别、GameController、Accessibility）都留在签过名的 Mac app 进程里，由 Swift 适配器采集。核心永远不直接碰硬件。</p></div>
+    <div class="card"><p>核心跑在持有 TCC 授权的进程里，所以 <b>panic 不得穿过桥接边界</b>。为此：所有公开函数都是全函数；clippy 禁止 <code>unwrap</code>/<code>expect</code>；每个导出函数都包在 <code>catch_unwind</code> 里；Swift 侧收到的是 <code>CoreBridgeError.Panicked</code>；任何构建 profile 都不许设 <code>panic = "abort"</code>。</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="flow"><div class="wrap">
+  <h2>运行流程：一次按键怎样变成 Claude 的回复</h2>
+  <div class="grid2" style="margin-top:14px">
+    <div>
+      <h3 style="margin-top:0">Built-in mode</h3>
+      <ol class="steps">
+        <li><span><code>ControllerService</code> 报告当前 profile 的 control id。只有占据槽位的那台手柄会送出事件（由 <code>ControllerSlotSelector</code> 决定）。</span></li>
+        <li><span><code>AppState.handleControlDown</code> 按映射把按键解析成 <code>Action</code>。在 Test mode 下只报告按键，不执行。</span></li>
+        <li><span><code>HoldTracker</code> 返回一个 <code>HoldEffect</code>：beginCapture / endCapture / cancelCapture / deliver(Intent) / ignore。</span></li>
+        <li><span>所有输入（键盘、媒体键、协议客户端、注册设备、菜单）都汇到 <code>handle(_ intent:)</code>。</span></li>
+        <li><span><code>CoreBridge.Session.handleIntent</code>（Rust）返回 <code>[SessionEffect]</code>，<code>execute(_:)</code> 按顺序执行。</span></li>
+        <li><span><code>ClaudeService</code> 或 <code>ACPAdapter</code> 收发数据。事件先由 <code>route(_:from:)</code> 打上 harness 标签，再交给 <code>session.harnessEvent</code>。</span></li>
+        <li><span>朗读：回复够长且开了摘要时，由 <code>SummaryService</code> 先生成摘要；否则把 markdown 转成口语文本，交给 <code>TTSService.speak</code>。</span></li>
+        <li><span><code>derivedStatus</code> 算出状态，用来设置灯条颜色、向协议客户端广播 <code>status</code>，并给注册设备发 <code>deviceState</code>。</span></li>
+      </ol>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Remote mode</h3>
+      <ol class="steps">
+        <li><span>会话发出 <code>injectText</code> / <code>injectKey</code>。各动作对应的按键：批准 = Enter；拒绝或打断 = Escape；切换权限 = Shift+Tab；新会话输入 <code>/clear</code>。</span></li>
+        <li><span>远程目标按种类分三种：<code>cmux</code>（默认，不需要权限）、<code>app</code>（指定应用）、<code>frontmost</code>（当前前台窗口）。后两种在 macOS 上需要 Accessibility 权限。</span></li>
+        <li><span>发送前先把换行压平（换行等于按 Enter），cmux 的转义分段最多 12 段。</span></li>
+        <li><span>Install Claude Code Hooks 会往 <code>settings.json</code> 写入 5 个 hook：Stop、UserPromptSubmit、Notification、SessionEnd、PostToolUse。写入前先做编号备份。</span></li>
+        <li><span>hook relay 把事件 <code>POST /event</code> 到 <code>127.0.0.1:48738</code>，请求头带 <code>X-PowerUp-Token</code>。hook 永远不让 Claude 等待，并且总是 exit 0。</span></li>
+        <li><span>一个 turn 从 UserPromptSubmit 开始、到 Stop 结束，PostToolUse 充当心跳，15 分钟没有动静就过期。只接收项目文件夹内的会话。</span></li>
+        <li><span>同一个端口的 <code>GET /ws</code> 提供 PowerUp 协议：hello 携带 token 认证，带 Origin 的请求一律返回 403。</span></li>
+      </ol>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt" id="code"><div class="wrap">
+  <h2>代码地图：Swift 20,172 行，Rust 核心 26,620 行</h2>
+  <p class="sub">各部分源码行数（不含测试），数据来自 <code>wc -l</code>：</p>
+  <div class="bars" style="max-width:760px">
+    <div class="bar"><span>powerup-core</span><span class="t"><i style="width:100%"></i></span><b>26,620</b></div>
+    <div class="bar"><span>Swift app</span><span class="t"><i class="hi" style="width:76%"></i></span><b>20,172</b></div>
+    <div class="bar"><span>powerup-app</span><span class="t"><i style="width:40%"></i></span><b>10,751</b></div>
+    <div class="bar"><span>core-ffi</span><span class="t"><i style="width:30%"></i></span><b>8,083</b></div>
+    <div class="bar"><span>platform-linux</span><span class="t"><i style="width:29%"></i></span><b>7,765</b></div>
+    <div class="bar"><span>platform-windows</span><span class="t"><i style="width:25%"></i></span><b>6,625</b></div>
+    <div class="bar"><span>Tauri ui/ (JS/CSS)</span><span class="t"><i style="width:21%"></i></span><b>5,587</b></div>
+  </div>
+
+  <h3>Swift app（<code>Sources/PowerUp</code>，45 个文件）</h3>
+  <p>Package.swift 有五个 target：<code>PowerUp</code>（可执行）、<code>PowerUpCoreFFI</code>（binary target，xcframework）、<code>PowerUpCore</code>（生成的 uniffi 绑定）、<code>PowerUpTests</code>、<code>PowerUpCoreTests</code>。如果 xcframework 不存在，Package.swift 直接 <code>fatalError</code>，并提示先运行 <code>./scripts/build-core.sh</code>。只有 15 个 <code>CoreBridge*.swift</code> 文件 <code>import PowerUpCore</code>；桥接层出错时记日志，返回一个不产生任何动作的结果。</p>
+  <div class="grid2">
+    <details open><summary>编排与 harness</summary><div class="tbl"><table>
+      <tr><td><code>AppState</code> 2672</td><td>中枢：接线所有服务，执行 <code>SessionEffect</code>，维护活动流、灯条和状态</td></tr>
+      <tr><td><code>PowerUpApp</code> 95</td><td><code>@main</code>、主窗口、⌘N/⌘D/⇧⌘D 菜单命令</td></tr>
+      <tr><td><code>Intent</code> 64 · <code>Harness</code> 98</td><td><code>Intent</code>、<code>IntentMapper</code>、<code>HarnessAdapter</code> 协议</td></tr>
+      <tr><td><code>ClaudeService</code> 500</td><td>常驻的 <code>claude</code> stream-json 子进程</td></tr>
+      <tr><td><code>ACPAdapter</code> 343</td><td>ACP 的进程、管道和计时器；规则在核心里</td></tr>
+      <tr><td><code>SummaryService</code> 137</td><td>一次性运行 <code>claude</code>，生成 1–2 句口语摘要</td></tr>
+      <tr><td><code>DestructiveActionClassifier</code> 25</td><td>识别破坏性请求，这类请求要按两次批准</td></tr>
+    </table></div></details>
+    <details open><summary>输入与平台服务</summary><div class="tbl"><table>
+      <tr><td><code>ControllerService</code> 770</td><td>GameController：枚举手柄、选 profile、驱动灯条/震动/电量</td></tr>
+      <tr><td><code>ControllerSlot</code> 151</td><td>槽位选择器、<code>HoldTracker</code>、Test mode</td></tr>
+      <tr><td><code>KeySourceService</code> 406</td><td>F13–F20 只读事件 tap、媒体键 tap</td></tr>
+      <tr><td><code>ShortcutService</code> 689</td><td>Keyboard 设备：录制快捷键，用 Carbon 热键全局捕获按下与松开</td></tr>
+      <tr><td><code>SpeechService</code> 409 · <code>TTSService</code> 571</td><td>SFSpeech 按住说话；AVSpeech 选音色、按语言路由</td></tr>
+      <tr><td><code>AudioDeviceStore</code> 470</td><td>CoreAudio 设备目录、热插拔、输入电平表</td></tr>
+      <tr><td><code>RemoteControlService</code> 807</td><td>cmux 路由、CGEvent 注入、AX 授权流程</td></tr>
+      <tr><td><code>RemoteListener</code> 480 · <code>HookInstaller</code> 399</td><td>回环 NWListener；hooks 的安装、卸载和备份</td></tr>
+      <tr><td><code>PluginLauncher</code> 55</td><td>启动插件，用环境变量传端口和 token</td></tr>
+    </table></div></details>
+    <details><summary>模型、配置与核心桥接</summary><div class="tbl"><table>
+      <tr><td><code>Models</code> 681</td><td><code>Action</code>（19 种）、<code>DeviceProfile</code>、<code>AppConfig</code>、<code>AppStatus</code></td></tr>
+      <tr><td><code>ConfigStore</code> 154 · <code>TranscriptStore</code> 98</td><td>原子写入 config.json；按项目存 JSONL</td></tr>
+      <tr><td><code>ProfilePicture</code> 105 · <code>ControllerPicker</code> 67</td><td>手柄示意图、设备选择行</td></tr>
+      <tr><td><code>CoreBridge</code> 517</td><td>intent、hold、槽位、profile、示意图的转换</td></tr>
+      <tr><td><code>CoreBridgeSession</code> 569</td><td>会话机、<code>SessionEffect</code>、状态推导</td></tr>
+      <tr><td><code>CoreBridgeHarness</code> 349 · <code>…ACP</code> 231</td><td>LineBuffer、ClaudeAdapter、ACPStateMachine</td></tr>
+      <tr><td><code>CoreBridgeListener</code> 342 · <code>…Protocol</code> 301</td><td>监听策略、RFC 6455 帧、握手</td></tr>
+      <tr><td>Activity / Config / Hooks / Profiles / Inventory / Shortcuts / Speech / TextSafety / Transcript</td><td>各自对应核心的一个模块（78–226 行）</td></tr>
+    </table></div></details>
+    <details><summary>视图</summary><div class="tbl"><table>
+      <tr><td><code>SettingsView</code> 1663 · <code>SettingsDrawer</code> 288</td><td>设置抽屉：Devices、Voice、Where Input Goes、Feedback、Plugins</td></tr>
+      <tr><td><code>MainView</code> 856</td><td>状态头、设备 chips、权限横幅、Last reply 卡片、活动流、输入框</td></tr>
+      <tr><td><code>ComponentViews</code> 1064</td><td>主题和公共组件</td></tr>
+      <tr><td><code>ViewLogic</code> 1071</td><td>纯视图规则，与 Tauri 共用 <code>Fixtures/view/</code></td></tr>
+      <tr><td><code>MappingView</code> 1370</td><td>按键编辑器、<code>DevicePictureView</code>（手柄插画）、快捷键录制</td></tr>
+    </table></div></details>
+  </div>
+
+  <h3>Rust 工作区（<code>rust/</code>，6 个 crate）</h3>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>crate</th><th>类型</th><th>职责</th></tr></thead>
+    <tbody>
+      <tr><td><code>powerup-core</code></td><td>lib</td><td>所有平台无关的逻辑：纯状态机，不开线程，不依赖 OS 框架。依赖只有 serde、serde_json、unicode-segmentation、whatlang</td></tr>
+      <tr><td><code>powerup-core-ffi</code></td><td>staticlib + cdylib</td><td>uniffi 桥接：约 124 个导出项、67 个 Record、41 个 Enum、5 个 Object（<code>CoreSession</code>、<code>CoreClaudeAdapter</code>、<code>CoreLineBuffer</code>、<code>CoreAcpAdapter</code>、<code>CoreListener</code>）</td></tr>
+      <tr><td><code>powerup-app</code></td><td>bin <code>powerup</code></td><td>Windows/Linux 的 Tauri v2 app。<code>Runtime&lt;P,A,C,S,M&gt;</code> 在这里执行 <code>SessionEffect</code>。不在 default-members 里，因为它依赖 WebKitGTK</td></tr>
+      <tr><td><code>powerup-platform-windows</code></td><td>lib + <code>powerup-dev</code></td><td>HID/XInput 手柄、SendInput、RegisterHotKey 快捷键、waveIn、SAPI、Job Object、回环套接字、hook relay</td></tr>
+      <tr><td><code>powerup-platform-linux</code></td><td>lib + <code>powerup-linux-dev</code></td><td>能力探测、hidraw/evdev、XTEST、portal（zbus）、uinput、logind、录音、spd-say</td></tr>
+      <tr><td><code>uniffi-bindgen</code></td><td>bin</td><td>生成 Swift 绑定，只有 3 行</td></tr>
+    </tbody></table></div>
+  <details><summary><code>powerup-core</code> 模块树</summary><div class="tbl"><table class="stack">
+    <thead><tr><th>模块</th><th class="n">行</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td>platform/</td><td class="n">3,332</td><td>适配器 trait（ControllerHost、AudioInput、InputMeter、SpeechRecognizer、SpeechSynthesizer、Injector、ProcessHost、SocketHost、HookInstallerHost、ModelStore）、mock、ClaudeDriver/AcpDriver、DualSense HID 与 crc32</td></tr>
+      <tr><td>protocol/</td><td class="n">2,691</td><td>RFC 6455 帧、HTTP/WS 握手、监听连接策略、消息</td></tr>
+      <tr><td>json/</td><td class="n">2,636</td><td>与 Foundation 逐字节一致的 JSONSerialization、JSONDecoder、JSONEncoder</td></tr>
+      <tr><td>session/</td><td class="n">2,283</td><td><code>SessionMachine</code>、context、各项循环、effect、远程 turn 表与焦点</td></tr>
+      <tr><td>speech/</td><td class="n">2,033</td><td>markdown 转口语（与 ICU 结果一致）、语言判定、摘要规则</td></tr>
+      <tr><td>harness/（acp · claude · destructive · mod）</td><td class="n">3,348</td><td>ACP JSON-RPC、环境变量清洗、权限选项；stream-json 行解析、argv、stdin 行</td></tr>
+      <tr><td>profile · profile_file · picture/ · mapping · action</td><td class="n">3,995</td><td>内置 profile、用户 profile 文件与匹配规则、手柄插画（<code>picture/art.rs</code> 由 <code>scripts/gen-pictures.py</code> 从 <code>assets/pictures/*.svg</code> 生成，cargo test 校验 SHA）、映射、Action 的 Codable 形状</td></tr>
+      <tr><td>shortcuts</td><td class="n">1,423</td><td>Keyboard 设备的规则：快捷键必须带修饰键、各 OS 的保留组合、稳定的 <code>shortcut-&lt;n&gt;</code> id</td></tr>
+      <tr><td>config · hooks · transcript · text_safety · text · wire</td><td class="n">2,856</td><td>config.json 结构、hooks 合并、JSONL、远程文本安全、与 Swift String 一致的字素切分</td></tr>
+      <tr><td>hold · slots · intent · keys · status · activity · inventory</td><td class="n">1,615</td><td>hold 规则与 Test mode、槽位选择、意图、状态与灯色、活动流、插件清单</td></tr>
+      <tr><td>sha1 · sha256 · probe · lib</td><td class="n">408</td><td>手写哈希（WebSocket accept key、transcript 文件名）、桥接探针</td></tr>
+    </tbody></table></div></details>
+  <details><summary>Tauri app（<code>powerup-app</code>）</summary><div class="tbl"><table>
+    <tr><td><code>runtime.rs</code> 4788</td><td>相当于 AppState 的 <code>execute</code>：执行 effect，对外提供 command / poll / hook_post / transcribed 等入口</td></tr>
+    <tr><td><code>remote.rs</code> 1632</td><td>cmux 路由与按键路由，<code>RemoteWorker</code> 串行执行任务，绝不往 PowerUp 自己的窗口里打字</td></tr>
+    <tr><td><code>main.rs</code> 1459</td><td>窗口、托盘、全局快捷键、15 ms pump 循环；同一个二进制也是 <code>hook-relay</code></td></tr>
+    <tr><td><code>ipc.rs</code> 1175</td><td>带类型的 <code>UiCommand</code> / <code>UiEvent</code> / <code>Snapshot</code></td></tr>
+    <tr><td><code>readback.rs</code> 706 · <code>store.rs</code> 362 · <code>summary.rs</code> 243 · <code>devices.rs</code> 261 · <code>voice.rs</code> 107</td><td>hooks 读回、存储路径、摘要 worker、可用性追踪、查找 whisper</td></tr>
+    <tr><td><code>ui/view.js</code> 2036 · <code>editor.js</code> 1003 · <code>settings.js</code> 647 · <code>app.js</code> 403 · <code>dom.js</code> 246</td><td>纯 ES 模块，没有构建步骤。CSP 禁止 webview 开任何套接字，文字只通过 <code>textContent</code> 写入</td></tr>
+  </table></div></details>
+</div></section>
+
+<section class="band" id="wire"><div class="wrap">
+  <h2>线协议：以实测为准</h2>
+  <p>DESIGN.md 里标了 “verified live” 的协议细节，都在真实的 <code>claude</code> v2.1.243 上验证过，优先级高于直觉判断。<b>扁平的 <code>control_request</code> 会让 CLI 直接 exit 1</b>，必须用嵌套的 <code>request</code> 信封，并带上 <code>request_id</code>。</p>
+  <div class="codehead"><h3>Claude CLI stream-json</h3><button class="copy" type="button" id="copy-wire" data-for="wire-code">复制</button></div>
+<pre><code id="wire-code"># 启动（--verbose 必须加，否则报错退出）
+claude -p --verbose --input-format stream-json --output-format stream-json \
+  --include-partial-messages [--model M] --permission-mode MODE [--effort E] [--resume ID]
+
+# stdin：用户消息
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"…"}]},"parent_tool_use_id":null}
+
+# stdin：控制请求（必须嵌套）
+{"type":"control_request","request_id":"&lt;UUID&gt;-&lt;n&gt;","request":{"subtype":"interrupt"}}
+{"type":"control_request","request_id":"…","request":{"subtype":"set_model","model":"sonnet"}}
+{"type":"control_request","request_id":"…","request":{"subtype":"set_permission_mode","mode":"plan"}}
+
+# stdout 要点
+system/init            → ready，刷新 session_id 和模型名
+stream_event text_delta → 流式文本；其他 delta 一律忽略
+assistant              → 每个 turn 会到达多次：跳过 thinking，文本去重，tool_use 给出简短描述
+result                 → is_error || subtype != "success" 视为错误；total_cost_usd、num_turns
+忽略                    → system status/hook_*/api_retry/compact_boundary、rate_limit_event、所有 user 回显</code></pre>
+  <div class="grid3" style="margin-top:16px">
+    <div class="card"><h3>effort 的特殊处理</h3><p>没有在线切换 effort 的办法：改 effort 时用 <code>--effort</code> + <code>--resume</code> 重启进程，对话保留。改动会推迟到 <code>turnCompleted</code> 之后。未知 subtype（比如 <code>set_effort</code>）是安全的，CLI 只回一个 error。</p></div>
+    <div class="card"><h3>ACP（2026-08-27 实测）</h3><p>JSON-RPC 2.0 over NDJSON：<code>initialize</code> → <code>session/new</code> → <code>session/prompt</code> → <code>session/update</code>。权限回应优先选 <code>*_once</code>。启动前清掉 <code>CLAUDECODE</code> / <code>CLAUDE_CODE_*</code> / <code>CLAUDE_PID</code>，否则 Claude bridge 拒绝启动。有 30 s 启动看门狗。<code>agent_thought_chunk</code> 永远不进入回复。</p></div>
+    <div class="card"><h3>cmux</h3><p><code>ping</code> 应返回 PONG。<code>list-workspaces</code> 用 <code>[selected]</code> 标出当前工作区。发送用 <code>send --workspace R -- TEXT</code> 和 <code>send-key enter/escape/shift+tab</code>，并设 <code>CMUX_QUIET=1</code>。测试只能用一次性的 <code>powerup-test</code> 工作区。</p></div>
+  </div>
+  <h3>PowerUp 协议 v1（本机插件 API）</h3>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>方面</th><th>规定</th></tr></thead>
+    <tbody>
+      <tr><td>传输</td><td><code>ws://127.0.0.1:&lt;port&gt;/ws</code>，与 <code>POST /event</code> 共用同一个监听器。只收 JSON 文本帧，每帧不超过 1 MB；收到二进制帧以 1003 关闭；带 Origin 头的请求返回 403</td></tr>
+      <tr><td>握手</td><td>15 s 内必须发 <code>hello{token, protocol}</code>，否则断开。token 错误以 4001 关闭；认证前发 intent 以 4003 关闭；版本不支持以 1002 关闭。PowerUp 启动的插件从环境变量拿到 <code>POWERUP_TOKEN</code> 和 <code>POWERUP_PORT</code></td></tr>
+      <tr><td>客户端 → 服务端</td><td><code>hello</code>、<code>intent</code>、<code>ping</code>、<code>registerDevice</code>、<code>control</code>（began/ended）</td></tr>
+      <tr><td>服务端 → 客户端</td><td><code>welcome</code>（带快照）、<code>status</code>、<code>transcript</code>、<code>session</code>、<code>pong</code>、<code>error</code>、<code>deviceState</code></td></tr>
+      <tr><td>16 个 intent</td><td>approve、reject、interrupt、stopSpeaking、replayLastReply、toggleTTS、newSession、showWindow、cycleModel、cycleEffort、cyclePermissionMode、cycleProject、cycleFocus、toggleControlMode、sendDraft、sendPrompt。不提供语音采集，也没有直接设值的接口</td></tr>
+      <tr><td>上限</td><td>32 个连接、16 个已认证客户端、16 KB 请求头、4 MB hook 请求体、2 MB 缓冲；绑定失败重试 3 次（间隔 2/4/6 s）</td></tr>
+      <tr><td>注册设备</td><td>出现在 Controller 菜单里，名为 <code>Registered/&lt;id&gt;</code>，Automatic 永远不会选它；它的 hold 动作需要用户给过 Trust（<code>trustedDeviceProfiles</code>）。示例脚本：<code>docs/examples/fake-pedal.py</code></td></tr>
+    </tbody></table></div>
+</div></section>
+
+<section class="band alt" id="config"><div class="wrap">
+  <h2>配置：一个 config.json，三个 OS 共用一套 schema</h2>
+  <p>配置文件在 <code>~/Library/Application Support/PowerUp/config.json</code>；Windows 在 <code>%APPDATA%\PowerUp</code>，Linux 在 <code>$XDG_CONFIG_HOME/PowerUp</code>。文件损坏时会被挪到 <code>config.json.bak</code>；格式变更时留一份一次性的 <code>config.pre-profiles.json</code>。核心读写 config.json 的字节与 Swift 的 JSONEncoder/JSONDecoder 完全一致，所以 Mac 用户的映射文件拿到 Windows 上可以直接用。</p>
+  <div class="grid3" style="margin-top:14px">
+    <div class="card"><h3>会话</h3><ul><li><code>projectDir</code>、<code>recentProjectDirs</code>（最多 8 个）</li><li><code>model</code> “default”、<code>modelCycle</code></li><li><code>effort</code> “default”</li><li><code>permissionMode</code> “acceptEdits”</li><li><code>sessionIDsByProject</code>：resume 失败只重试一次</li><li><code>harnessKind</code> “claude” | “acp”；<code>acpAgent</code> “opencode”</li></ul></div>
+    <div class="card"><h3>语音与反馈</h3><ul><li><code>localeID</code> “en-US”、<code>onDeviceRecognition</code> false</li><li><code>ttsRate</code> 0.5、<code>ttsVoiceID</code></li><li><code>maxSpokenChars</code> 1500（0 表示不限）</li><li><code>speakSummaries</code> false、<code>summaryModel</code> “haiku”（30 s 超时，回复不少于 350 字符时才生成摘要）</li><li><code>hapticsEnabled</code>、<code>lightEnabled</code> true</li></ul></div>
+    <div class="card"><h3>设备与远程</h3><ul><li>槽位：<code>controllerDeviceID</code>（缺省为 Automatic）、<code>audioInputUID</code>、<code>audioOutputUID</code></li><li><code>deviceMappings</code>、<code>controllerProfiles</code>、<code>disabledPlugins</code></li><li><code>keyboardKeysEnabled</code>、<code>mediaKeysEnabled</code> false</li><li><code>controlMode</code> “builtin”、<code>remoteTargetKind</code> “cmux”</li><li><code>listenerPort</code> 48738、<code>listenerToken</code></li><li><code>claudeConfigDir</code>（ADR 0018）</li></ul></div>
+  </div>
+  <p class="sub" style="margin-top:12px">transcript 按项目存成 JSONL，文件名是 <code>&lt;slug≤40&gt;-&lt;SHA-256 前 12 位&gt;.jsonl</code>，最多保留 2000 条，打开时恢复 200 条。活动流只放在内存里，保留最近 20 条，从不落盘，也从不广播。</p>
+</div></section>
+
+<section class="band" id="tests"><div class="wrap">
+  <h2>测试与夹具：两种语言读同一批 JSON</h2>
+  <p>阶段 1 先把四块零测试区域录成 characterization 夹具，阶段 2 每搬一块逻辑进核心，都要用这些夹具验收。<code>Tests/Fixtures/</code> 下的文件由 XCTest 和 <code>cargo test</code> 原地读取，从不复制。两边的加载器都拒绝未知键，夹具目录为空时 CI 直接失败。</p>
+  <div class="grid2" style="margin-top:12px">
+    <div class="card"><h3>各套件的测试数</h3><div class="bars">
+      <div class="bar"><span>PowerUpTests</span><span class="t"><i class="hi" style="width:100%"></i></span><b>819</b></div>
+      <div class="bar"><span>core（src+tests）</span><span class="t"><i style="width:53%"></i></span><b>435</b></div>
+      <div class="bar"><span>powerup-app</span><span class="t"><i style="width:33%"></i></span><b>267</b></div>
+      <div class="bar"><span>platform-windows</span><span class="t"><i style="width:11%"></i></span><b>93</b></div>
+      <div class="bar"><span>JS ui-tests</span><span class="t"><i style="width:10%"></i></span><b>81</b></div>
+      <div class="bar"><span>platform-linux</span><span class="t"><i style="width:10%"></i></span><b>80</b></div>
+      <div class="bar"><span>core-ffi</span><span class="t"><i style="width:7%"></i></span><b>59</b></div>
+      <div class="bar"><span>PowerUpCoreTests</span><span class="t"><i class="hi" style="width:5%"></i></span><b>43</b></div>
+    </div><p class="sub" style="margin-top:10px">浅蓝是 Swift（数 <code>func test</code>），深蓝是 Rust（数 <code>#[test]</code>）和 JS（数 <code>test(…)</code>）。</p></div>
+    <div class="card"><h3>各目录的夹具文件数</h3><div class="bars">
+      <div class="bar"><span>session/</span><span class="t"><i style="width:100%"></i></span><b>64</b></div>
+      <div class="bar"><span>listener/</span><span class="t"><i style="width:38%"></i></span><b>24</b></div>
+      <div class="bar"><span>view/</span><span class="t"><i style="width:39%"></i></span><b>25</b></div>
+      <div class="bar"><span>device/</span><span class="t"><i style="width:33%"></i></span><b>21</b></div>
+      <div class="bar"><span>harness/</span><span class="t"><i style="width:19%"></i></span><b>12</b></div>
+      <div class="bar"><span>mapping/</span><span class="t"><i style="width:14%"></i></span><b>9</b></div>
+      <div class="bar"><span>speech/</span><span class="t"><i style="width:13%"></i></span><b>8</b></div>
+      <div class="bar"><span>protocol/</span><span class="t"><i style="width:11%"></i></span><b>7</b></div>
+      <div class="bar"><span>text-safety/</span><span class="t"><i style="width:9%"></i></span><b>6</b></div>
+      <div class="bar"><span>hooks/</span><span class="t"><i style="width:8%"></i></span><b>5</b></div>
+      <div class="bar"><span>status · transcript</span><span class="t"><i style="width:6%"></i></span><b>4 · 4</b></div>
+      <div class="bar"><span>config · linux</span><span class="t"><i style="width:2%"></i></span><b>1 · 1</b></div>
+    </div></div>
+  </div>
+  <h3>夹具锁定了什么</h3>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>目录</th><th>内容</th><th>从哪一块起由核心读取</th></tr></thead>
+    <tbody>
+      <tr><td>session/</td><td>会话场景：破坏性请求要按两次批准；effort 重启时带 resume；resume 失败只重试一次；ultracode 前缀只在 max effort 出现；远程 turn 的 15 分钟过期和 30 分钟遗忘焦点</td><td>2.3</td></tr>
+      <tr><td>listener/</td><td>hook POST 的格式要求、<code>Expect: 100-continue</code>、大小上限、4001/4003 关闭码、拒绝浏览器 Origin、客户端上限、空闲期限、绑定重试</td><td>2.6</td></tr>
+      <tr><td>mapping/ · device/</td><td>Action 的形状（<code>{"approve":{}}</code>、<code>{"sendPrompt":{"_0":"…"}}</code>）、默认映射、profile 匹配、hold 规则、槽位选择、示意图</td><td>2.2</td></tr>
+      <tr><td>harness/</td><td>Claude 的 stdout/stdin 行和 argv；ACP 的 agent 行、环境变量清洗和权限选择；破坏性请求的模式；<code>acp-mock-agent.py</code></td><td>2.3 / 2.4</td></tr>
+      <tr><td>config · transcript · hooks · text-safety · speech</td><td>配置往返、JSONL、hooks 合并、换行压平与 cmux 分段、口语文本与语言判定</td><td>2.5</td></tr>
+      <tr><td>protocol/ · status/</td><td>消息、intent 名称表、握手、accept key、帧；状态优先级与灯色</td><td>2.6 / 2.3</td></tr>
+      <tr><td>view/ · linux/</td><td>macOS 的 <code>ViewLogic</code> 和 Tauri 的 <code>view.js</code> 共用的视图规则；Linux 能力探测矩阵</td><td>不归核心读取</td></tr>
+    </tbody></table></div>
+  <h3>测试缝（不碰真实环境）</h3>
+  <p><code>AppStateTestEnvironment.makeAppState(...)</code> 以 <code>sideEffects: []</code> 构造 AppState：配置和 settings 都放在沙盒里，用 <code>FakeHarnessAdapter</code>、<code>ManualRemoteTurnClock</code>、<code>RecordingInjector</code>、<code>ScriptedSpeechEngine</code>。等待用 <code>settle(until:)</code>，不用 sleep。<code>HermeticStorageTests</code> 会扫描测试源码，发现存储 override 被重置为 nil 就报错。<code>ClaudeFakeCLITests</code> 会自己写一个假的 CLI 脚本。<code>ProtocolServerTests</code> 只在随机的非默认端口上监听。</p>
+</div></section>
+
+<section class="band alt" id="docs"><div class="wrap">
+  <h2>文档体系：每份文档各管一件事</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>文件</th><th class="n">行</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>DESIGN.md</code></td><td class="n">12,007</td><td>有约束力的实现合同：跨模块签名、实测过的 CLI 协议、默认行为，外加 75 个附录（编号高的附录覆盖编号低的）</td></tr>
+      <tr><td><code>CONTEXT.md</code></td><td class="n">254</td><td>词汇表：Device、Controller、Slot、Profile、Intent、Action、Hold、Core、Platform adapter、Effect……每个词都附有“避免使用”的近义词</td></tr>
+      <tr><td><code>DEVELOPMENT.md</code></td><td class="n">436</td><td>远景路线图：任意设备 × 任意 harness × 任意 OS；M1–M6 里程碑；工作流 WS-A…WS-I；待定决策与风险</td></tr>
+      <tr><td><code>PLAN-any-device-any-os.md</code></td><td class="n">251</td><td>中文的分阶段落地计划（2026-09-17 修订）：“改而不重写”，核心做成库</td></tr>
+      <tr><td><code>PORTING-LEDGER.md</code></td><td class="n">490</td><td>456 条 hidden knowledge，每条记录处置方式（test、doc-comment 或 N/A）；CI 发现 todo 就失败</td></tr>
+      <tr><td><code>CONTRIBUTING.md</code> · <code>AGENTS.md</code></td><td class="n">416 · 383</td><td>构建、测试和 PR 规则，后者是给 AI 编码 agent 的同一套规则</td></tr>
+      <tr><td><code>README.md</code> + zh-CN + ja</td><td class="n">103</td><td>简短首页，英文版为准，中日两版同步翻译</td></tr>
+    </tbody></table></div>
+  <h3>用户指南（<code>docs/</code>）</h3>
+  <ul class="cols">
+    <li><b>getting-started</b>：要求 macOS 14+、已登录的 <code>claude</code>、完整的 Xcode 和 rustup；必须以 bundle 方式启动</li>
+    <li><b>getting-started-windows / -linux</b>：SmartScreen 放行；whisper-cli 与模型（base 约 150 MB，small 约 490 MB）；udev 规则</li>
+    <li><b>windows-linux</b>：14 种会话类型的探测矩阵；构建方法；Ctrl 代替 ⌘</li>
+    <li><b>parity</b>：macOS 与 Tauri 版的逐条差异，以及 CJK 输入法检查清单</li>
+    <li><b>controls</b>：三种布局的映射、各项循环、灯条、Test mode、自己录制的键盘快捷键</li>
+    <li><b>devices</b>：三个槽位、五个内置 profile 加 Keyboard 设备、注册设备、插件列表</li>
+    <li><b>profiles</b>：profile 文件格式 v1、<code>match</code>/<code>element</code>、<code>profile-schema.json</code></li>
+    <li><b>voice</b>：识别语言、按语言选音色、摘要、输出设备回退</li>
+    <li><b>harnesses</b>：ACP agent、✕ 表示允许一次、破坏性请求按两次、ACP 的限制</li>
+    <li><b>remote-control</b>：各 OS 的远程目标、hooks 安装、Accessibility 与稳定签名</li>
+    <li><b>configuration</b>：配置键、会话 resume、费用显示（<code>total_cost_usd</code>，只是估算）</li>
+    <li><b>protocol</b>：PowerUp 协议 v1 规范</li>
+    <li><b>privacy</b>：没有遥测和账号；语音默认在本地处理；提示词只发给 Anthropic</li>
+    <li><b>troubleshooting</b>、<b>community-testing</b>：排障，以及给社区测试者的设备检查清单</li>
+  </ul>
+</div></section>
+
+<section class="band" id="adr"><div class="wrap">
+  <h2>20 个 ADR：决策和它们的去留</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>#</th><th>决策</th><th>状态</th></tr></thead>
+    <tbody>
+      <tr><td>0001</td><td>用 Nygard 格式记录架构决策；改动合同或路线图的 PR 必须附带 ADR</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0002</td><td>采用 Apache-2.0 许可；GPL 引擎只能作为可选子进程，永不链接</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0003</td><td>协议用 WebSocket + JSON，hello 携带 token 认证，拒绝 Origin</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0004</td><td>harness 以 ACP 优先，用能力标志让功能如实降级</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0005</td><td>Claude 继续用手写的 stream-json；Agent SDK 推迟</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0006</td><td>设备模型用可序列化的 profile，事件形如 (profileId, controlId, phase)</td><td><span class="tag ok">接受</span> 被 0013 修正</td></tr>
+      <tr><td>0007</td><td>跨平台栈用 Rust 核心 + Tauri v2，Electron 作兜底</td><td><span class="tag ok">接受</span> 已修订，被 0012 收窄</td></tr>
+      <tr><td>0008</td><td>Swift app 与新版并行运行，直到功能对齐</td><td><span class="tag sup">被 0012 取代</span></td></tr>
+      <tr><td>0009</td><td>Wayland 先用 portal，uinput 需用户同意，引导用户去用 cmux</td><td><span class="tag wait">提议</span></td></tr>
+      <tr><td>0010</td><td>远程监听器的 TLS 与证书信任（手机路线）</td><td><span class="tag wait">暂缓</span></td></tr>
+      <tr><td>0011</td><td>各 OS 的语音默认方案：Mac 用 Apple；Win/Linux 用 whisper.cpp 子进程</td><td><span class="tag wait">提议</span></td></tr>
+      <tr><td>0012</td><td>一个核心库，每个 OS 一套 UI 和平台适配器，用 uniffi 桥接</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0013</td><td>三个设备槽位，不做跨设备仲裁；第二个 hold 让两个都取消</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0014</td><td>Tauri 的 app 自己充当 hook relay（<code>hook-relay</code>）</td><td><span class="tag ok">接受</span> 第 3、5 点被 0018、0017 取代</td></tr>
+      <tr><td>0015</td><td>主窗口不做聊天：Last reply 卡片 + 活动流</td><td><span class="tag ok">接受</span> 被 0019 修正</td></tr>
+      <tr><td>0016</td><td>profile 文件通过 <code>element</code> 键挂到手柄上；手选优先于匹配，匹配优先于内置</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0017</td><td>Windows/Linux 上的协议客户端与注册设备</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0018</td><td>可选的 Claude Code settings 文件夹 <code>claudeConfigDir</code>；<code>CLAUDE_CONFIG_DIR</code> 只当提示</td><td><span class="tag ok">接受</span></td></tr>
+      <tr><td>0019</td><td>以设备为中心的主窗口：设备 chips、示意图编辑器、设置抽屉分五节</td><td><span class="tag ok">接受</span> 2026-12-24</td></tr>
+      <tr><td>0020</td><td>普通键盘成为一台设备（Keyboard，id <code>shortcuts</code>）：自己录制的快捷键必须带修饰键，只有映射了动作时才从其他 app 截获</td><td><span class="tag ok">接受</span> 被 v2.75 改名修正</td></tr>
+    </tbody></table></div>
+</div></section>
+
+<section class="band alt" id="addenda"><div class="wrap">
+  <h2>DESIGN.md 的 75 个附录：功能是怎样一层层加上去的</h2>
+  <p class="sub">注意：文件里 v2.2 排在 v2.1 前面。下面按主题分组，每组都列全了附录号。</p>
+  <div class="grid2" style="margin-top:12px">
+    <details open><summary>v1.x — macOS 产品成形</summary><ul>
+      <li><b>v1.1</b> 实测的控制协议；cycleModel/Effort/PermissionMode</li>
+      <li><b>v1.2</b> 多语言 TTS；口述到草稿</li>
+      <li><b>v1.3</b> 默认布局；顶部信息栏；图标；实时 chips</li>
+      <li><b>v1.4</b> Remote Control 模式：cmux / 注入 / 监听器 / hooks</li>
+      <li><b>v1.5</b> 输入顺序修复；终端预设；AX 引导</li>
+      <li><b>v1.6</b> transcript 持久化</li>
+      <li><b>v1.7</b> Intent 与 harness 契约；协议服务端；安全不变量</li>
+      <li><b>v1.8</b> 远程模式下口述直接打进目标窗口</li>
+      <li><b>v1.9</b> 识别语言安全；排除 super-compact 音色</li>
+      <li><b>v1.10</b> 按会话追踪远程 turn；SessionEnd</li>
+      <li><b>v1.11</b> 输入框为空时，L1 在远程目标里按 Enter</li>
+      <li><b>v1.12</b> 口语摘要</li>
+    </ul></details>
+    <details open><summary>v2.0–v2.9 — harness、设备模型、槽位</summary><ul>
+      <li><b>v2.0</b> ACP 适配器</li>
+      <li><b>v2.2</b> 心跳、焦点、破坏性请求二次确认、token 计数、Codex</li>
+      <li><b>v2.1</b> Ultra effort；多项目会话</li>
+      <li><b>v2.3</b> 低电量提醒；按能力开启震动和灯条</li>
+      <li><b>v2.4</b> 设备 profile 基础</li>
+      <li><b>v2.5</b> 选择音频设备；朗读按路由输出</li>
+      <li><b>v2.6</b> 键盘与鼠标语音控制</li>
+      <li><b>v2.7</b> <code>Action</code> 改名；三个槽位；两个 hold 时都取消</li>
+      <li><b>v2.8</b> 读回限定在项目文件夹内</li>
+      <li><b>v2.9</b> 空闲灯改成绿色</li>
+    </ul></details>
+    <details><summary>v2.10–v2.18 — 逻辑搬进 Rust 核心</summary><ul>
+      <li><b>v2.10</b> 桥接（2.1）· <b>v2.11</b> 设备层（2.2）</li>
+      <li><b>v2.12</b> Claude 解析器 + 会话机（2.3）</li>
+      <li><b>v2.13</b> ACP 状态机（2.4）</li>
+      <li><b>v2.14</b> 配置、transcript、hooks、文本安全、语音文本（2.5）</li>
+      <li><b>v2.15</b> 协议、帧、监听策略（2.6）</li>
+      <li><b>v2.16 / v2.17</b> ACP 与摘要进程忽略 SIGPIPE</li>
+      <li><b>v2.18</b> macOS 27.2+ 不写灯条</li>
+    </ul></details>
+    <details><summary>v2.19–v2.29 — 新设备与插件</summary><ul>
+      <li><b>v2.19</b> Xbox / 通用手柄 profile · <b>v2.20</b> macOS 为每台手柄选 profile</li>
+      <li><b>v2.21</b> 键盘与媒体键 profile · <b>v2.22</b> F13–F20 · <b>v2.23</b> 媒体键 tap</li>
+      <li><b>v2.24</b> profile 文件与匹配规则 · <b>v2.25</b> 协议 v1</li>
+      <li><b>v2.26</b> 注册设备 · <b>v2.27</b> deviceState + 插件 token</li>
+      <li><b>v2.28</b> 插件清单 · <b>v2.29</b> Settings → Plugins</li>
+    </ul></details>
+    <details><summary>v2.30–v2.51 — Windows 与 Linux</summary><ul>
+      <li><b>v2.30</b> 平台 trait 与 mock · <b>v2.31</b> Windows 手柄 · <b>v2.32</b> SendInput</li>
+      <li><b>v2.33</b> hook relay、回环套接字 · <b>v2.34</b> 进程宿主 · <b>v2.35</b> whisper · <b>v2.36</b> SAPI</li>
+      <li><b>v2.37</b> Tauri 脚手架 · <b>v2.38</b> 输入框与麦克风 · <b>v2.39</b> chips 与横幅 · <b>v2.40</b> 设置</li>
+      <li><b>v2.41</b> 按键编辑器 · <b>v2.42</b> 托盘、CJK、parity</li>
+      <li><b>v2.43</b> Linux 探测与 udev · <b>v2.44</b> 手柄 · <b>v2.45</b> XTEST · <b>v2.46</b> Wayland portal</li>
+      <li><b>v2.47</b> Linux 语音 · <b>v2.48</b> 发布打包 · <b>v2.49</b> 统一的 profile 规则</li>
+      <li><b>v2.50</b> 键盘 profile 走全局快捷键 · <b>v2.51</b> Tauri 插件</li>
+    </ul></details>
+    <details><summary>v2.52–v2.75 — 补齐功能与新界面</summary><ul>
+      <li><b>v2.52</b> ACP 在 Tauri 上不可用（被 v2.67 取代）· <b>v2.53</b> 电平表、测试音、配对</li>
+      <li><b>v2.54</b> 示意图 · <b>v2.55</b> Test mode · <b>v2.56</b> Tauri 远程控制 · <b>v2.57</b> 活动流</li>
+      <li><b>v2.58</b> Tauri hooks 读回 · <b>v2.59</b> 主窗口不做聊天 · <b>v2.60</b> Profiles 文件夹</li>
+      <li><b>v2.61</b> 连接时匹配 profile · <b>v2.62</b> 媒体键 · <b>v2.63</b> 协议客户端</li>
+      <li><b>v2.64</b> 电量计、链接、Markdown · <b>v2.65</b> 摘要 · <b>v2.66</b> 输出扬声器</li>
+      <li><b>v2.67</b> Tauri 上的 ACP · <b>v2.68</b> Windows 独占端口 · <b>v2.69</b> Job Object 杀进程树</li>
+      <li><b>v2.70</b> XInput/evdev 电量 · <b>v2.71</b> settings 文件夹 · <b>v2.72</b> 以设备为中心的窗口与 design tokens</li>
+      <li><b>v2.73</b> 手柄示意图改成真实插画 · <b>v2.74</b> 键盘快捷键成为设备 · <b>v2.75</b> 键盘类设备改名为 Macro Pad / Media Remote / Keyboard</li>
+    </ul></details>
+  </div>
+</div></section>
+
+<section class="band" id="roadmap"><div class="wrap">
+  <h2>路线图：阶段 0–4 已交付，阶段 5 暂缓</h2>
+  <ol class="steps" style="margin-top:12px">
+    <li><span><b>阶段 0 — 词汇与合同</b> <span class="tag ok">完成 2026-09-17</span><br>v2.6 提交时有 195 个测试；写好 <code>CONTEXT.md</code>；出了 ADR 0012/0013；完成 DESIGN v2.7。</span></li>
+    <li><span><b>阶段 1 — Mac 稳定化，先补测试</b> <span class="tag ok">完成</span><br>AppState 的测试缝；会话 characterization 夹具；文本安全与语音生命周期测试；把 view 里的逻辑挪出来；跑了 spike S1/S4/S5/S6/S7。</span></li>
+    <li><span><b>阶段 2 — 逻辑搬进 powerup-core</b> <span class="tag ok">完成</span><br>分六块合入：2.1 桥接 → 2.2 设备层 → 2.3 Claude 与会话 → 2.4 ACP → 2.5 配置/transcript/hooks/文本/语音 → 2.6 协议与监听；同时建了 <code>PORTING-LEDGER.md</code>。Mac 用户没有感知到任何变化。</span></li>
+    <li><span><b>阶段 3 — Windows + Linux，一套 Tauri</b> <span class="tag ok">预览版已发</span><br>3.1 Windows 适配器 → 3.2 Tauri 界面 → 3.3 Linux（探测、手柄、X11、Wayland、语音）→ 3.4 发布、指南、README。</span></li>
+    <li><span><b>阶段 4 — 新设备与插件列表</b> <span class="tag ok">完成</span><br>Xbox 与通用手柄 profile；键盘与媒体键；profile 文件；协议注册设备；插件清单。之后的工作是 ADR 0014–0020 和 issue #254–#303，已全部合入 main。</span></li>
+    <li><span><b>阶段 5 — 长尾</b> <span class="tag wait">暂缓</span><br>唤醒词（openWakeWord）、Kokoro TTS、代码词汇偏置（#22）、槽位“套装”、可安装的插件包、手机遥控（ADR 0010）。</span></li>
+  </ol>
+  <div class="grid2" style="margin-top:18px">
+    <div class="card"><h3>明确不做</h3><ul><li>守护进程、headless 模式或命令行前端（任何 OS 都不做）</li><li>用 Rust 绑定 Apple 框架；Swift-everywhere</li><li>跨设备的 hold 仲裁</li><li>手机 app（happy、Omnara 已经占了这块）；编辑器内的结构化语音编辑（Talon 的领地）</li><li>又一个终端或多路复用器；插件市场</li><li>Wayland 完全对齐</li></ul></div>
+    <div class="card"><h3>定位与风险</h3><p>市场空白在三者的组合：<b>手机以外的实体设备</b>（并能双向反馈状态）、<b>不绑定某个 harness</b>、<b>跨平台</b>。最大的风险是 Anthropic 自己吸收语音和远程功能（2026-03 推出的 <code>/voice</code> 和 Remote Control），其次是非官方协议漂移、Wayland、GPL 传染，以及单人维护者倦怠。</p></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="rules"><div class="wrap">
+  <h2>工程规则：硬约束与测试护栏</h2>
+  <div class="codehead"><h3>常用命令</h3><button class="copy" type="button" id="copy-cmd" data-for="cmd-code">复制</button></div>
+<pre><code id="cmd-code">./scripts/build-core.sh debug   # Rust 核心桥接；首次构建和每次改 rust/ 之后都要跑
+swift build && swift test       # 单元测试，不需要硬件
+./scripts/build.sh              # release → build/PowerUp.app（组装并签名）
+open build/PowerUp.app          # 必须以 bundle 方式启动，TCC 权限跟着 bundle 走
+(cd rust && cargo test && cargo clippy --all-targets -- -D warnings)
+(cd rust && cargo build -p powerup-app)        # Tauri app 不在 default-members 里
+(cd rust/powerup-app && node --test "ui-tests/*.test.js")
+python3 scripts/third-party-licenses.py        # 重新生成 THIRD-PARTY-LICENSES.md</code></pre>
+  <div class="grid3" style="margin-top:16px">
+    <div class="card"><h3>硬约束</h3><ul><li>只用 Swift 5.9，API 不超过 macOS 14.2 SDK；统一用 <code>ObservableObject</code> + <code>@Published</code>，不用 <code>@Observable</code></li><li>每个服务都是 <code>@MainActor</code>，后台工作先切回主 actor</li><li>不对运行时可能为空的值强制解包；JSON 防御式解析，未知字段一律忽略</li><li>不引入任何第三方依赖</li><li>bundle ID <code>com.powerup.claudepad</code> 永不改</li></ul></div>
+    <div class="card"><h3>测试护栏</h3><ul><li>不往真实的 cmux 工作区 <code>send</code></li><li>不改真实的 <code>~/.claude/settings.json</code>，改用注入的 <code>settingsURL</code></li><li>不连接用户正在运行的 PowerUp 或它的端口</li><li>不启动真实的 <code>claude</code>、ACP agent 或 npx bridge</li><li>改动编排逻辑必须附带一个不改就会失败的测试</li></ul></div>
+    <div class="card"><h3>PR 与核心规则</h3><ul><li>每个 commit 都要 DCO 签名（<code>git commit -s</code>）</li><li>功能改动要同步更新对应的 <code>docs/</code> 指南；README 要同步更新中文和日文版</li><li>偏离 DESIGN.md 必须在 PR 里写明；架构决策要写 ADR</li><li>移植过来的规则在 fixture 的 <code>verifiedBy</code> 里加上 <code>"rust"</code></li><li>依赖只允许宽松许可证（cargo-deny）；GPL 只能以子进程形式使用</li></ul></div>
+  </div>
+  <h3>不变量（v1.7 起具有约束力）</h3>
+  <p>任何输入源都不能把权限设成 <code>bypassPermissions</code>。无法识别的线上输入要么回应、要么忽略，绝不执行一半。扩充协议词汇必须经过评审。从线上来的语音采集 intent 会被丢弃两次。核心失败时不产生任何动作：不打原始文本，不念原始 markdown，不碰用户文件，监听器失败时一律拒绝连接。</p>
+</div></section>
+
+<section class="band" id="ci"><div class="wrap">
+  <h2>CI 与发布：三个 OS，五道闸</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Job</th><th>Runner</th><th>做什么</th></tr></thead>
+    <tbody>
+      <tr><td><code>ci.yml</code> test</td><td>macos-15</td><td>构建 Rust 桥接 → 检查 12 个夹具目录非空 → <code>swift build</code> / <code>swift test</code> → <code>build.sh</code> → 检查 bundle（plist、codesign、图标、桥接符号）</td></tr>
+      <tr><td><code>ci.yml</code> rust</td><td>macos-15 · windows-2025 · ubuntu-24.04</td><td>fmt、检查没有 profile 用 panic=abort、clippy -D warnings、<code>cargo test --locked</code>；Windows 跑 <code>powerup-dev</code>，Linux 跑能力探测并用 XTEST 往 xterm 打字</td></tr>
+      <tr><td><code>ci.yml</code> app</td><td>同上三平台</td><td>Tauri app 的 lint 与测试，加上 <code>node --test</code> 视图规则</td></tr>
+      <tr><td><code>ci.yml</code> rust-licenses · porting-ledger</td><td>ubuntu-24.04</td><td>cargo-deny 检查许可证、禁用项和来源；THIRD-PARTY-LICENSES 是否最新；账本里 grep 到 <code>todo</code> 就失败</td></tr>
+      <tr><td><code>dco.yml</code></td><td>ubuntu-latest</td><td>每个非 merge commit 都必须有 <code>Signed-off-by:</code></td></tr>
+      <tr><td><code>release.yml</code></td><td>macos-15 · windows-2025 · ubuntu-22.04</td><td>打 <code>v*</code> tag 时产出 Mac zip（ad-hoc 签名，公证步骤先注释掉）、Windows zip、AppImage + deb，每个文件附 <code>.sha256</code></td></tr>
+    </tbody></table></div>
+  <p class="sub" style="margin-top:12px">Linux 包会附带 udev 规则（<code>70-powerup-controllers.rules</code> 和可选的 <code>71-powerup-uinput.rules</code>），但 <code>postinst.sh</code> 只打印安装方法，从不自动安装。<code>scripts/setup-signing.sh</code> 会建一个稳定的自签名身份，让 Accessibility 授权在重新构建后依然有效。</p>
+</div></section>
+
+<section class="band alt" id="now"><div class="wrap">
+  <h2>现状与缺口：哪些还没做完</h2>
+  <div class="grid2" style="margin-top:12px">
+    <div>
+      <h3 style="margin-top:0">提交节奏</h3>
+      <div class="bars">
+        <div class="bar"><span>2026-08</span><span class="t"><i style="width:12%"></i></span><b>35</b></div>
+        <div class="bar"><span>2026-09</span><span class="t"><i style="width:1%"></i></span><b>2</b></div>
+        <div class="bar"><span>2026-10</span><span class="t"><i style="width:44%"></i></span><b>132</b></div>
+        <div class="bar"><span>2026-11</span><span class="t"><i style="width:0%"></i></span><b>0</b></div>
+        <div class="bar"><span>2026-12</span><span class="t"><i class="hi" style="width:100%"></i></span><b>298</b></div>
+      </div>
+      <p class="sub" style="margin-top:10px">提交是一阵一阵集中出现的。2026-12-28 把管理界面这一整串 26 个 PR（#260–#304）按顺序合进了 main：设备中心主窗口（ADR 0019）、手柄插画、键盘快捷键设备（ADR 0020）和设备改名都在里面。目前没有未合并的 PR。</p>
+      <h3>spike 结论</h3>
+      <ul>
+        <li><b>S1</b> macOS 灯条 <span class="tag no">NO-GO</span>：27.2 上蓝牙和 USB 都写不进去；自适应扳机和震动无法判断</li>
+        <li><b>S4</b> Windows 手柄栈 <span class="tag wait">待硬件</span>：只通过了 <code>cargo check</code></li>
+        <li><b>S5</b> Windows 语音对比 <span class="tag wait">待硬件</span>：脚本只用 mock 测过</li>
+        <li><b>S6</b> 原生 Windows 上的 Claude Code <span class="tag wait">待硬件</span>：阶段 3 照样发了；检查项挪到了 <code>windows-hardware-checklist.md</code></li>
+        <li><b>S7</b> Swift 在 Linux 上编译 <span class="tag ok">完成</span>：26 个文件里 2 个原样编译通过（仅供参考）</li>
+      </ul>
+    </div>
+    <div class="warnbox">
+      <h3>读仓库时发现的问题</h3>
+      <ul>
+        <li><b>账本里有 3 个缺口</b>：HK-281（macOS 上摘要的 <code>cancel()</code> 不杀进程）、HK-370（effort chip 标签没有绑定 <code>effortDisplayName</code>）、HK-371（ToolRow 分隔符没有绑定工具行格式）。</li>
+        <li><b>DEVELOPMENT.md §1</b> 还写着“今天是 v1.5、约 8,400 行、66+ 测试、只支持 macOS”，已经过时。§4 的 M3 也还写着 Codex 原生适配器（#9）和费用统一（#12）没做完。</li>
+        <li><b>spike README</b> 的状态表里 S1 还是 PENDING，但 S1 的记录已经是 NO-GO。</li>
+        <li><b>PLAN</b> 只把阶段 0 标成完成，后面阶段的状态要看 git 历史里合并的 <code>stage-*</code> 分支。</li>
+        <li>仓库根目录有被 gitignore 的临时文件：<code>doublecheck-*.md</code> 和空目录 <code>g/</code>，它们不属于仓库内容。</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p>本页根据合并后的 main（<code>ba891f6</code>，2026-12-28）生成：通读了 DESIGN.md 全文、所有 Swift 和 Rust 源码的结构、测试与夹具、docs/ 全部指南、20 个 ADR、计划、账本和 CI 配置。行数和测试数来自 <code>wc -l</code> 与 grep 计数。DESIGN.md 才是有约束力的合同；本页内容与它冲突时，以 DESIGN.md 为准。文件位置：<code>docs/repo-overview.html</code>。</p>
+</div></footer>
+
+<script>
+{
+  const root = document.documentElement;
+  const txt = document.getElementById('lbtext');
+  const btns = document.querySelectorAll('.states button');
+  btns.forEach(b => b.addEventListener('click', () => {
+    root.style.setProperty('--lb', b.dataset.c);
+    txt.textContent = b.dataset.t;
+    btns.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+    const el = document.getElementById(b.dataset.for);
+    const label = b.textContent;
+    try { await navigator.clipboard.writeText(el.textContent); b.textContent = '已复制'; }
+    catch (e) { b.textContent = '复制失败，请手动选择'; }
+    setTimeout(() => { b.textContent = label; }, 1600);
+  }));
+}
+</script>
+</body>
+</html>
