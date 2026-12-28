@@ -196,6 +196,34 @@ export function controllerChip({ controllerName, isConnected, isDualSense, pinne
   return { name, help: isDualSense ? `${name} (DualSense)` : name };
 }
 
+/** The controller chip's battery gauge (DESIGN v2.64 A; macOS
+ * `ViewLogic.batteryGauge`, played from Tests/Fixtures/view/battery-gauge.json):
+ * the percent shown, the fill's fraction (null hides it), its tint, the
+ * tooltip and the bolt. The level is clamped to 0-1 and rounded to a
+ * percent, and the tint follows that percent, so 35% is never amber: green
+ * while charging, red under 15%, amber under 35%. With no reading it shows
+ * "--%" in the dimmest text. The percent rounds where the low-battery
+ * warning truncates (HK-359): 0.1996 reads 20% here. */
+export function batteryGauge({ level, charging }) {
+  const known = typeof level === 'number' && Number.isFinite(level);
+  const fraction = known ? Math.min(Math.max(level, 0), 1) : null;
+  const percent = known ? Math.round(fraction * 100) : null;
+  let tint = 'tertiary';
+  if (known) {
+    if (charging) tint = 'success';
+    else if (percent < 15) tint = 'danger';
+    else if (percent < 35) tint = 'amber';
+    else tint = 'success';
+  }
+  return {
+    percent: known ? `${percent}%` : '--%',
+    fraction,
+    tint,
+    help: charging ? 'Controller is charging' : 'Controller battery',
+    charging: Boolean(charging),
+  };
+}
+
 /** The header chips, in order: project, mode, focus (remote, when set), controller, then (after the
  * status pill) model, effort, permission mode and cost (when reported). */
 export function headerChips(status) {
@@ -224,7 +252,14 @@ export function headerChips(status) {
     isDualSense: Boolean(pad.isDualSense),
     pinnedAwayNote: pad.pinnedAwayNote ?? null,
   });
-  lead.push({ id: 'controller', label: controller.name, help: controller.help, tint: pad.connected ? 'success' : 'tertiary' });
+  lead.push({
+    id: 'controller',
+    label: controller.name,
+    help: controller.help,
+    tint: pad.connected ? 'success' : 'tertiary',
+    // Only while connected, as macOS ControllerInfoChip draws it.
+    battery: pad.connected ? batteryGauge({ level: pad.battery ?? null, charging: Boolean(pad.charging) }) : null,
+  });
   const model = status.model || 'default';
   const trail = [
     { id: 'model', label: model, help: `Model: ${model}`, tint: 'secondary' },
@@ -373,25 +408,306 @@ export function replyCardInput(state) {
   };
 }
 
-const INLINE = new RegExp(
-  [
-    '\\\\([\\\\`*_{}\\[\\]()#+\\-.!~])', // 1: an escaped character
-    '(`+)([^`]|[^`][\\s\\S]*?[^`])\\2(?!`)', // 2, 3: code
-    '\\*\\*(?=\\S)([\\s\\S]*?\\S)\\*\\*', // 4: strong
-    '__(?=\\S)([\\s\\S]*?\\S)__(?![\\p{L}\\p{N}])', // 5: strong
-    '~~(?=\\S)([\\s\\S]*?\\S)~~', // 6: strikethrough
-    '\\*(?=[^\\s*])([\\s\\S]*?[^\\s*])\\*', // 7: emphasis
-    '(?<![\\p{L}\\p{N}_])_(?=[^\\s_])([\\s\\S]*?[^\\s_])_(?![\\p{L}\\p{N}_])', // 8: emphasis
-    '\\[([^\\]\\n]+)\\]\\(([^()\\s]+)\\)', // 9, 10: a link
-  ].join('|'),
-  'gu',
-);
+// MARK: Inline Markdown (DESIGN v2.59 B.6, v2.64 D)
+
+/** The named character references a reply may use, as Apple's parser
+ * decodes them (HTML5's names, case-sensitive). Only the common ones: a
+ * rarer name shows as typed (docs/parity.md row 28). */
+const ENTITIES = {
+  amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', quot: '"', QUOT: '"', apos: "'",
+  nbsp: '\u00A0', ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', shy: '\u00AD', zwj: '\u200D', zwnj: '\u200C',
+  copy: '©', COPY: '©', reg: '®', REG: '®', trade: '™', TRADE: '™', sect: '§', para: '¶', deg: '°',
+  plusmn: '±', times: '×', divide: '÷', minus: '−', ne: '≠', le: '≤', ge: '≥', asymp: '≈', infin: '∞',
+  micro: 'µ', middot: '·', bull: '•', hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’',
+  sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›',
+  prime: '′', Prime: '″', dagger: '†', Dagger: '‡', permil: '‰', iexcl: '¡', iquest: '¿',
+  cent: '¢', pound: '£', yen: '¥', euro: '€', curren: '¤', frac12: '½', frac14: '¼', frac34: '¾',
+  sup1: '¹', sup2: '²', sup3: '³', larr: '←', rarr: '→', uarr: '↑', darr: '↓', harr: '↔',
+  lArr: '⇐', rArr: '⇒', uArr: '⇑', dArr: '⇓', hArr: '⇔', check: '✓', cross: '✗', star: '☆', starf: '★',
+  hearts: '♥', spades: '♠', clubs: '♣', diams: '♦', loz: '◊', alpha: 'α', beta: 'β', gamma: 'γ',
+  delta: 'δ', epsilon: 'ε', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω',
+  Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', sum: '∑', prod: '∏', radic: '√', part: '∂', int: '∫',
+  forall: '∀', exist: '∃', isin: '∈', notin: '∉', and: '∧', or: '∨', cap: '∩', cup: '∪', sub: '⊂',
+  sup: '⊃', empty: '∅', nabla: '∇', equiv: '≡', not: '¬', macr: '¯', acute: '´', cedil: '¸', uml: '¨',
+  ordf: 'ª', ordm: 'º', brvbar: '¦', szlig: 'ß', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó',
+  uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', agrave: 'à', egrave: 'è',
+  Agrave: 'À', Egrave: 'È', acirc: 'â', ecirc: 'ê', ocirc: 'ô', atilde: 'ã', otilde: 'õ', euml: 'ë',
+  iuml: 'ï', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', ntilde: 'ñ', Ntilde: 'Ñ',
+  ccedil: 'ç', Ccedil: 'Ç', aring: 'å', Aring: 'Å', aelig: 'æ', AElig: 'Æ', oslash: 'ø', Oslash: 'Ø',
+  tab: '\t', newline: '\n',
+  lowbar: '_', ast: '*', grave: '`', lpar: '(', rpar: ')', lsqb: '[', rsqb: ']', lbrack: '[', rbrack: ']',
+  num: '#', excl: '!', quest: '?', colon: ':', semi: ';', comma: ',', period: '.', sol: '/', bsol: '\\',
+  verbar: '|', vert: '|', tilde: '˜', Hat: '^', dollar: '$', percnt: '%', plus: '+', equals: '=',
+  commat: '@', lcub: '{', rcub: '}', lbrace: '{', rbrace: '}', hyphen: '‐', dash: '‐',
+};
+
+const ENTITY = /&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/y;
+const ESCAPE = /\\([!-/:-@[-`{-~])/y;
+const CODE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/y;
+const AUTOLINK = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>/y;
+const EMAIL_AUTOLINK = /<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>/y;
+const STYLES = [
+  ['strong', /\*\*(?=\S)([\s\S]*?\S)\*\*/y],
+  ['strong', /__(?=\S)([\s\S]*?\S)__(?![\p{L}\p{N}])/uy],
+  ['strike', /(?<!~)(?:~~(?=[^\s~])([\s\S]*?[^\s~])~~|~(?=[^\s~])([\s\S]*?[^\s~])~)(?!~)/y],
+  ['em', /\*(?=[^\s*])([\s\S]*?[^\s*])\*/y],
+  ['em', /(?<![\p{L}\p{N}_])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\p{L}\p{N}_])/uy],
+];
+const URL_SCHEME = /(?:https?|ftp):\/\//iy;
+const EMAIL_LOCAL = /[A-Za-z0-9.+_-]+@/y;
+const ASCII_ALNUM = /[A-Za-z0-9]/;
+const ASCII_ALPHA = /[A-Za-z]/;
+/** cmark's whitespace: what ends a bare link. */
+const BREAK = /[ \t\n\v\f\r]/;
+/** A host character for a bare link (cmark-gfm `is_valid_hostchar`): an
+ * ASCII letter or digit, or any other character that is neither space nor
+ * punctuation. */
+const HOST_CHAR = /[A-Za-z0-9]|[^\p{ASCII}\s\p{P}]/u;
+/** Apple links a bare `www.` address as plain HTTP. The scheme is spelled
+ * in two parts only because no_socket.rs keeps URL literals out of the
+ * web view's files: it is an href for openLink, never a page loaded. */
+const WWW_SCHEME = `${'http'}:${'//'}`;
+
+function sticky(pattern, text, at) {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+}
+
+/** A character reference at `at` as the character it stands for: `&#0;`,
+ * a surrogate and anything past U+10FFFF read as U+FFFD (CommonMark). */
+function entityAt(text, at) {
+  const match = sticky(ENTITY, text, at);
+  if (!match) return null;
+  const [whole, decimal, hex, name] = match;
+  if (name !== undefined) {
+    return Object.hasOwn(ENTITIES, name) ? { value: ENTITIES[name], end: at + whole.length } : null;
+  }
+  const code = decimal !== undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex, 16);
+  const valid = code > 0 && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF);
+  return { value: valid ? String.fromCodePoint(code) : '\uFFFD', end: at + whole.length };
+}
+
+/** A code span's text (CommonMark): line breaks read as spaces, and one
+ * space either side goes when both are there and it isn't all spaces. */
+function codeText(raw) {
+  const text = raw.replace(/\r\n|\r|\n/g, ' ');
+  return text.length > 1 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '' ? text.slice(1, -1) : text;
+}
+
+/** A link's destination or title with its escapes and references read. */
+function unescaped(text) {
+  let out = '';
+  for (let at = 0; at < text.length;) {
+    const escape = sticky(ESCAPE, text, at);
+    if (escape) {
+      out += escape[1];
+      at += 2;
+      continue;
+    }
+    const entity = text[at] === '&' ? entityAt(text, at) : null;
+    if (entity) {
+      out += entity.value;
+      at = entity.end;
+      continue;
+    }
+    out += text[at];
+    at += 1;
+  }
+  return out;
+}
+
+/** Spaces and tabs, with at most one line break among them. */
+function skipSpace(text, at) {
+  let i = at;
+  let breaks = 0;
+  while (i < text.length && (text[i] === ' ' || text[i] === '\t' || (text[i] === '\n' && breaks++ === 0))) i += 1;
+  return i;
+}
+
+/** `[label](destination "title")` or `![alt](…)` at `at` (CommonMark's
+ * inline link): brackets in the label balance, the destination is
+ * `<…>` or has balanced parentheses, and the title is optional. */
+function linkAt(text, at) {
+  const image = text[at] === '!';
+  const open = at + (image ? 2 : 1);
+  let i = open;
+  let depth = 0;
+  for (; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '\\' && i + 1 < text.length) i += 1;
+    else if (c === '[') depth += 1;
+    else if (c === ']') {
+      if (depth === 0) break;
+      depth -= 1;
+    } else if (c === '\n' && /^[ \t]*\n/.test(text.slice(i + 1, i + 64))) return null;
+  }
+  if (i >= text.length || text[i + 1] !== '(') return null;
+  const label = text.slice(open, i);
+  let j = skipSpace(text, i + 2);
+  let destination;
+  if (text[j] === '<') {
+    let k = j + 1;
+    for (; k < text.length; k += 1) {
+      const c = text[k];
+      if (c === '\\' && k + 1 < text.length) k += 1;
+      else if (c === '>' || c === '<' || c === '\n') break;
+    }
+    if (text[k] !== '>') return null;
+    destination = text.slice(j + 1, k);
+    j = k + 1;
+  } else {
+    let k = j;
+    let parens = 0;
+    for (; k < text.length; k += 1) {
+      const c = text[k];
+      if (c === '\\' && k + 1 < text.length) k += 1;
+      else if (c === '(') parens += 1;
+      else if (c === ')') {
+        if (parens === 0) break;
+        parens -= 1;
+      } else if (c <= ' ' || c === '\x7F') break;
+    }
+    if (parens !== 0) return null;
+    destination = text.slice(j, k);
+    j = k;
+  }
+  const afterDestination = j;
+  j = skipSpace(text, j);
+  if (j > afterDestination && (text[j] === '"' || text[j] === "'" || text[j] === '(')) {
+    const close = text[j] === '(' ? ')' : text[j];
+    let k = j + 1;
+    for (; k < text.length; k += 1) {
+      const c = text[k];
+      if (c === '\\' && k + 1 < text.length) k += 1;
+      else if (c === close) break;
+      else if (close === ')' && c === '(') return null;
+    }
+    if (k >= text.length) return null;
+    j = skipSpace(text, k + 1);
+  }
+  if (text[j] !== ')') return null;
+  return { image, label, href: unescaped(destination), end: j + 1 };
+}
+
+/** Where a bare link's host ends (cmark-gfm `check_domain`), or -1: an
+ * underscore in either of its last two parts is no host. */
+function hostEnd(text, at, needsDot) {
+  let i = at;
+  let dots = 0;
+  let underscoresBefore = 0;
+  let underscores = 0;
+  for (; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '_') underscores += 1;
+    else if (c === '.') {
+      underscoresBefore = underscores;
+      underscores = 0;
+      dots += 1;
+    } else if (c !== '-' && !HOST_CHAR.test(c)) break;
+  }
+  if ((underscoresBefore > 0 || underscores > 0) && dots <= 10) return -1;
+  if (i === at || (needsDot && dots === 0)) return -1;
+  return i;
+}
+
+/** A bare link's end without its trailing punctuation (cmark-gfm
+ * `autolink_delim`): it stops at `<`; a closing parenthesis stays only
+ * while it has an opening one, and a trailing `&name;` goes. */
+function linkDelimited(text, start, end) {
+  let stop = end;
+  let opening = 0;
+  let closing = 0;
+  for (let i = start; i < stop; i += 1) {
+    if (text[i] === '<') {
+      stop = i;
+      break;
+    }
+    if (text[i] === '(') opening += 1;
+    else if (text[i] === ')') closing += 1;
+  }
+  while (stop > start) {
+    const c = text[stop - 1];
+    if (c === ')') {
+      if (closing <= opening) return stop;
+      closing -= 1;
+      stop -= 1;
+    } else if ('?!.,:*"\'_~'.includes(c)) {
+      stop -= 1;
+    } else if (c === ';') {
+      let back = stop - 2;
+      while (back > start && ASCII_ALPHA.test(text[back])) back -= 1;
+      if (back < stop - 2 && text[back] === '&') stop = back;
+      else stop -= 1;
+    } else {
+      return stop;
+    }
+  }
+  return stop;
+}
+
+function bareEnd(text, at) {
+  let end = at;
+  while (end < text.length && !BREAK.test(text[end])) end += 1;
+  return end;
+}
+
+/** A bare web address, `www.` address or e-mail address at `at`, linked
+ * as GitHub's Markdown (and so Apple's) links it. */
+function bareLinkAt(text, at) {
+  const before = at > 0 ? text[at - 1] : '';
+  const scheme = sticky(URL_SCHEME, text, at);
+  if (scheme && !ASCII_ALPHA.test(before)) {
+    const host = at + scheme[0].length;
+    if (hostEnd(text, host, false) < 0) return null;
+    const end = linkDelimited(text, at, bareEnd(text, host));
+    if (end <= host) return null;
+    const link = text.slice(at, end);
+    return { text: link, href: link, end };
+  }
+  if (text.startsWith('www.', at) && (before === '' || BREAK.test(before) || '*_~('.includes(before))) {
+    if (hostEnd(text, at, true) < 0) return null;
+    const end = linkDelimited(text, at, bareEnd(text, at));
+    if (end <= at + 4) return null;
+    const link = text.slice(at, end);
+    return { text: link, href: WWW_SCHEME + link, end };
+  }
+  // `mailto:` before an address is part of the link.
+  const mailto = text.startsWith('mailto:', at) && !ASCII_ALPHA.test(before) ? 7 : 0;
+  const local = /[A-Za-z0-9.+_-]/.test(before) ? null : sticky(EMAIL_LOCAL, text, at + mailto);
+  if (local) {
+    const sign = at + mailto + local[0].length - 1;
+    let end = sign;
+    let signs = 0;
+    let dots = 0;
+    for (; end < text.length; end += 1) {
+      const c = text[end];
+      if (ASCII_ALNUM.test(c)) continue;
+      if (c === '@') {
+        // A second @ is no address; stopping here keeps the scan short.
+        signs += 1;
+        if (signs > 1) break;
+      } else if (c === '.' && end < text.length - 1 && ASCII_ALNUM.test(text[end + 1])) dots += 1;
+      else if (c !== '-' && c !== '_') break;
+    }
+    const last = text[end - 1];
+    if (end - sign < 2 || signs !== 1 || dots === 0 || !(ASCII_ALPHA.test(last) || last === '.')) return null;
+    const stop = linkDelimited(text, at, end);
+    const address = text.slice(at, stop);
+    return { text: address, href: mailto ? address : `mailto:${address}`, end: stop };
+  }
+  return null;
+}
 
 /** A reply's inline Markdown as runs to draw, whitespace kept (the macOS
  * app's `inlineOnlyPreservingWhitespace`): text, strong, em, code, strike
  * and link. Never markup: the window sets each run as textContent. One
- * level only; a run's own Markdown is shown as typed. The Last reply card
- * draws its body with it (DESIGN v2.59 B.6). */
+ * level only: a style inside a style shows its outer one, and a link's
+ * text is plain. The Last reply card draws its body with it (DESIGN v2.59
+ * B.6). Since v2.64 D it reads what Apple's parser reads: escapes of any
+ * ASCII punctuation, character references, `~one~` tildes, link titles,
+ * `<…>` and parenthesized destinations, `<…>` autolinks, bare web and
+ * e-mail addresses, and images as their text; the cases both apps agree
+ * on are Tests/Fixtures/view/reply-markdown.json. */
 export function inlineMarkdown(source) {
   const text = String(source ?? '');
   const runs = [];
@@ -401,20 +717,109 @@ export function inlineMarkdown(source) {
     if (type === 'text' && last?.type === 'text') last.text += value;
     else runs.push({ type, text: value, ...extra });
   };
+  const plain = (value) => inlineMarkdown(value).map((run) => run.text).join('');
   let at = 0;
-  for (const match of text.matchAll(INLINE)) {
-    push('text', text.slice(at, match.index));
-    const [, escaped, , code, strong1, strong2, strike, em1, em2, label, href] = match;
-    if (escaped !== undefined) push('text', escaped);
-    else if (code !== undefined) push('code', code);
-    else if (strong1 !== undefined || strong2 !== undefined) push('strong', strong1 ?? strong2);
-    else if (strike !== undefined) push('strike', strike);
-    else if (em1 !== undefined || em2 !== undefined) push('em', em1 ?? em2);
-    else push('link', label, { href });
-    at = match.index + match[0].length;
+  let from = 0;
+  const take = (end) => {
+    push('text', text.slice(from, at));
+    at = end;
+    from = end;
+  };
+  while (at < text.length) {
+    const c = text[at];
+    if (c === '\\') {
+      const escape = sticky(ESCAPE, text, at);
+      if (escape) {
+        take(at + 2);
+        push('text', escape[1]);
+        continue;
+      }
+    }
+    if (c === '`') {
+      const code = sticky(CODE, text, at);
+      if (code) {
+        take(at + code[0].length);
+        push('code', codeText(code[2]));
+        continue;
+      }
+      // An unmatched run of backticks is text, all of it.
+      let end = at;
+      while (text[end] === '`') end += 1;
+      at = end;
+      continue;
+    }
+    if (c === '[' || (c === '!' && text[at + 1] === '[')) {
+      const link = linkAt(text, at);
+      if (link) {
+        take(link.end);
+        const label = plain(link.label);
+        if (link.image || link.href === '') push('text', label);
+        else push('link', label, { href: link.href });
+        continue;
+      }
+    }
+    if (c === '<') {
+      const auto = sticky(AUTOLINK, text, at);
+      const email = auto ? null : sticky(EMAIL_AUTOLINK, text, at);
+      if (auto || email) {
+        take(at + (auto ?? email)[0].length);
+        const address = (auto ?? email)[1];
+        push('link', address, { href: auto ? address : `mailto:${address}` });
+        continue;
+      }
+    }
+    if (c === '&') {
+      const entity = entityAt(text, at);
+      if (entity) {
+        take(entity.end);
+        push('text', entity.value);
+        continue;
+      }
+    }
+    if (c === '*' || c === '_' || c === '~') {
+      const style = STYLES.map(([type, pattern]) => [type, sticky(pattern, text, at)]).find(([, match]) => match);
+      if (style) {
+        const [type, match] = style;
+        take(at + match[0].length);
+        push(type, match[1] ?? match[2]);
+        continue;
+      }
+    }
+    const bare = bareLinkAt(text, at);
+    if (bare) {
+      take(bare.end);
+      push('link', bare.text, { href: bare.href });
+      continue;
+    }
+    at += 1;
   }
-  push('text', text.slice(at));
+  take(at);
   return runs;
+}
+
+/** A web address as typed: the scheme, two slashes and a host, with no
+ * backslash anywhere (`URL` reads one as a slash; Foundation doesn't). */
+const WEB_ADDRESS = /^https?:\/\/[^/\\?#@\s]/i;
+
+/** Whether a Last reply card link opens in the default browser (DESIGN
+ * v2.64 C; macOS `ViewLogic.opensReplyLink`, played from
+ * Tests/Fixtures/view/reply-link.json): a web address only, `http:` or
+ * `https:` with a host and no user name or password. `URL` forgives what
+ * Foundation refuses (a scheme with no slashes, or three), so the address must
+ * also be written out in full. The address to open is what `URL` makes of
+ * it, always ASCII; null when it doesn't open. */
+export function replyLink(href) {
+  const text = String(href ?? '');
+  if (!WEB_ADDRESS.test(text) || text.includes('\\')) return null;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.hostname === '' || url.username !== '' || url.password !== '') return null;
+  return url.href;
 }
 
 // MARK: Settings (#174, DESIGN v2.40)

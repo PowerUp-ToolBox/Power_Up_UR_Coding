@@ -1,0 +1,248 @@
+{
+  "description": "The controller chip's battery gauge (DESIGN v2.64 A): the percent shown, the fill's fraction (null hides it), the fill's tint, the tooltip and whether the bolt shows. The level is clamped to 0-1 and rounded to a percent; the tint follows that percent: green while charging, red under 15%, amber under 35%, else green; 'tertiary' with no reading, when only the text shows. HK-359: the gauge rounds where the low-battery warning truncates.",
+  "function": "ViewLogic.batteryGauge(level:isCharging:) (Tauri: batteryGauge) — input {level, charging}, level null when the controller has not reported; expected {percent, fraction, tint, help, charging}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift (also through the Float the macOS BatteryGauge takes: the same percent and tint) and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two gauges drawing the same thing.",
+  "capturedAgainst": "PowerUp macOS app at the v2.64 stack, 2026-12-23",
+  "cases": [
+    {
+      "name": "no reading",
+      "input": {
+        "level": null,
+        "charging": false
+      },
+      "expected": {
+        "percent": "--%",
+        "fraction": null,
+        "tint": "tertiary",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "A connected pad that has not reported shows --% in the dimmest text and no fill, never 0%."
+    },
+    {
+      "name": "no reading while charging",
+      "input": {
+        "level": null,
+        "charging": true
+      },
+      "expected": {
+        "percent": "--%",
+        "fraction": null,
+        "tint": "tertiary",
+        "help": "Controller is charging",
+        "charging": true
+      },
+      "reason": "The bolt and the charging tooltip still show; the fill stays hidden."
+    },
+    {
+      "name": "empty",
+      "input": {
+        "level": 0,
+        "charging": false
+      },
+      "expected": {
+        "percent": "0%",
+        "fraction": 0,
+        "tint": "danger",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "Zero is red with the 2-pixel sliver of fill macOS draws, so the gauge never looks missing."
+    },
+    {
+      "name": "the lowest DualSense step",
+      "input": {
+        "level": 0.05,
+        "charging": false
+      },
+      "expected": {
+        "percent": "5%",
+        "fraction": 0.05,
+        "tint": "danger",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "A DualSense's lowest report (status nibble 0) is 5%, red."
+    },
+    {
+      "name": "just under the red line",
+      "input": {
+        "level": 0.14,
+        "charging": false
+      },
+      "expected": {
+        "percent": "14%",
+        "fraction": 0.14,
+        "tint": "danger",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "14% is still red."
+    },
+    {
+      "name": "a DualSense at 15%",
+      "input": {
+        "level": 0.15,
+        "charging": false
+      },
+      "expected": {
+        "percent": "15%",
+        "fraction": 0.15,
+        "tint": "amber",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "The tint follows the percent shown: 15% is amber, even where a Float 0.15 sits a hair below 0.15."
+    },
+    {
+      "name": "the low-battery warning edge",
+      "input": {
+        "level": 0.1996,
+        "charging": false
+      },
+      "expected": {
+        "percent": "20%",
+        "fraction": 0.1996,
+        "tint": "amber",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "HK-359: the gauge rounds to 20% (amber) where the transcript warning truncates; the two are documented to differ."
+    },
+    {
+      "name": "just under the amber line",
+      "input": {
+        "level": 0.34,
+        "charging": false
+      },
+      "expected": {
+        "percent": "34%",
+        "fraction": 0.34,
+        "tint": "amber",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "34% is amber."
+    },
+    {
+      "name": "a DualSense at 35%",
+      "input": {
+        "level": 0.35,
+        "charging": false
+      },
+      "expected": {
+        "percent": "35%",
+        "fraction": 0.35,
+        "tint": "success",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "35% is green. GameController's Float 0.35 is 0.3499999940 as a Double, which read amber before DESIGN v2.64; judged on the percent it never does."
+    },
+    {
+      "name": "a rounding tie",
+      "input": {
+        "level": 0.125,
+        "charging": false
+      },
+      "expected": {
+        "percent": "13%",
+        "fraction": 0.125,
+        "tint": "danger",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "Half a percent rounds up on both apps (schoolbook rounding, never to even)."
+    },
+    {
+      "name": "half full",
+      "input": {
+        "level": 0.57,
+        "charging": false
+      },
+      "expected": {
+        "percent": "57%",
+        "fraction": 0.57,
+        "tint": "success",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "An ordinary level: its percent, green."
+    },
+    {
+      "name": "full",
+      "input": {
+        "level": 1,
+        "charging": false
+      },
+      "expected": {
+        "percent": "100%",
+        "fraction": 1,
+        "tint": "success",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "Full is 100%."
+    },
+    {
+      "name": "over full",
+      "input": {
+        "level": 1.2,
+        "charging": false
+      },
+      "expected": {
+        "percent": "100%",
+        "fraction": 1,
+        "tint": "success",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "A level past 1 is clamped, in the percent and the fill."
+    },
+    {
+      "name": "below empty",
+      "input": {
+        "level": -0.1,
+        "charging": false
+      },
+      "expected": {
+        "percent": "0%",
+        "fraction": 0,
+        "tint": "danger",
+        "help": "Controller battery",
+        "charging": false
+      },
+      "reason": "A negative level is clamped to an empty red gauge."
+    },
+    {
+      "name": "charging and low",
+      "input": {
+        "level": 0.05,
+        "charging": true
+      },
+      "expected": {
+        "percent": "5%",
+        "fraction": 0.05,
+        "tint": "success",
+        "help": "Controller is charging",
+        "charging": true
+      },
+      "reason": "Charging is always green, whatever the level, and shows the bolt."
+    },
+    {
+      "name": "charging and full",
+      "input": {
+        "level": 1,
+        "charging": true
+      },
+      "expected": {
+        "percent": "100%",
+        "fraction": 1,
+        "tint": "success",
+        "help": "Controller is charging",
+        "charging": true
+      },
+      "reason": "Charging at 100% is green with the bolt and the charging tooltip."
+    }
+  ]
+}

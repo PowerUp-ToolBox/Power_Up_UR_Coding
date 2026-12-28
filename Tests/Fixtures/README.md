@@ -583,7 +583,17 @@ mode's line for one reported press (`test-press.json`, DESIGN v2.55:
 action), and the main window's Last reply card (`last-reply-card.json`,
 DESIGN v2.59: `{controlMode, reply, live, working, speaking, ttsEnabled}` in,
 `{title, body, replying, empty, caption, replay}` out, where `replay.intent`
-is the intent's name; the Swift runner compares its `Intent` by that name).
+is the intent's name; the Swift runner compares its `Intent` by that name),
+and since DESIGN v2.64 the controller chip's battery gauge
+(`battery-gauge.json`: `{level, charging}` in, `level` null with no
+reading, `{percent, fraction, tint, help, charging}` out; the Swift runner
+also passes each level through the Float `BatteryGauge` takes), whether a
+reply's link opens (`reply-link.json`: `{href}` in, `{opens}` out, only the
+answer, because Foundation and `URL` normalize differently) and the Last
+reply card's inline Markdown (`reply-markdown.json`: `{text}` in, the runs
+out as `{type, text}` or `{type: "link", text, href}`; the Swift runner maps
+Apple's `AttributedString` runs to that model, so only cases both apps
+agree on are in it, captured from Apple's parser).
 JSON can't hold
 NaN, so the meter's NaN case is pinned in `ViewLogicTests` and
 `view.test.js` instead.

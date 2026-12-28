@@ -1,0 +1,288 @@
+{
+  "description": "Whether a link in the Last reply card opens in the default browser (DESIGN v2.64 C): only a web address, http or https written out in full, with a host and no user name or password. Only the answer is pinned: URL and Foundation normalize differently, and the runtime checks the ASCII form the web view sends again.",
+  "function": "ViewLogic.opensReplyLink(_:) on URL(string:) (nil does not open) (Tauri: replyLink, which returns the address to open or null) — input {href}, expected {opens}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two apps opening the same links. rust/powerup-app/tests/devices.rs a_link_is_taken_once_and_only_a_web_address pins the runtime's own check.",
+  "capturedAgainst": "PowerUp macOS app at the v2.64 stack (Foundation URL, macOS 27.2), 2026-12-23",
+  "cases": [
+    {
+      "name": "a web address",
+      "input": {
+        "href": "https://example.com/docs"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "The ordinary case: an https link a reply wrote opens in the default browser."
+    },
+    {
+      "name": "plain http with a port",
+      "input": {
+        "href": "http://localhost:8080/x"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "http opens too, a local server included."
+    },
+    {
+      "name": "the scheme in capitals",
+      "input": {
+        "href": "HTTPS://EXAMPLE.com/x"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "A scheme is case-insensitive; the web view sends the lowercase form URL makes."
+    },
+    {
+      "name": "a query and a fragment",
+      "input": {
+        "href": "https://example.com/a?b=c#d"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "The whole address opens, query and fragment kept."
+    },
+    {
+      "name": "an IPv6 host",
+      "input": {
+        "href": "https://[::1]:3000/"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "A bracketed IPv6 host is a host."
+    },
+    {
+      "name": "an IPv4 host",
+      "input": {
+        "href": "http://127.0.0.1/"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "A numeric host is a host."
+    },
+    {
+      "name": "an internationalized host",
+      "input": {
+        "href": "https://例え.jp/パス"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "Foundation and URL both read it; the web view sends the ASCII form (punycode, percent-encoding)."
+    },
+    {
+      "name": "a space in the path",
+      "input": {
+        "href": "https://example.com/a b"
+      },
+      "expected": {
+        "opens": true
+      },
+      "reason": "Both encode the space; the browser gets %20."
+    },
+    {
+      "name": "javascript",
+      "input": {
+        "href": "javascript:alert(1)"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Never a script: the old macOS default would have handed it to the system."
+    },
+    {
+      "name": "a file",
+      "input": {
+        "href": "file:///etc/passwd"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Never a local file."
+    },
+    {
+      "name": "mail",
+      "input": {
+        "href": "mailto:a@b.co"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Only web addresses open; an e-mail link stays text with its tooltip."
+    },
+    {
+      "name": "data",
+      "input": {
+        "href": "data:text/html,hi"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Never inline content."
+    },
+    {
+      "name": "ftp",
+      "input": {
+        "href": "ftp://example.com/x"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Only http and https."
+    },
+    {
+      "name": "a relative path",
+      "input": {
+        "href": "/relative/path"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "A reply has no page to be relative to."
+    },
+    {
+      "name": "a fragment only",
+      "input": {
+        "href": "#frag"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Nothing to open."
+    },
+    {
+      "name": "no host",
+      "input": {
+        "href": "https://"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "A scheme alone is no address."
+    },
+    {
+      "name": "three slashes",
+      "input": {
+        "href": "https:///path"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "URL would read the path as the host; Foundation finds none, so neither opens it."
+    },
+    {
+      "name": "no slashes",
+      "input": {
+        "href": "https:example.com"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "URL would forgive the missing slashes; Foundation finds no host, so neither opens it."
+    },
+    {
+      "name": "one slash",
+      "input": {
+        "href": "http:/example.com"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "The same: an address must be written out in full."
+    },
+    {
+      "name": "backslashes",
+      "input": {
+        "href": "https:\\\\example.com"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "URL reads a backslash as a slash and Foundation does not, so a backslash never opens."
+    },
+    {
+      "name": "a backslash before credentials",
+      "input": {
+        "href": "https://example.com\\@evil.com"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "The two parsers would disagree on the host; it never opens."
+    },
+    {
+      "name": "a user and password",
+      "input": {
+        "href": "https://user:pw@example.com/"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Credentials in a link are a phishing trick; it never opens."
+    },
+    {
+      "name": "a user name",
+      "input": {
+        "href": "https://user@example.com/"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "The same with a user name alone."
+    },
+    {
+      "name": "an empty user name",
+      "input": {
+        "href": "https://@example.com/"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "An @ before the host never opens either."
+    },
+    {
+      "name": "a leading space",
+      "input": {
+        "href": " https://example.com/"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "The address is taken as written; a parsed link never starts with a space."
+    },
+    {
+      "name": "a space in the host",
+      "input": {
+        "href": "https://exa mple.com/"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "No host has a space."
+    },
+    {
+      "name": "a bare www address",
+      "input": {
+        "href": "www.example.com"
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "Without its scheme it is not an address; inlineMarkdown gives a bare www link its http scheme first."
+    },
+    {
+      "name": "nothing",
+      "input": {
+        "href": ""
+      },
+      "expected": {
+        "opens": false
+      },
+      "reason": "An empty link opens nothing."
+    }
+  ]
+}

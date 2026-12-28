@@ -44,9 +44,12 @@ here, and is the checklist to run before a release.
 - The header: the mode, controller, status, model, effort, permission-mode
   and cost chips, as in the macOS app (the cost chip hides when the agent
   reports no cost).
-- Replies with inline formatting (bold, italics, `code`), tool lines and
-  notes. Links show their address when you hover over them; clicking one
-  doesn't open it yet.
+- The Last reply card with inline formatting (bold, italics, `code`,
+  links). A web link (`http` or `https`) opens in your default browser
+  when you click it; any other link only shows its address when you hover
+  over it. On Linux this needs `xdg-open` or `gio`, which every desktop has.
+- The controller chip's battery gauge for a DualSense (on Linux through
+  the udev rule below). An Xbox pad or another gamepad shows "--%".
 - The permission banner, when an agent asks: Allow becomes Confirm for a
   destructive request, which takes a second press. Only ACP agents ask
   this way, and they reach this app in a later step.

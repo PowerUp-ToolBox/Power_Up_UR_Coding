@@ -6,7 +6,7 @@
 import {
   emptyState, fromSnapshot, reduce, statusLabel, headerChips,
   canSend, permissionBanner, isSendKey, micEnabled, micHelp, voiceBanner,
-  mergeDictation, shortcutFor, inlineMarkdown, activityRows, lastReplyCard, replyCardInput,
+  mergeDictation, shortcutFor, inlineMarkdown, activityRows, lastReplyCard, replyCardInput, replyLink,
 } from './view.js';
 import { initSettings, openSettings, refreshSettings, showDownload, showInputLevel, showTestMode } from './settings.js';
 
@@ -31,16 +31,60 @@ function element(tag, className, text) {
 
 const RUN_TAGS = { strong: 'strong', em: 'em', code: 'code', strike: 's', link: 'span' };
 
-/** A reply's inline Markdown, each run as textContent. A link shows its
- * text, with the address as its tooltip: following it would load the page
- * in place of the app. */
+/** Opens a reply's web link in the default browser (DESIGN v2.64 C):
+ * the runtime checks it again and the system opens it. Never on the click
+ * that ends a drag to select text. */
+function openLink(url, event) {
+  if (event.type === 'click' && window.getSelection()?.isCollapsed === false) return;
+  event.preventDefault();
+  send({ type: 'openLink', url });
+}
+
+/** A reply's inline Markdown, each run as textContent. A link is never an
+ * `<a href>`, which would load the page in place of the app: a web address
+ * is a focusable span that asks the app to open it (DESIGN v2.64 C), and
+ * any other link shows its text with the address as its tooltip. */
 function markdown(text) {
   return inlineMarkdown(text).map((run) => {
     if (run.type === 'text') return document.createTextNode(run.text);
     const node = element(RUN_TAGS[run.type] ?? 'span', run.type === 'link' ? 'link' : '', run.text);
-    if (run.type === 'link') node.title = run.href;
+    if (run.type !== 'link') return node;
+    node.title = run.href;
+    const url = replyLink(run.href);
+    if (url !== null) {
+      node.classList.add('opens');
+      node.title = url;
+      node.setAttribute('role', 'link');
+      node.tabIndex = 0;
+      node.addEventListener('click', (event) => openLink(url, event));
+      node.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.isComposing) openLink(url, event);
+      });
+    }
     return node;
   });
+}
+
+/** The controller chip's battery (DESIGN v2.64 A), drawn as the macOS
+ * BatteryGauge: an outline with a fill (hidden with no reading), its cap,
+ * a bolt while charging, and the percent. */
+function batteryNode(battery) {
+  const node = element('span', 'battery');
+  node.title = battery.help;
+  const shell = element('span', 'battery-shell');
+  const fill = element('span', 'battery-fill');
+  fill.dataset.tint = battery.tint;
+  fill.hidden = battery.fraction === null;
+  // CSSOM, which `style-src 'self'` allows (an inline style attribute it
+  // would refuse).
+  fill.style.width = `${Math.max(2, 22 * (battery.fraction ?? 0))}px`;
+  shell.append(fill);
+  node.append(shell, element('span', 'battery-cap'));
+  if (battery.charging) node.append(element('span', 'battery-bolt'));
+  const percent = element('span', 'battery-percent', battery.percent);
+  percent.classList.toggle('unknown', battery.fraction === null);
+  node.append(percent);
+  return node;
 }
 
 /** The Last reply card (DESIGN v2.59 B): what Replay would speak, or the
@@ -78,10 +122,14 @@ function renderStatus() {
   pill.textContent = statusLabel(state.status);
   pill.dataset.status = state.status?.status ?? 'noController';
   const { lead, trail } = headerChips(state.status);
-  const chip = ({ id, label, help, tint }) => {
-    const node = element('span', `chip chip-${id}`, label);
+  const chip = ({ id, label, help, tint, battery }) => {
+    const node = element('span', `chip chip-${id}`, battery ? undefined : label);
     node.dataset.tint = tint;
     node.title = help;
+    if (battery) {
+      node.classList.add('has-battery');
+      node.append(element('span', 'chip-label', label), batteryNode(battery));
+    }
     return node;
   };
   $('chips-lead').replaceChildren(...lead.map(chip));

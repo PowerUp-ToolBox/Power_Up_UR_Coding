@@ -167,6 +167,65 @@ enum ViewLogic {
         return isDualSense ? "\(name) (DualSense)" : name
     }
 
+    // MARK: - Battery gauge (DESIGN v2.64)
+
+    /// What the controller chip's battery gauge shows.
+    struct BatteryGaugeView: Equatable {
+        /// "57%", or "--%" with no reading.
+        let percent: String
+        /// The fill, 0 to 1; nil hides it.
+        let fraction: Double?
+        /// The fill's colour; `.tertiary` with no reading (only the text
+        /// shows then, in the dimmest colour).
+        let tint: ChipTint
+        let help: String
+        /// Whether the bolt shows.
+        let charging: Bool
+    }
+
+    /// The battery gauge (Tests/Fixtures/view/battery-gauge.json, played by
+    /// the Tauri app's view.js too). The level is clamped to 0-1 and
+    /// rounded to a percent, and the tint follows that percent: green while
+    /// charging, red under 15%, amber under 35%. GameController reports a
+    /// Float, so a DualSense's 0.35 arrives as 0.3499999940…; judged on
+    /// the percent it shows, it is green on both apps. The percent rounds
+    /// where the low-battery warning truncates (HK-359): 0.1996 reads 20%
+    /// here while the latch's exclusive 0.2 has not warned.
+    static func batteryGauge(level: Double?, isCharging: Bool) -> BatteryGaugeView {
+        let help = isCharging ? "Controller is charging" : "Controller battery"
+        guard let level, level.isFinite else {
+            return BatteryGaugeView(percent: "--%", fraction: nil, tint: .tertiary, help: help,
+                                    charging: isCharging)
+        }
+        let fraction = min(max(level, 0), 1)
+        let percent = Int((fraction * 100).rounded())
+        let tint: ChipTint
+        if isCharging {
+            tint = .success
+        } else if percent < 15 {
+            tint = .danger
+        } else if percent < 35 {
+            tint = .amber
+        } else {
+            tint = .success
+        }
+        return BatteryGaugeView(percent: "\(percent)%", fraction: fraction, tint: tint, help: help,
+                                charging: isCharging)
+    }
+
+    // MARK: - Reply links (DESIGN v2.64)
+
+    /// Whether a link in a reply opens (Tests/Fixtures/view/reply-link.json,
+    /// played by view.js's `replyLink` too): a web address only, http or
+    /// https with a host and no user name or password. Anything else
+    /// (`javascript:`, `file:`, `mailto:`, a relative path) is discarded,
+    /// where SwiftUI's default would have opened any scheme.
+    static func opensReplyLink(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        guard let host = url.host, !host.isEmpty else { return false }
+        return url.user == nil && url.password == nil
+    }
+
     // MARK: - Pinned controller away
 
     /// Why the Controller slot is empty when a controller *is* connected: the
