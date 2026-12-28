@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 use powerup_app::ipc::{Setting, UiCommand, UiEvent};
 use powerup_app::readback::ReadBack;
 use powerup_app::runtime::{
-    placed_folder, Platform, Runtime, HOOKS_INSTALLED, HOOKS_REMOVED, NO_LISTENER_TOKEN,
+    hooks_removed_from, placed_folder, Platform, Runtime, HOOKS_INSTALLED, HOOKS_REMOVED,
+    NO_LISTENER_TOKEN,
 };
 use powerup_core::config::{AppConfig, DEFAULT_LISTENER_PORT};
 use powerup_core::hooks::{relay_config_body, HOOK_EVENTS};
@@ -1157,5 +1158,309 @@ fn no_test_builds_the_real_hooks_host() {
                 path.display()
             );
         }
+    }
+}
+
+// The Claude Code settings folder (#289, ADR 0018, DESIGN v2.71). Every
+// folder is under the sandbox; the sandbox's `.claude` stands in for the
+// home folder.
+
+fn choose_folder(runtime: &mut Test, folder: Value) -> Vec<Value> {
+    command(
+        runtime,
+        json!({"type": "updateSettings", "changes": [{"key": "claudeConfigDir", "value": folder}]}),
+    )
+}
+
+fn registers(host: &WindowsHookHost, settings: &Path) -> bool {
+    host.registers(settings)
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_chosen_folder_moves_the_settings_path_and_install_writes_only_there() {
+    let sandbox = Sandbox::new("folder-install");
+    let home = sandbox.hooks().settings;
+    let work = sandbox.0.join("work");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    let view = read_back(&mut runtime);
+    assert_eq!(view["settingsFolder"], Value::Null);
+    assert_eq!(
+        view["defaultFolder"],
+        text(&sandbox.0.join(".claude")).as_str()
+    );
+    assert_eq!(view["settingsPath"], text(&home).as_str());
+
+    let events = choose_folder(&mut runtime, json!(text(&work)));
+    assert!(events
+        .iter()
+        .any(|event| event["type"] == "settingsChanged"));
+    assert_eq!(runtime.config().claude_config_dir, Some(text(&work)));
+    let view = read_back(&mut runtime);
+    assert_eq!(view["settingsFolder"], text(&work).as_str());
+    assert_eq!(
+        view["settingsPath"],
+        text(&work.join("settings.json")).as_str()
+    );
+    assert_eq!(view["previousSettingsPath"], Value::Null);
+
+    let events = command(&mut runtime, json!({"type": "installHooks"}));
+    assert_eq!(entries(&events, "system"), [HOOKS_INSTALLED]);
+    let host = sandbox.hooks();
+    assert!(registers(&host, &work.join("settings.json")));
+    assert!(!home.exists(), "the default file is never written");
+    assert_eq!(read_back(&mut runtime)["hooks"], "installed");
+    assert_ne!(
+        read_back(&mut runtime)["settingsPath"],
+        text(&real_settings_path()).as_str()
+    );
+}
+
+#[test]
+fn back_to_the_default_shows_the_old_place_and_remove_old_clears_only_it() {
+    let sandbox = Sandbox::new("folder-back");
+    let home = sandbox.hooks().settings;
+    let work = sandbox.0.join("work");
+    let old = work.join("settings.json");
+    std::fs::create_dir_all(&work).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(&old, FOREIGN).unwrap_or_else(|e| panic!("{e}"));
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    choose_folder(&mut runtime, json!(text(&work)));
+    command(&mut runtime, json!({"type": "installHooks"}));
+    let installed = std::fs::read(&old).unwrap_or_default();
+
+    choose_folder(&mut runtime, Value::Null);
+    assert_eq!(runtime.config().claude_config_dir, None);
+    let view = read_back(&mut runtime);
+    assert_eq!(view["settingsPath"], text(&home).as_str());
+    assert_eq!(view["hooks"], "notInstalled");
+    assert_eq!(view["previousSettingsPath"], text(&old).as_str());
+    assert_eq!(
+        view["notice"],
+        Value::Null,
+        "a folder change clears the notice"
+    );
+    assert!(!home.exists(), "going back installs nothing");
+    assert_eq!(
+        std::fs::read(&old).unwrap_or_default(),
+        installed,
+        "nor touches the old file"
+    );
+
+    let events = command(&mut runtime, json!({"type": "removeOldHooks"}));
+    let done = hooks_removed_from(&old);
+    assert_eq!(entries(&events, "system"), [done.as_str()]);
+    let host = sandbox.hooks();
+    assert!(!registers(&host, &old));
+    assert_eq!(
+        commands_for(
+            &WindowsHookHost {
+                settings: old.clone(),
+                ..sandbox.hooks()
+            },
+            "Stop"
+        ),
+        ["other.exe"]
+    );
+    assert!(
+        work.join("settings.json.powerup-backup-2").exists(),
+        "backed up first"
+    );
+    assert!(host.relay_config.exists(), "the relay configuration stays");
+    let view = read_back(&mut runtime);
+    assert_eq!(view["previousSettingsPath"], Value::Null);
+    assert_eq!(view["notice"], done.as_str());
+    assert!(!home.exists());
+
+    // Nothing left: the command does nothing.
+    let events = command(&mut runtime, json!({"type": "removeOldHooks"}));
+    assert!(entries(&events, "system").is_empty());
+}
+
+#[test]
+fn installing_in_a_new_folder_keeps_the_old_one_reported() {
+    let sandbox = Sandbox::new("folder-two");
+    let b = sandbox.0.join("b");
+    let c = sandbox.0.join("c");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    choose_folder(&mut runtime, json!(text(&b)));
+    command(&mut runtime, json!({"type": "installHooks"}));
+    choose_folder(&mut runtime, json!(text(&c)));
+    command(&mut runtime, json!({"type": "installHooks"}));
+
+    let host = sandbox.hooks();
+    assert!(
+        registers(&host, &b.join("settings.json")),
+        "Install never edits the old file"
+    );
+    assert!(registers(&host, &c.join("settings.json")));
+    assert_eq!(
+        read_back(&mut runtime)["previousSettingsPath"],
+        text(&b.join("settings.json")).as_str()
+    );
+
+    // Remove in the chosen folder leaves the old one, and still reports it.
+    command(&mut runtime, json!({"type": "removeHooks"}));
+    assert!(registers(&host, &b.join("settings.json")));
+    assert_eq!(
+        read_back(&mut runtime)["previousSettingsPath"],
+        text(&b.join("settings.json")).as_str()
+    );
+}
+
+#[test]
+fn a_folder_that_is_not_a_full_path_is_refused_kindly() {
+    let sandbox = Sandbox::new("folder-relative");
+    let work = sandbox.0.join("work");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    choose_folder(&mut runtime, json!(text(&work)));
+
+    choose_folder(&mut runtime, json!("work/claude"));
+    assert_eq!(
+        runtime.config().claude_config_dir,
+        Some(text(&work)),
+        "nothing changes"
+    );
+    let view = read_back(&mut runtime);
+    let error = view["error"].as_str().unwrap_or_default();
+    assert!(error.contains("isn't a full path"), "{error}");
+    assert!(error.contains("work/claude"), "{error}");
+    assert!(
+        !error.contains("uses the default"),
+        "the chosen folder is still in use, so the refusal claims no fallback: {error}"
+    );
+    assert_eq!(
+        view["settingsPath"],
+        text(&work.join("settings.json")).as_str()
+    );
+
+    // Blank is the default.
+    choose_folder(&mut runtime, json!("   "));
+    assert_eq!(runtime.config().claude_config_dir, None);
+}
+
+#[test]
+fn a_stored_relative_folder_shows_a_problem_and_uses_the_default() {
+    let sandbox = Sandbox::new("folder-stored-relative");
+    let home = sandbox.hooks().settings;
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |config| {
+        config.claude_config_dir = Some(String::from("work/claude"));
+    });
+    let view = read_back(&mut runtime);
+    assert_eq!(view["settingsPath"], text(&home).as_str());
+    assert_eq!(view["settingsFolder"], Value::Null);
+    let problem = view["folderProblem"].as_str().unwrap_or_default();
+    assert!(problem.contains("work/claude"), "{problem}");
+
+    // Use Default clears it (view.js enables the button for the problem).
+    choose_folder(&mut runtime, Value::Null);
+    assert_eq!(runtime.config().claude_config_dir, None);
+    let view = read_back(&mut runtime);
+    assert_eq!(view["folderProblem"], Value::Null);
+    assert_eq!(view["error"], Value::Null);
+    assert_eq!(view["settingsPath"], text(&home).as_str());
+}
+
+#[test]
+fn the_stored_folder_applies_at_launch_and_a_port_change_refreshes_its_relay_config() {
+    let sandbox = Sandbox::new("folder-launch");
+    let work = sandbox.0.join("work");
+    let sockets = SharedSockets::default();
+    let folder = text(&work);
+    let mut runtime = make(&sandbox, &sockets, |config| {
+        config.claude_config_dir = Some(folder);
+    });
+    assert_eq!(
+        read_back(&mut runtime)["settingsPath"],
+        text(&work.join("settings.json")).as_str()
+    );
+    command(&mut runtime, json!({"type": "installHooks"}));
+    let host = sandbox.hooks();
+    let settings = std::fs::read(work.join("settings.json")).unwrap_or_default();
+
+    runtime.command(UiCommand::UpdateSettings {
+        changes: vec![Setting::ListenerPort(5151)],
+    });
+    assert_eq!(
+        std::fs::read_to_string(&host.relay_config).ok(),
+        Some(relay_config_body(5151, TOKEN))
+    );
+    assert_eq!(
+        std::fs::read(work.join("settings.json")).unwrap_or_default(),
+        settings
+    );
+    assert_eq!(read_back(&mut runtime)["hooks"], "installed");
+}
+
+#[test]
+fn coming_back_to_a_folder_refreshes_its_relay_config() {
+    let sandbox = Sandbox::new("folder-refresh");
+    let work = sandbox.0.join("work");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    choose_folder(&mut runtime, json!(text(&work)));
+    command(&mut runtime, json!({"type": "installHooks"}));
+    let host = sandbox.hooks();
+
+    // Away from the folder, a port change refreshes nothing: the default
+    // file registers nothing.
+    choose_folder(&mut runtime, Value::Null);
+    runtime.command(UiCommand::UpdateSettings {
+        changes: vec![Setting::ListenerPort(5151)],
+    });
+    assert_eq!(
+        std::fs::read_to_string(&host.relay_config).ok(),
+        Some(relay_config_body(4242, TOKEN))
+    );
+
+    choose_folder(&mut runtime, json!(text(&work)));
+    assert_eq!(
+        std::fs::read_to_string(&host.relay_config).ok(),
+        Some(relay_config_body(5151, TOKEN))
+    );
+    assert_eq!(read_back(&mut runtime)["hooks"], "installed");
+}
+
+#[test]
+fn the_config_dir_hint_is_shown_only_as_a_hint() {
+    let sandbox = Sandbox::new("folder-hint");
+    let home = sandbox.hooks().settings;
+    let work = sandbox.0.join("work");
+    let sockets = SharedSockets::default();
+    let mut runtime = make(&sandbox, &sockets, |_| {});
+    runtime.set_config_dir_hint(Some(text(&work)));
+    let view = read_back(&mut runtime);
+    assert_eq!(view["envHint"], text(&work).as_str());
+    assert_eq!(
+        view["settingsPath"],
+        text(&home).as_str(),
+        "the hint never picks the file"
+    );
+    runtime.set_config_dir_hint(Some(String::from("  ")));
+    assert_eq!(read_back(&mut runtime)["envHint"], Value::Null);
+}
+
+/// The default settings file always comes from the injected host (DESIGN
+/// v2.71 B): neither the runtime nor the read-back looks the real path up.
+#[test]
+fn the_runtime_never_looks_up_the_real_settings_path() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let needle = concat!("real_settings", "_path");
+    for file in [
+        "src/readback.rs",
+        "src/runtime.rs",
+        "src/lib.rs",
+        "src/ipc.rs",
+    ] {
+        let text = std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!text.contains(needle), "{file} calls {needle}");
     }
 }

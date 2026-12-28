@@ -1708,12 +1708,82 @@ final class AppState: ObservableObject {
         // Keep the installed hook script pointing at what we just bound. The
         // script bakes the port/token into its curl command; without this,
         // changing the port would leave every hook POSTing to a dead port while
-        // both status indicators stay green. The script is PowerUp's own file —
-        // rewriting it never touches ~/.claude/settings.json.
-        if HookInstaller.isInstalled(),
-           HookInstaller.installState(port: Int(port), token: token) != .installed {
-            try? HookInstaller.writeHookScript(port: Int(port), token: token)
+        // both status indicators stay green.
+        refreshHookScriptIfInstalled(port: Int(port), token: token)
+    }
+
+    /// Rewrites the hook script when the chosen Claude Code settings folder
+    /// registers it and the script is stale. The script is PowerUp's own
+    /// file — rewriting it never touches the settings file. It follows the
+    /// chosen folder (DESIGN v2.71 C); hooks left in an old folder run the
+    /// same script, so they keep working after a refresh too.
+    func refreshHookScriptIfInstalled(port: Int, token: String) {
+        let settingsURL = claudeSettingsURL
+        if HookInstaller.isInstalled(settingsURL: settingsURL),
+           HookInstaller.installState(port: port, token: token, settingsURL: settingsURL) != .installed {
+            try? HookInstaller.writeHookScript(port: port, token: token)
         }
+    }
+
+    /// The settings file the hooks go into: `<folder>/settings.json` for the
+    /// chosen Claude Code settings folder, else ~/.claude/settings.json
+    /// (DESIGN v2.71 B). `CLAUDE_CONFIG_DIR` never picks it.
+    var claudeSettingsURL: URL {
+        HookInstaller.settingsURL(folder: configStore.config.claudeConfigDir)
+    }
+
+    /// Sets the Claude Code settings folder; nil or blank goes back to
+    /// ~/.claude. A folder that isn't a full path is refused and never stored
+    /// (ADR 0018 point 3): the refusal is returned for Settings to show.
+    /// The hooks in the old place are not touched (point 5).
+    func setClaudeSettingsFolder(_ folder: String?) -> String? {
+        let trimmed = folder?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            configStore.config.claudeConfigDir = nil
+            return nil
+        }
+        guard let absolute = HookInstaller.absoluteFolder(trimmed) else {
+            return "\"\(trimmed)\" isn't a full path. Choose the Claude Code settings folder with Choose…."
+        }
+        configStore.config.claudeConfigDir = absolute
+        return nil
+    }
+
+    /// Asks for the Claude Code settings folder. Claude's folders are
+    /// usually dot-folders, so hidden files are shown.
+    func chooseClaudeSettingsFolder() -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.showsHiddenFiles = true
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder Claude Code keeps its settings.json in (CLAUDE_CONFIG_DIR)."
+        panel.directoryURL = claudeSettingsURL.deletingLastPathComponent()
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return setClaudeSettingsFolder(url.path)
+    }
+
+    /// The old place that still registers PowerUp's hooks after the folder
+    /// moved, for Settings' "out of date there" line.
+    func previousClaudeSettingsURL() -> URL? {
+        HookInstaller.previousSettingsURL(current: claudeSettingsURL)
+    }
+
+    /// Removes PowerUp's own entries from the old place only (with the same
+    /// backup), and forgets it. Returns nil on success.
+    func removeHooksFromPreviousFolder() -> String? {
+        guard let previous = previousClaudeSettingsURL() else { return nil }
+        do {
+            try HookInstaller.uninstall(settingsURL: previous)
+        } catch {
+            return error.localizedDescription
+        }
+        appendEntry(.system, "Claude Code hooks removed from \(previous.path).")
+        return nil
     }
 
     /// Forces the listener to rebind — used after installing the hook script, so
@@ -1730,7 +1800,8 @@ final class AppState: ObservableObject {
         return UInt16(port)
     }
 
-    /// Writes the hook script and registers it in ~/.claude/settings.json.
+    /// Writes the hook script and registers it in the chosen Claude Code
+    /// settings folder's settings.json (~/.claude by default).
     /// Returns nil on success, or a user-facing message to show in Settings.
     func installRemoteHooks() -> String? {
         let config = configStore.config
@@ -1739,7 +1810,7 @@ final class AppState: ObservableObject {
         }
         let port = Int(AppState.sanitizedPort(config.listenerPort))
         do {
-            try HookInstaller.install(port: port, token: config.listenerToken)
+            try HookInstaller.install(port: port, token: config.listenerToken, settingsURL: claudeSettingsURL)
         } catch {
             return error.localizedDescription
         }
@@ -1751,7 +1822,7 @@ final class AppState: ObservableObject {
     /// Removes only PowerUp's own hook entries. Returns nil on success.
     func uninstallRemoteHooks() -> String? {
         do {
-            try HookInstaller.uninstall()
+            try HookInstaller.uninstall(settingsURL: claudeSettingsURL)
         } catch {
             return error.localizedDescription
         }

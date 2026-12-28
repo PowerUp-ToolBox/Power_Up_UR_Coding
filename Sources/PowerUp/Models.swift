@@ -274,6 +274,10 @@ struct AppConfig: Equatable {
     var onDeviceRecognition: Bool         // default false
     var audioInputUID: String?            // STT microphone device UID; nil = system default
     var audioOutputUID: String?           // TTS output device UID; nil = system default
+    /// The Claude Code settings folder the hooks go into; nil means
+    /// Claude Code's home folder, ~/.claude (DESIGN v2.71). Only an absolute
+    /// folder counts; HookInstaller.settingsURL(folder:) resolves it.
+    var claudeConfigDir: String? = nil
     var controllerDeviceID: String?       // Controller slot pin; nil = Automatic (DESIGN v2.7 B)
     /// The profile picked by hand for a controller, by its controller
     /// device id (the id `controllerDeviceID` stores); a controller not

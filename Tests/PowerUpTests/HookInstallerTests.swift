@@ -277,6 +277,110 @@ final class HookInstallerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: settingsURL.path))
     }
 
+    // MARK: The Claude Code settings folder (DESIGN v2.71)
+
+    /// Points the default at a sandboxed "home" file, so nothing here can
+    /// read or write the real ~/.claude.
+    private func sandboxHome() throws -> URL {
+        let home = tempDir.appendingPathComponent("home", isDirectory: true)
+            .appendingPathComponent("settings.json")
+        HookInstaller.settingsURLOverride = home
+        return home
+    }
+
+    private func folder(_ name: String) throws -> URL {
+        let url = tempDir.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func testAChosenFolderGivesItsSettingsFile() throws {
+        let home = try sandboxHome()
+        let work = try folder("work")
+
+        XCTAssertEqual(HookInstaller.settingsURL(folder: work.path),
+                       work.appendingPathComponent("settings.json"))
+        XCTAssertEqual(HookInstaller.settingsURL(folder: "  \(work.path)\n"),
+                       work.appendingPathComponent("settings.json"), "the folder is trimmed")
+        for absent in [nil, "", "   ", "work/.claude", "~/.claude-work"] as [String?] {
+            XCTAssertEqual(HookInstaller.settingsURL(folder: absent), home,
+                           "\(String(describing: absent)) counts as the default")
+        }
+        XCTAssertNil(HookInstaller.folderProblem(nil))
+        XCTAssertNil(HookInstaller.folderProblem(work.path))
+        XCTAssertNotNil(HookInstaller.folderProblem("work/.claude"))
+    }
+
+    func testWhileTheOverrideIsSetAFolderOutsideTheTempDirIsTheOverride() throws {
+        let home = try sandboxHome()
+
+        XCTAssertEqual(HookInstaller.settingsURL(folder: "/Library/PowerUp-not-a-sandbox"), home)
+        // The same temp folder spelled through /private/var still counts as inside.
+        let work = try folder("spelled")
+        let privateSpelling = "/private" + HookInstaller.standardPath(work.path)
+        XCTAssertEqual(HookInstaller.standardPath(
+                           HookInstaller.settingsURL(folder: privateSpelling).deletingLastPathComponent().path),
+                       HookInstaller.standardPath(work.path))
+    }
+
+    func testInstallRecordsTheFileAndRemoveForgetsIt() throws {
+        _ = try sandboxHome()
+        let work = try folder("work").appendingPathComponent("settings.json")
+
+        try HookInstaller.install(port: 48738, token: "tok", settingsURL: work)
+        XCTAssertEqual(HookInstaller.recordedSettingsURLs().map(\.path), [work.path])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: HookInstaller.settingsRecordURL().path))
+
+        try HookInstaller.uninstall(settingsURL: work)
+        XCTAssertEqual(HookInstaller.recordedSettingsURLs(), [])
+    }
+
+    func testTheOldFolderIsReportedUntilItIsRemovedFromThere() throws {
+        _ = try sandboxHome()
+        let b = try folder("b").appendingPathComponent("settings.json")
+        let c = try folder("c").appendingPathComponent("settings.json")
+        try Data(#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/bin/true"}]}]}}"#.utf8)
+            .write(to: b)
+
+        try HookInstaller.install(port: 48738, token: "tok", settingsURL: b)
+        XCTAssertNil(HookInstaller.previousSettingsURL(current: b), "the chosen file is not an old place")
+        XCTAssertEqual(HookInstaller.previousSettingsURL(current: c), b)
+
+        // Installing in the new folder never forgets (or edits) the old one.
+        let before = try Data(contentsOf: b)
+        try HookInstaller.install(port: 48738, token: "tok", settingsURL: c)
+        XCTAssertEqual(try Data(contentsOf: b), before)
+        XCTAssertEqual(HookInstaller.previousSettingsURL(current: c), b)
+
+        try HookInstaller.uninstall(settingsURL: b)
+        XCTAssertNil(HookInstaller.previousSettingsURL(current: c))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: b.path + ".powerup-backup-2"),
+                      "the old file is backed up before PowerUp's entries leave it")
+        let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: b)) as? [String: Any])
+        XCTAssertEqual(commands(forEvent: "PreToolUse", in: root), ["/usr/bin/true"], "a foreign hook stays")
+        XCTAssertTrue(HookInstaller.isInstalled(settingsURL: c))
+    }
+
+    func testTheHomeFileIsAnOldPlaceWithoutARecord() throws {
+        let home = try sandboxHome()
+        let work = try folder("work").appendingPathComponent("settings.json")
+        try HookInstaller.install(port: 48738, token: "tok", settingsURL: home)
+        try FileManager.default.removeItem(at: HookInstaller.settingsRecordURL())
+
+        XCTAssertEqual(HookInstaller.previousSettingsURL(current: work), home)
+        XCTAssertNil(HookInstaller.previousSettingsURL(current: home))
+    }
+
+    func testAnOldFileThatIsNotJSONIsNoOldPlace() throws {
+        _ = try sandboxHome()
+        let b = try folder("b").appendingPathComponent("settings.json")
+        let c = try folder("c").appendingPathComponent("settings.json")
+        try HookInstaller.install(port: 48738, token: "tok", settingsURL: b)
+        try Data("{ not json".utf8).write(to: b)
+
+        XCTAssertNil(HookInstaller.previousSettingsURL(current: c))
+    }
+
     // MARK: Hook script
 
     func testHookScriptEscapesShellMetacharactersInToken() throws {

@@ -24,8 +24,24 @@ use powerup_core::protocol::listener::{
 use powerup_core::protocol::message::{DeviceState, ServerMessage};
 use powerup_core::session::PlacedPath;
 use powerup_platform_windows::hook_relay;
-use powerup_platform_windows::hooks::strip_verbatim;
+use powerup_platform_windows::hooks::{same_file, strip_verbatim};
 use powerup_platform_windows::WindowsHookHost;
+
+/// Why a Claude Code settings folder isn't used (ADR 0018 point 3).
+pub fn folder_refusal(folder: &str) -> String {
+    format!(
+        "The Claude Code settings folder \"{folder}\" isn't a full path, so PowerUp uses the default. Choose the folder again."
+    )
+}
+
+/// Why a Claude Code settings folder typed in Settings isn't taken (ADR
+/// 0018 point 3). Unlike [`folder_refusal`], nothing falls back: the folder
+/// in use stays as it was (macOS `AppState.setClaudeSettingsFolder`).
+pub fn typed_folder_refusal(folder: &str) -> String {
+    format!(
+        "\"{folder}\" isn't a full path. Choose the Claude Code settings folder with Choose…, or type its full path."
+    )
+}
 
 /// What a `hook-relay` command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +168,10 @@ pub enum ReadBackEvent {
 /// installer host.
 pub struct ReadBack {
     pub hooks: WindowsHookHost,
+    /// The settings file `hooks` was built with: Claude Code's home folder
+    /// in the app, a sandbox in tests. Never looked up again, so a test
+    /// can't reach the real file (DESIGN v2.71 B).
+    home_settings: PathBuf,
     listener: Listener,
     sockets: Box<dyn SocketHost + Send>,
     /// The port and token the listener was last started with.
@@ -164,6 +184,7 @@ pub struct ReadBack {
 impl ReadBack {
     pub fn new(hooks: WindowsHookHost, sockets: Box<dyn SocketHost + Send>) -> Self {
         ReadBack {
+            home_settings: hooks.settings.clone(),
             hooks,
             listener: Listener::new(),
             sockets,
@@ -171,6 +192,64 @@ impl ReadBack {
             status: ListenerStatus::default(),
             pending: Vec::new(),
         }
+    }
+
+    /// The default settings file: the one the hooks host was built with.
+    pub fn home_settings(&self) -> &Path {
+        &self.home_settings
+    }
+
+    /// Points Install, Remove, the state line and the relay refresh at the
+    /// Claude Code settings folder (DESIGN v2.71 B): `<folder>/settings.json`
+    /// for an absolute folder, the default for none or a blank one. A
+    /// folder that isn't absolute also gives the default, and the reason.
+    pub fn use_settings_folder(&mut self, folder: Option<&str>) -> Result<(), String> {
+        let folder = folder.map(str::trim).filter(|folder| !folder.is_empty());
+        match folder {
+            None => {
+                self.hooks.settings = self.home_settings.clone();
+                Ok(())
+            }
+            Some(folder) if Path::new(folder).is_absolute() => {
+                self.hooks.settings = Path::new(folder).join("settings.json");
+                Ok(())
+            }
+            Some(folder) => {
+                self.hooks.settings = self.home_settings.clone();
+                Err(folder_refusal(folder))
+            }
+        }
+    }
+
+    /// An old settings file that still registers PowerUp's hooks: one the
+    /// install list names, or the default, other than the chosen file
+    /// (DESIGN v2.71 E). None when none does; one that is gone or isn't
+    /// JSON counts as none.
+    pub fn previous_settings(&self) -> Option<PathBuf> {
+        let mut candidates = self.hooks.recorded_settings();
+        if !candidates
+            .iter()
+            .any(|path| same_file(path, &self.home_settings))
+        {
+            candidates.push(self.home_settings.clone());
+        }
+        candidates
+            .into_iter()
+            .find(|path| !same_file(path, &self.hooks.settings) && self.hooks.registers(path))
+    }
+
+    /// Remove From Old Folder: PowerUp's entries leave the old file only,
+    /// with the backup, symlink and atomic rules; the chosen folder, the
+    /// relay configuration and the command record stay. The file it
+    /// cleared, or None when there was no old place.
+    pub fn remove_old(&mut self) -> Result<Option<PathBuf>, String> {
+        let Some(previous) = self.previous_settings() else {
+            return Ok(None);
+        };
+        self.hooks
+            .uninstall_from(&previous)
+            .map(|()| Some(previous))
+            .map_err(|error| error.to_string())
     }
 
     /// The listener's state as last published.

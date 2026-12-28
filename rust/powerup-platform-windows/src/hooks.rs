@@ -15,7 +15,9 @@ use powerup_core::hooks::{
 };
 use powerup_core::platform::{HookInstallerHost, PlatformError, PlatformResult};
 
-/// Claude Code's user settings on this machine.
+/// Claude Code's user settings on this machine, in its home folder. A
+/// Claude Code settings folder the person chose replaces it (DESIGN v2.71);
+/// `CLAUDE_CONFIG_DIR` never does.
 pub fn real_settings_path() -> PathBuf {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -27,6 +29,12 @@ pub fn real_settings_path() -> PathBuf {
 /// The name of the file beside the relay configuration that records the
 /// hook command last registered (DESIGN v2.58 A).
 pub const COMMAND_RECORD_NAME: &str = "hook-command.txt";
+
+/// The name of the file beside the command record that lists the
+/// settings files PowerUp installed its hooks into, one path per line
+/// (DESIGN v2.71 D). A record named otherwise (`hook-command-dev.txt`) has
+/// its own list (`hook-settings-dev.txt`).
+pub const SETTINGS_RECORD_NAME: &str = "hook-settings.txt";
 
 /// Settings, relay configuration, the program the hooks run, and the
 /// record of the command last registered.
@@ -236,7 +244,124 @@ pub fn indent_json(compact: &str) -> String {
     out
 }
 
+/// The same file, however it was spelled: equal paths, or paths that
+/// both resolve to one file.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
+fn read_settings_at(settings: &Path) -> PlatformResult<Option<Vec<u8>>> {
+    match std::fs::read(settings) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(failed("read", settings, error)),
+    }
+}
+
+/// Carries out the core's edit on `settings`: a numbered backup first,
+/// then the atomic write (a symlink's target, so the link stays).
+fn apply_at(settings: &Path, edit: SettingsEdit) -> PlatformResult<()> {
+    match edit {
+        SettingsEdit::Unchanged => Ok(()),
+        SettingsEdit::Write { json } => {
+            back_up(settings);
+            write_atomically(settings, indent_json(&json).as_bytes(), Access::AsBefore)
+                .map_err(|error| failed("write", settings, error))
+        }
+        SettingsEdit::Refused(refusal) => {
+            Err(PlatformError::Failed(refusal_text(settings, &refusal)))
+        }
+    }
+}
+
 impl WindowsHookHost {
+    /// The list of settings files Install wrote, beside the command record.
+    pub fn settings_record(&self) -> PathBuf {
+        // `hook-command-dev.txt` gives `hook-settings-dev.txt`; a name
+        // without "command" gets the default name, never its own.
+        let name = self
+            .command_record
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .map(|name| (name.replace("command", "settings"), name))
+            .filter(|(settings, command)| settings != command)
+            .map_or_else(
+                || String::from(SETTINGS_RECORD_NAME),
+                |(settings, _)| settings,
+            );
+        self.command_record.with_file_name(name)
+    }
+
+    /// The settings files PowerUp installed its hooks into and hasn't
+    /// removed them from since, in the order they were first installed.
+    pub fn recorded_settings(&self) -> Vec<PathBuf> {
+        let Ok(text) = std::fs::read_to_string(self.settings_record()) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = Vec::new();
+        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let path = PathBuf::from(line);
+            if path.is_absolute() && !paths.iter().any(|known| same_file(known, &path)) {
+                paths.push(path);
+            }
+        }
+        paths
+    }
+
+    fn write_settings_record(&self, paths: &[PathBuf]) -> PlatformResult<()> {
+        let record = self.settings_record();
+        if paths.is_empty() {
+            let _ = std::fs::remove_file(&record);
+            return Ok(());
+        }
+        let text: String = paths
+            .iter()
+            .map(|path| format!("{}\n", path.display()))
+            .collect();
+        write_atomically(&record, text.as_bytes(), Access::Private)
+            .map_err(|error| failed("write", &record, error))
+    }
+
+    fn forget_settings(&self, settings: &Path) {
+        let paths = self.recorded_settings();
+        let kept: Vec<PathBuf> = paths
+            .iter()
+            .filter(|path| !same_file(path, settings))
+            .cloned()
+            .collect();
+        if kept.len() != paths.len() {
+            let _ = self.write_settings_record(&kept);
+        }
+    }
+
+    /// Whether `settings` registers this program's hooks (a moved
+    /// program's included). False when the file can't be read, isn't
+    /// JSON, or this program can't be registered.
+    pub fn registers(&self, settings: &Path) -> bool {
+        let Ok(registration) = self.registration() else {
+            return false;
+        };
+        read_settings_at(settings).is_ok_and(|bytes| is_registered(bytes.as_deref(), &registration))
+    }
+
+    /// Removes PowerUp's hooks from another settings file (an old Claude
+    /// Code settings folder), with the same backup, symlink and atomic
+    /// rules, and forgets it. The relay configuration, the command record
+    /// and `self.settings` are left alone (DESIGN v2.71 D).
+    pub fn uninstall_from(&mut self, settings: &Path) -> PlatformResult<()> {
+        let registration = self.registration()?;
+        let bytes = read_settings_at(settings)?;
+        let edit = unregister_edit(bytes.as_deref(), &registration)
+            .map_err(|error| PlatformError::Failed(format!("{error:?}")))?;
+        apply_at(settings, edit)?;
+        self.forget_settings(settings);
+        Ok(())
+    }
+
     /// The command the last Install registered, when it differs from
     /// `command`.
     fn recorded_command(&self, command: &str) -> Option<String> {
@@ -303,21 +428,12 @@ impl WindowsHookHost {
     }
 
     fn apply(&mut self, edit: SettingsEdit) -> PlatformResult<()> {
-        match edit {
-            SettingsEdit::Unchanged => Ok(()),
-            SettingsEdit::Write { json } => {
-                back_up(&self.settings);
-                self.write_settings(indent_json(&json).as_bytes())
-            }
-            SettingsEdit::Refused(refusal) => Err(PlatformError::Failed(refusal_text(
-                &self.settings,
-                &refusal,
-            ))),
-        }
+        apply_at(&self.settings, edit)
     }
 
     /// Writes the relay configuration, merges the hooks in (replacing a
-    /// moved program's), then records the command.
+    /// moved program's), then records the command and adds the settings
+    /// file to the list of files PowerUp installed into.
     pub fn install(&mut self, port: u16, token: &str) -> PlatformResult<()> {
         let registration = self.registration()?;
         write_atomically(
@@ -335,11 +451,19 @@ impl WindowsHookHost {
             format!("{}\n", registration.command).as_bytes(),
             Access::Private,
         )
-        .map_err(|error| failed("write", &self.command_record, error))
+        .map_err(|error| failed("write", &self.command_record, error))?;
+        let mut recorded = self.recorded_settings();
+        if !recorded.iter().any(|path| same_file(path, &self.settings)) {
+            recorded.push(self.settings.clone());
+            self.write_settings_record(&recorded)?;
+        }
+        Ok(())
     }
 
     /// Removes PowerUp's hooks (only those, a moved program's included),
-    /// the relay configuration and the record.
+    /// the relay configuration and the command record, and takes the
+    /// settings file off the install list. Hooks left in an old settings
+    /// folder go quiet then: their relay configuration is gone.
     pub fn uninstall(&mut self) -> PlatformResult<()> {
         let registration = self.registration()?;
         let settings = self.read_settings()?;
@@ -348,6 +472,8 @@ impl WindowsHookHost {
         self.apply(edit)?;
         let _ = std::fs::remove_file(&self.relay_config);
         let _ = std::fs::remove_file(&self.command_record);
+        let settings = self.settings.clone();
+        self.forget_settings(&settings);
         Ok(())
     }
 }
@@ -358,11 +484,7 @@ impl HookInstallerHost for WindowsHookHost {
     }
 
     fn read_settings(&self) -> PlatformResult<Option<Vec<u8>>> {
-        match std::fs::read(&self.settings) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(failed("read", &self.settings, error)),
-        }
+        read_settings_at(&self.settings)
     }
 
     fn write_settings(&mut self, bytes: &[u8]) -> PlatformResult<()> {

@@ -1,7 +1,7 @@
 import XCTest
 import PowerUpCore
 
-/// The configuration half of the bridge (slice 2.5): a 35-field record with
+/// The configuration half of the bridge (slice 2.5): a 41-field record with
 /// a Float, Int64s and nested maps, an enum case carrying it, and bytes both
 /// ways, all through the generated functions.
 final class CoreConfigBridgeTests: XCTestCase {
@@ -36,7 +36,7 @@ final class CoreConfigBridgeTests: XCTestCase {
             ttsRate: fresh.ttsRate, ttsVoiceId: nil, maxSpokenChars: fresh.maxSpokenChars,
             speakSummaries: fresh.speakSummaries, summaryModel: fresh.summaryModel,
             localeId: fresh.localeId, onDeviceRecognition: fresh.onDeviceRecognition,
-            audioInputUid: nil, audioOutputUid: nil, controllerDeviceId: nil, controllerProfiles: [:],
+            audioInputUid: nil, audioOutputUid: nil, claudeConfigDir: "/k", controllerDeviceId: nil, controllerProfiles: [:],
             hapticsEnabled: fresh.hapticsEnabled, lightEnabled: fresh.lightEnabled,
             keyboardKeysEnabled: fresh.keyboardKeysEnabled, mediaKeysEnabled: fresh.mediaKeysEnabled,
             effort: fresh.effort, modelCycle: fresh.modelCycle, harnessKind: fresh.harnessKind,
@@ -50,6 +50,7 @@ final class CoreConfigBridgeTests: XCTestCase {
         let seeded = try seedProjectBookkeeping(config: config)
         XCTAssertEqual(seeded.recentProjectDirs, ["/p"])
         XCTAssertEqual(seeded.sessionIdsByProject, ["/p": "s1"])
+        XCTAssertEqual(seeded.claudeConfigDir, "/k", "the settings folder crosses the bridge as written")
         let vocabulary = try configVocabulary()
         XCTAssertEqual(vocabulary.remoteTargetKinds, ["cmux", "app", "frontmost"])
         XCTAssertEqual(vocabulary.harnessKinds, ["claude", "acp"])

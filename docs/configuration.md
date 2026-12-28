@@ -70,6 +70,17 @@ microphone (Settings → Devices → Registered Devices). It is sorted, holds no
 repeats, and is written only when it isn't empty. A list holding anything but
 strings is read as empty, which trusts no device.
 
+`claudeConfigDir` is the Claude Code settings folder that **Install Claude
+Code Hooks** writes into (Settings → Remote → Read-back; see
+[Another Claude Code settings folder](remote-control.md#another-claude-code-settings-folder)).
+Absent means Claude Code's home folder: `~/.claude` on a Mac and on Linux,
+`%USERPROFILE%\.claude` on Windows. Otherwise it is a folder's full path,
+for example `"/Users/me/.claude-work"`, and the hooks go into its
+`settings.json`. It is written only when set, and an empty string is read
+as absent. Settings never stores a path that isn't a full path; one typed
+into the file by hand is ignored (the home folder is used) and Settings
+says so. PowerUp never reads `CLAUDE_CONFIG_DIR` to fill it in.
+
 `disabledPlugins` lists the profiles and harness adapters you turned off, as
 `profile:<id>` and `harness:<id>` keys (`harness:claude`,
 `harness:acp:opencode`, …). A turned-off entry is hidden from the pickers:

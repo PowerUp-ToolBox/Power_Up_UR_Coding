@@ -62,7 +62,10 @@ etc.) all work the same way.
 
 2. **Install Claude Code hooks** (required for voice read-back): PowerUp needs
    to hear when Claude replies, so it installs a small hook into your
-   `~/.claude/settings.json` that sends replies to a local listener. Click
+   Claude Code settings file (`~/.claude/settings.json`, or the
+   `settings.json` of the folder you choose, see
+   [Another Claude Code settings folder](#another-claude-code-settings-folder))
+   that sends replies to a local listener. Click
    **Install Claude Code hooks** in the **Read-back** section of **Settings →
    Remote**. This will:
    - Create a numbered backup of your `settings.json` (e.g.
@@ -188,6 +191,59 @@ open build/PowerUp.app          # grant Accessibility once — it now sticks
 `build.sh` uses the stable identity automatically whenever it exists, and falls
 back to ad-hoc signing otherwise (so a fresh clone still builds with no setup).
 
+## Another Claude Code settings folder
+
+If you start Claude Code with `CLAUDE_CONFIG_DIR` set, it reads its
+settings, and its hooks, from that folder instead of `~/.claude`. PowerUp
+can't tell which folder your terminal uses: an app started from the Dock,
+Finder, the Start menu or a desktop launcher doesn't see your terminal's
+environment. So you tell it once, in **Settings → Remote → Read-back**
+(that Claude Code takes its hooks from `<CLAUDE_CONFIG_DIR>/settings.json`
+on every system is still being checked; see
+[community testing](community-testing.md)):
+
+- **Claude Code settings folder** shows the folder Install uses.
+  "Default (~/.claude)" means Claude Code's home folder (on Windows
+  `%USERPROFILE%\.claude`).
+- **Choose…** picks another folder; hidden folders such as
+  `.claude-work` are shown. On Windows and Linux you can also type the
+  folder's full path and click **Use This Folder** (the Linux file dialog
+  hides folders whose name starts with a dot). **Use Default** goes back
+  to the home folder. A path that isn't a full path is refused.
+- When PowerUp itself was started from a terminal that sets
+  `CLAUDE_CONFIG_DIR` (most often on Linux), Settings shows "Your
+  terminal's CLAUDE_CONFIG_DIR is …" with **Use It**. That is only a
+  hint: nothing changes until you click.
+
+Choosing a folder doesn't touch any file. Click **Install Claude Code
+Hooks** afterwards to add PowerUp to `<folder>/settings.json`, with the
+same backup as always, then start a new Claude Code session.
+
+If PowerUp's hooks are still in the folder you moved away from, Settings
+says "Hooks are still in <file> (out of date there)". They keep working
+for sessions that use that folder, but PowerUp no longer keeps them up to
+date. The old folder's hooks share PowerUp's hook script (on a Mac) or
+its relay configuration (on Windows and Linux) with the new folder, and
+PowerUp brings that up to date after a port change only while the folder
+you chose has PowerUp's hooks. So on every system, if you change the port
+before you install in the new folder, the old folder's hooks keep sending
+to the old port and PowerUp no longer hears them; **Install Claude Code
+Hooks** in the new folder fixes that. **Remove Hooks** in the new folder
+differs: on Windows and Linux it deletes the relay configuration, so the
+old folder's hooks stop reaching PowerUp at once; on a Mac it leaves the
+script, so they keep working until the next port change. **Remove From Old Folder**
+takes PowerUp's entries out of that file only, after a backup. If you use
+two Claude Code folders on purpose, you can install into both: choose
+each in turn and click Install, then leave the line alone.
+
+PowerUp never sets `CLAUDE_CONFIG_DIR` for the sessions it starts, and
+the folder you choose here doesn't change which folder they read. They get
+PowerUp's own environment: started from the Dock, Finder, the Start menu or
+a desktop launcher, that has no `CLAUDE_CONFIG_DIR`, so the built-in
+session uses the home folder. If PowerUp was started from a terminal that
+sets it (when Settings shows the "Your terminal's CLAUDE_CONFIG_DIR is …"
+hint), the built-in session reads that folder instead.
+
 ## Windows and Linux
 
 The Windows and Linux app has Remote Control too. Open **Settings →
@@ -239,7 +295,9 @@ session; you just read the replies there.
    "Listener running on 127.0.0.1:48738". PowerUp listens only on your own
    computer, so the Windows firewall never asks.
 2. Click **Install Claude Code Hooks**. This is the only thing in PowerUp
-   that edits Claude Code's settings file:
+   that edits Claude Code's settings file, `settings.json` in the
+   **Claude Code settings folder** shown just above the button. By
+   default that is:
    - Windows: `%USERPROFILE%\.claude\settings.json`
    - Linux: `~/.claude/settings.json`
 
@@ -277,9 +335,9 @@ Things to know:
     would change those characters. Move PowerUp somewhere without them.
 - **Only the remote session's folder counts.** As on the Mac, PowerUp keeps
   only sessions in your project folder or a folder inside it.
-- **`CLAUDE_CONFIG_DIR` isn't read.** PowerUp always edits the file above,
-  as the Mac app does. If you point Claude Code somewhere else, add the
-  hooks there by hand.
+- **Using `CLAUDE_CONFIG_DIR`?** Choose the same folder in Read-back, as
+  [Another Claude Code settings folder](#another-claude-code-settings-folder)
+  explains. PowerUp never reads the variable on its own.
 - **WSL sessions aren't heard.** Their hooks live in the Linux home inside
   WSL, not in your Windows settings file.
 - **AppImage without libfuse2.** If your system can't start the AppImage,

@@ -427,6 +427,36 @@ don't mind changing, set as PowerUp's project folder.
 - [ ] Windows: right after a turn, quit PowerUp and start it again. The
       dot is green again within about 12 seconds.
 
+### Claude Code settings folder checks
+
+These check that Claude Code really reads its hooks from
+`<CLAUDE_CONFIG_DIR>/settings.json`, which PowerUp's tests can't (DESIGN
+v2.71 I). Do them on Windows, Linux and, if you can, the Mac. Use an empty
+folder made for the test, for example `~/.claude-powerup-test`.
+
+- [ ] Settings → Remote → Read-back: **Claude Code settings folder** says
+      "Default (…)". **Choose…** shows dot-folders (on Linux, type the
+      path and click **Use This Folder** if the dialog hides them). Pick
+      the test folder: the note under the buttons names
+      `<folder>/settings.json`, and no file changes yet.
+- [ ] **Install Claude Code Hooks**: `<folder>/settings.json` has
+      PowerUp's entries, and your home `.claude/settings.json` is
+      unchanged.
+- [ ] In a terminal, start Claude Code with `CLAUDE_CONFIG_DIR` set to the
+      test folder, in the project folder, in Remote Control mode. Send a
+      prompt: the light goes amber and the reply is spoken. Say whether it
+      did, and on which system.
+- [ ] Linux: start PowerUp from a terminal where `CLAUDE_CONFIG_DIR` is
+      set to another folder. Read-back shows "Your terminal's
+      CLAUDE_CONFIG_DIR is …"; **Use It** picks it.
+- [ ] **Use Default**. If the test folder still has PowerUp's hooks,
+      Read-back says "Hooks are still in … (out of date there)".
+      **Remove From Old Folder**: only PowerUp's entries leave that file, a
+      `settings.json.powerup-backup-N` is beside it, and the line goes
+      away.
+- [ ] Type a path that isn't a full path (Windows and Linux): Settings
+      refuses it kindly and the folder doesn't change.
+
 ### Registered device checks
 
 A script can present itself as a controller (DESIGN v2.63). Run the fake

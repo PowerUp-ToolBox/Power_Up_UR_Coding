@@ -4,8 +4,9 @@ import Foundation
 /// read-back from *any* claude session on this machine — terminal, cmux, or
 /// PowerUp's own.
 ///
-/// Hooks live in `~/.claude/settings.json`, a file the user owns and that other
-/// tools also write to, so every edit is conservative: unknown keys are
+/// Hooks live in `<Claude Code settings folder>/settings.json` (`~/.claude`
+/// unless the person chose another folder, DESIGN v2.71), a file the user owns
+/// and that other tools also write to, so every edit is conservative: unknown keys are
 /// copied through verbatim, a numbered backup is taken before writing, and a
 /// settings file that isn't valid JSON is left completely untouched.
 ///
@@ -88,6 +89,113 @@ enum HookInstaller {
         return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
             .appendingPathComponent(".claude", isDirectory: true)
             .appendingPathComponent("settings.json")
+    }
+
+    // MARK: - The Claude Code settings folder (DESIGN v2.71, ADR 0018)
+
+    /// The settings file of the Claude Code settings folder the person chose
+    /// (`AppConfig.claudeConfigDir`): `<folder>/settings.json` for a trimmed
+    /// absolute folder, else `defaultSettingsURL`. `CLAUDE_CONFIG_DIR` never
+    /// picks the file.
+    ///
+    /// Test guard: while `settingsURLOverride` is set, a folder outside the
+    /// temporary directory resolves to the override, so a config value can
+    /// never lead a test to a real `~/.claude`.
+    static func settingsURL(folder: String?) -> URL {
+        guard let folder = absoluteFolder(folder) else { return defaultSettingsURL }
+        let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("settings.json")
+        if let settingsURLOverride, !isInsideTemporaryDirectory(url) { return settingsURLOverride }
+        return url
+    }
+
+    /// The trimmed folder when it is an absolute path; nil for nil, blank or
+    /// relative (which count as the default).
+    static func absoluteFolder(_ folder: String?) -> String? {
+        guard let trimmed = folder?.trimmingCharacters(in: .whitespacesAndNewlines),
+              trimmed.hasPrefix("/") else { return nil }
+        return trimmed
+    }
+
+    /// The line Settings shows for a stored folder that isn't absolute (it
+    /// counts as the default); nil when there is nothing wrong.
+    static func folderProblem(_ folder: String?) -> String? {
+        guard let folder, !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              absoluteFolder(folder) == nil else { return nil }
+        return "The Claude Code settings folder \"\(folder)\" isn't a full path, so PowerUp uses ~/.claude. Choose the folder again."
+    }
+
+    /// The settings files PowerUp installed its hooks into, one path per
+    /// line: an Install adds its file, and a Remove takes it out.
+    static func settingsRecordURL() -> URL {
+        supportDirectory.appendingPathComponent("hook-settings-path.txt")
+    }
+
+    /// The recorded settings files, in the order they were first installed.
+    static func recordedSettingsURLs() -> [URL] {
+        guard let text = try? String(contentsOf: settingsRecordURL(), encoding: .utf8) else { return [] }
+        var seen = Set<String>()
+        return text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("/") && seen.insert(standardPath($0)).inserted }
+            .map { URL(fileURLWithPath: $0) }
+    }
+
+    /// Adds `url` to the record (best effort: a failed write only loses the
+    /// "still in the old folder" line).
+    static func recordSettings(_ url: URL) {
+        var urls = recordedSettingsURLs()
+        guard !urls.contains(where: { samePath($0, url) }) else { return }
+        urls.append(url)
+        writeRecord(urls)
+    }
+
+    /// Takes `url` out of the record, after a Remove cleared that file.
+    static func forgetSettings(_ url: URL) {
+        let urls = recordedSettingsURLs()
+        let kept = urls.filter { !samePath($0, url) }
+        guard kept.count != urls.count else { return }
+        writeRecord(kept)
+    }
+
+    /// The old place that still registers PowerUp's hooks after the folder
+    /// moved: a recorded file, or the home default, other than `current`.
+    /// Nil when none does (a file that is gone or isn't valid JSON counts as
+    /// none). Install never edits it, so a two-folder setup keeps working.
+    static func previousSettingsURL(current: URL) -> URL? {
+        var candidates = recordedSettingsURLs()
+        let home = defaultSettingsURL
+        if !candidates.contains(where: { samePath($0, home) }) { candidates.append(home) }
+        return candidates.first { !samePath($0, current) && isInstalled(settingsURL: $0) }
+    }
+
+    private static func writeRecord(_ urls: [URL]) {
+        let url = settingsRecordURL()
+        if urls.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let text = urls.map(\.path).joined(separator: "\n") + "\n"
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? Data(text.utf8).write(to: url, options: .atomic)
+    }
+
+    /// Lexically standardized, with symlinks resolved and the `/private`
+    /// prefix macOS adds to `/var` and `/tmp` dropped, so the same folder
+    /// compares alike however it was spelled.
+    static func standardPath(_ path: String) -> String {
+        var resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        if resolved.hasPrefix("/private/") { resolved.removeFirst("/private".count) }
+        return resolved
+    }
+
+    private static func samePath(_ a: URL, _ b: URL) -> Bool {
+        standardPath(a.path) == standardPath(b.path)
+    }
+
+    private static func isInsideTemporaryDirectory(_ url: URL) -> Bool {
+        let temp = standardPath(FileManager.default.temporaryDirectory.path)
+        return standardPath(url.path).hasPrefix(temp.hasSuffix("/") ? temp : temp + "/")
     }
 
     // MARK: - Hook script
@@ -180,15 +288,21 @@ enum HookInstaller {
         let settings = try settingsData(at: settingsURL)
         try apply(CoreBridge.hookInstallEdit(settings: settings, scriptPath: hookScriptURL().path),
                   to: settingsURL)
+        recordSettings(settingsURL)
     }
 
     /// Removes only the entries whose command is our script, pruning any group,
     /// event array, or `hooks` object left empty by the removal.
+    /// The file then leaves the install record (DESIGN v2.71 D).
     static func uninstall(settingsURL: URL = HookInstaller.defaultSettingsURL) throws {
-        guard FileManager.default.fileExists(atPath: settingsURL.path) else { return }
+        guard FileManager.default.fileExists(atPath: settingsURL.path) else {
+            forgetSettings(settingsURL)
+            return
+        }
         let settings = try settingsData(at: settingsURL)
         try apply(CoreBridge.hookUninstallEdit(settings: settings, scriptPath: hookScriptURL().path),
                   to: settingsURL)
+        forgetSettings(settingsURL)
     }
 
     /// Carries out the core's decision: nothing, the new file, or the error
