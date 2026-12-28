@@ -26,8 +26,8 @@ use powerup_core::platform::drive::{rumble_active, show_status};
 use powerup_core::platform::speaking::pick_voice;
 use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE};
 use powerup_core::platform::{
-    AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, PlatformError,
-    PlatformResult, ProcessHost, SpeechSynthesizer,
+    AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, InputMeter,
+    PlatformError, PlatformResult, ProcessHost, SpeechSynthesizer,
 };
 use powerup_core::profile::{
     built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS, KEYBOARD_PROFILE_ID,
@@ -161,6 +161,18 @@ pub fn reset_mapping(config: &mut AppConfig, profile_id: &str) {
 /// Settings → Voice's Test Voice phrase (macOS `testVoiceSample`).
 pub const TEST_VOICE_PHRASE: &str = "This is how PowerUp will sound when Claude replies.";
 
+/// Settings → Devices' Play Test Sound phrase (macOS
+/// `ViewLogic.speakerTestPhrase`, DESIGN v2.53).
+pub const TEST_SPEAKER_PHRASE: &str = "This is how PowerUp sounds on this speaker.";
+
+/// How long one `meterInput { on: true }` keeps the input level meter
+/// running: the web view renews it every second while Settings → Devices
+/// is on screen, so a view that goes away stops the meter on its own.
+pub const METER_LEASE: Duration = Duration::from_secs(3);
+
+/// The meter's level is read and sent at most this often.
+pub const METER_INTERVAL: Duration = Duration::from_millis(80);
+
 /// The effort choices Settings offers.
 pub const EFFORTS: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
 
@@ -261,6 +273,24 @@ impl AudioInput for NoAudio {
     }
 }
 
+/// No input level meter: every start says so.
+#[derive(Debug, Default)]
+pub struct NoMeter;
+
+impl InputMeter for NoMeter {
+    fn start(&mut self, _device_uid: Option<&str>) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported(String::from(
+            "there is no microphone support on this system yet",
+        )))
+    }
+    fn level(&mut self) -> PlatformResult<f32> {
+        Err(PlatformError::Failed(String::from(
+            "The meter isn't running.",
+        )))
+    }
+    fn stop(&mut self) {}
+}
+
 /// The haptic cue a capture start gives (macOS `startPushToTalk`).
 const CAPTURE_HAPTIC: (f64, f64) = (0.5, 0.05);
 /// The two-buzz "that didn't work": two cues 0.14 s apart (macOS
@@ -269,11 +299,13 @@ const ERROR_BUZZ: (f64, f64) = (0.9, 0.06);
 const ERROR_BUZZ_GAP: Duration = Duration::from_millis(140);
 
 /// The platform adapters a runtime drives.
-pub struct Platform<P, A, C, S> {
+pub struct Platform<P, A, C, S, M = NoMeter> {
     pub processes: P,
     pub audio: A,
     pub controllers: C,
     pub speech: S,
+    /// Settings → Devices' input level meter (DESIGN v2.53).
+    pub meter: M,
 }
 
 /// The session, the Claude driver, the microphone, the Controller slot,
@@ -283,11 +315,35 @@ pub struct Runtime<
     A: AudioInput = NoAudio,
     C: ControllerHost = NoControllers,
     S: SpeechSynthesizer = NoSpeech,
+    M: InputMeter = NoMeter,
 > {
     pub host: P,
     pub audio: A,
     pub controllers: C,
     pub speech: S,
+    pub meter: M,
+    /// The input level meter's lease: it runs until then (DESIGN v2.53).
+    meter_until: Option<Instant>,
+    /// The Input device the meter runs on now (`Some(None)`: the default).
+    meter_on: Option<Option<String>>,
+    /// The Input device whose meter failed: not tried again until a new
+    /// lease or another device.
+    meter_failed: Option<Option<String>>,
+    /// When the meter's level is read next.
+    meter_due: Option<Instant>,
+    /// How far a test moved the meter's clock past the real one
+    /// ([`Runtime::advance_meter_clock`]); zero in the app.
+    meter_clock: Duration,
+    /// The window is on screen (hidden to the tray: false). The meter runs
+    /// only while it is.
+    window_shown: bool,
+    /// Settings → Devices' Open Bluetooth Settings: this system can, it
+    /// was asked for, and why it last failed.
+    bluetooth_settings: bool,
+    bluetooth_due: bool,
+    bluetooth_problem: Option<String>,
+    /// Why Play Test Sound last failed; cleared when it works.
+    speaker_problem: Option<String>,
     /// The controller in the Controller slot.
     slot: Option<String>,
     /// The last battery report of each connected controller.
@@ -343,14 +399,17 @@ impl<P: ProcessHost, A: AudioInput> Runtime<P, A> {
             audio,
             controllers: NoControllers,
             speech: NoSpeech,
+            meter: NoMeter,
         };
         Runtime::with_platform(platform, config, store)
     }
 }
 
-impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Runtime<P, A, C, S> {
+impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: InputMeter>
+    Runtime<P, A, C, S, M>
+{
     pub fn with_platform(
-        platform: Platform<P, A, C, S>,
+        platform: Platform<P, A, C, S, M>,
         config: AppConfig,
         store: Option<Store>,
     ) -> Self {
@@ -360,6 +419,17 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             audio: platform.audio,
             controllers: platform.controllers,
             speech: platform.speech,
+            meter: platform.meter,
+            meter_until: None,
+            meter_on: None,
+            meter_failed: None,
+            meter_due: None,
+            meter_clock: Duration::ZERO,
+            window_shown: true,
+            bluetooth_settings: false,
+            bluetooth_due: false,
+            bluetooth_problem: None,
+            speaker_problem: None,
             slot: None,
             battery: BTreeMap::new(),
             hold: HoldState::default(),
@@ -494,6 +564,32 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
                 self.say(TEST_VOICE_PHRASE, Some("en"), &mut out);
                 Vec::new()
             }
+            UiCommand::TestSpeaker => {
+                self.test_speaker(&mut out);
+                Vec::new()
+            }
+            UiCommand::MeterInput { on } => {
+                let now = self.meter_now();
+                if on {
+                    // A new lease (not a renewal) tries a failed device again.
+                    if !self.meter_until.is_some_and(|until| now < until) {
+                        self.meter_failed = None;
+                    }
+                    self.meter_until = Some(now + METER_LEASE);
+                } else {
+                    self.meter_until = None;
+                }
+                Vec::new()
+            }
+            UiCommand::OpenBluetoothSettings => {
+                if self.bluetooth_settings {
+                    self.bluetooth_due = true;
+                    if self.bluetooth_problem.take().is_some() {
+                        out.push(UiEvent::SettingsChanged);
+                    }
+                }
+                Vec::new()
+            }
             UiCommand::DownloadModel { id } => {
                 if self.download.is_none() {
                     self.download = Some(UiDownload {
@@ -597,6 +693,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             .session
             .handle_intent(&self.context(), &Intent::BeginVoiceCapture(mode.core()));
         self.speech.stop();
+        // The meter gives the microphone to the capture; `finish` starts
+        // it again once the capture is over.
+        self.stop_meter(out);
         match self
             .audio
             .start(self.config.audio_input_uid.as_deref(), CAPTURE_RATE)
@@ -697,6 +796,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         let events = self.driver.poll(&mut self.host);
         self.feed(events, &mut out);
         self.finish(&mut out);
+        self.read_meter(&mut out);
         out
     }
 
@@ -711,8 +811,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         out
     }
 
-    /// The app is quitting: the session ends as the session rules say.
+    /// The app is quitting: the meter stops and the session ends as the
+    /// session rules say.
     pub fn shutdown(&mut self) {
+        self.meter_until = None;
+        self.stop_meter(&mut Vec::new());
         let effects = self.session.shutdown(&self.context());
         let mut out = Vec::new();
         self.carry_out(effects, &mut out);
@@ -759,12 +862,154 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
         }
     }
 
-    /// The end of a delivery: a deferred effort restart, then the header
-    /// if it changed.
+    /// The end of a delivery: a deferred effort restart, the header if it
+    /// changed, then the input level meter.
     fn finish(&mut self, out: &mut Vec<UiEvent>) {
         if std::mem::take(&mut self.effort_restart_due) {
             let effects = self.session.deferred_effort_restart(&self.context());
             self.carry_out(effects, out);
+        }
+        self.update_status(out);
+        self.sync_meter(out);
+    }
+
+    /// Runs the input level meter while it should run (DESIGN v2.53): a
+    /// live lease from Settings → Devices, the window on screen and no
+    /// capture running. It follows the Input pick; a device whose meter
+    /// failed isn't tried again until a new lease.
+    fn sync_meter(&mut self, out: &mut Vec<UiEvent>) {
+        let now = self.meter_now();
+        if self.meter_until.is_some_and(|until| now >= until) {
+            self.meter_until = None;
+        }
+        let wanted = self.meter_until.is_some() && self.window_shown && self.voice.mode.is_none();
+        let device = self.config.audio_input_uid.clone();
+        if !wanted || self.meter_on.as_ref().is_some_and(|on| *on != device) {
+            self.stop_meter(out);
+        }
+        if !wanted || self.meter_on.is_some() {
+            return;
+        }
+        if self.meter_failed.as_ref() == Some(&device) {
+            return;
+        }
+        match self.meter.start(device.as_deref()) {
+            Ok(()) => {
+                self.meter_on = Some(device);
+                self.meter_failed = None;
+                self.meter_due = Some(now);
+            }
+            Err(error) => {
+                self.meter_failed = Some(device);
+                out.push(UiEvent::InputLevel {
+                    level: None,
+                    problem: Some(format!("Couldn't check the microphone: {error}")),
+                });
+            }
+        }
+    }
+
+    /// Stops the meter if it runs, and tells the window the bar is idle.
+    fn stop_meter(&mut self, out: &mut Vec<UiEvent>) {
+        if self.meter_on.take().is_some() {
+            self.meter.stop();
+            self.meter_due = None;
+            out.push(UiEvent::InputLevel {
+                level: None,
+                problem: None,
+            });
+        }
+    }
+
+    /// The meter's level, at most every [`METER_INTERVAL`]. A meter whose
+    /// microphone stopped is stopped and says why.
+    fn read_meter(&mut self, out: &mut Vec<UiEvent>) {
+        let now = self.meter_now();
+        if self.meter_on.is_none() || self.meter_due.is_some_and(|due| now < due) {
+            return;
+        }
+        match self.meter.level() {
+            Ok(level) => {
+                self.meter_due = Some(now + METER_INTERVAL);
+                out.push(UiEvent::InputLevel {
+                    level: Some(level),
+                    problem: None,
+                });
+            }
+            Err(error) => {
+                let device = self.meter_on.take().unwrap_or_default();
+                self.meter.stop();
+                self.meter_due = None;
+                self.meter_failed = Some(device);
+                out.push(UiEvent::InputLevel {
+                    level: None,
+                    problem: Some(format!("Couldn't check the microphone: {error}")),
+                });
+            }
+        }
+    }
+
+    /// The meter's clock: the real one, plus what a test advanced it by.
+    fn meter_now(&self) -> Instant {
+        Instant::now() + self.meter_clock
+    }
+
+    /// Moves the meter's clock (its lease and its reads) forward by `by`:
+    /// a test seam, so a test of the lease neither sleeps nor races a busy
+    /// machine.
+    pub fn advance_meter_clock(&mut self, by: Duration) {
+        self.meter_clock += by;
+    }
+
+    /// The window was hidden to the tray (`false`) or shown again: the
+    /// meter runs only while it is on screen, whatever the web view's
+    /// timers do meanwhile.
+    pub fn set_window_shown(&mut self, shown: bool) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        self.window_shown = shown;
+        self.sync_meter(&mut out);
+        out
+    }
+
+    /// Whether this system can open its Bluetooth settings (the app finds
+    /// out at launch: Windows can; Linux when a panel is installed).
+    pub fn set_bluetooth_settings(&mut self, available: bool) {
+        self.bluetooth_settings = available;
+    }
+
+    /// Open Bluetooth Settings was pressed, for the app to run off the
+    /// lock; taken once.
+    pub fn take_bluetooth(&mut self) -> bool {
+        std::mem::take(&mut self.bluetooth_due)
+    }
+
+    /// The Bluetooth settings didn't open: Settings → Devices says why.
+    pub fn bluetooth_failed(&mut self, error: String) -> Vec<UiEvent> {
+        self.bluetooth_problem = Some(format!("Couldn't open Bluetooth settings: {error}"));
+        vec![UiEvent::SettingsChanged]
+    }
+
+    /// Play Test Sound: a fixed phrase through the reply route (the
+    /// synthesizer's speaker), even with spoken replies off. Unlike a
+    /// reply, which says a synthesizer failure once a run, it always says
+    /// why it failed, in Settings → Devices.
+    fn test_speaker(&mut self, out: &mut Vec<UiEvent>) {
+        let voices = self.voices().to_vec();
+        let voice = pick_voice(
+            &voices,
+            TEST_SPEAKER_PHRASE,
+            Some("en"),
+            self.config.tts_voice_id.as_deref(),
+        );
+        let rate = f64::from(self.config.tts_rate);
+        let problem = self
+            .speech
+            .speak(TEST_SPEAKER_PHRASE, voice.as_deref(), rate)
+            .err()
+            .map(|error| format!("Couldn't play the test sound: {error}"));
+        if problem != self.speaker_problem {
+            self.speaker_problem = problem;
+            out.push(UiEvent::SettingsChanged);
         }
         self.update_status(out);
     }
@@ -1284,6 +1529,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer> Run
             download: self.download.clone(),
             profiles: self.profiles(),
             platform: std::env::consts::OS,
+            can_open_bluetooth: self.bluetooth_settings,
+            bluetooth_problem: self.bluetooth_problem.clone(),
+            speaker_problem: self.speaker_problem.clone(),
         }
     }
 

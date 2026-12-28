@@ -111,6 +111,20 @@ pub trait AudioInput {
     fn stop(&mut self) -> Vec<f32>;
 }
 
+/// Settings → Devices' input level meter (DESIGN v2.53; macOS:
+/// `InputLevelMeter`). It opens the Input slot's microphone, from the
+/// picked device or the default one, and turns each buffer into one RMS
+/// value ([`voice::rms`]), then drops the samples: it never keeps,
+/// transcribes or hands back audio. The runtime runs it only while the
+/// Devices tab is on screen and no capture is running.
+pub trait InputMeter {
+    fn start(&mut self, device_uid: Option<&str>) -> PlatformResult<()>;
+    /// The loudest RMS level (0 to 1) since the last call. An error when
+    /// the meter isn't running or its microphone stopped.
+    fn level(&mut self) -> PlatformResult<f32>;
+    fn stop(&mut self);
+}
+
 /// Turns a capture into text (macOS: `SFSpeechRecognizer`; Windows: the
 /// spike S5 engine). An empty transcript is not an error here: the core
 /// turns it into the error cue and never types it.

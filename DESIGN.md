@@ -6483,3 +6483,260 @@ agents removes the mark in the same commit. A comment at the
 
 1. Settings → Plugins → Harnesses shows Claude Code on, and the four ACP
    rows with their switches disabled and the reason in amber.
+
+# v2.53 addendum — Devices: input level meter, speaker test sound, pairing shortcut (#259)
+
+Issue #259; no spec step. It supersedes v2.5's "minus the mic level check
+which ships with the first-run wizard, #30": #30 is closed and shipped no
+meter, so the check lives in Settings → Devices instead. It adds one core
+trait (`InputMeter`), one IPC command family and one view table; no
+existing cross-module API changes shape.
+
+**A. The rule, on both apps.**
+
+- Settings → Devices shows an **input level meter** under the Input
+  picker. It runs only while the Devices tab is on screen and the window is
+  visible, pauses while a capture runs, and follows the Input pick (and, on
+  macOS, devices that come and go and a new system default).
+- "Never records" means: the microphone is open while the tab shows (the
+  OS's mic-in-use indicator shows too), and each buffer becomes one RMS
+  level (0 to 1) and is dropped. No samples are kept, transcribed or sent.
+- The bar is `fraction = clamp((20·log10(rms) + 60) / 60, 0, 1)`, rounded
+  to hundredths; anything that isn't a level above zero (NaN, 0, negative)
+  is 0. It is a view rule (v2.11 C), pinned by
+  `Tests/Fixtures/view/input-meter.json` and played by
+  `ViewFixtureTests.swift` and `ui-tests/view-fixtures.test.js`. JSON
+  can't hold NaN, so the NaN case is in `ViewLogicTests` and
+  `view.test.js`.
+- **Play Test Sound**, beside the Output picker, speaks the fixed phrase
+  "This is how PowerUp sounds on this speaker." through the reply route,
+  pinned to `en`. It plays even with spoken replies off, as Test Voice
+  does.
+- A **Pair a new controller** row is always shown: one line
+  (`ViewLogic.pairingLine`, `view.js`'s `pairingLine()`) and an **Open
+  Bluetooth Settings** button. The existing pairing steps (the macOS
+  sidebar card, the Tauri "Pair a Controller" section with no pad
+  connected) stay as they are.
+
+**B. macOS (Swift; AppState is unchanged).**
+
+- `AudioDeviceStore.swift` gains (no new file):
+  - `enum MicrophoneAccess { case notDetermined, authorized, denied }`
+  - `protocol InputLevelSource: AnyObject { var access: MicrophoneAccess { get }; func requestAccess() async -> Bool; func start(inputDeviceID: AudioDeviceID?, onRMS: @escaping @Sendable (Float) -> Void) throws; func stop() }`
+  - `@MainActor final class InputLevelMeter: ObservableObject { @Published private(set) var level: Float?; @Published private(set) var problem: String?; @Published private(set) var access: MicrophoneAccess; var isRunning: Bool; init(source: InputLevelSource? = nil); func start(inputDeviceID: AudioDeviceID?); func stop(); func setPaused(_ paused: Bool); func setWindowVisible(_ visible: Bool); func requestAccess() async; func publishPeak() }`
+  - `AudioDeviceStore` gains `@Published private(set) var defaultInputDeviceID: AudioDeviceID?`
+    (set on refresh and hot-plug, and by a CoreAudio listener on
+    `kAudioHardwarePropertyDefaultInputDevice`, since a new default changes
+    no device list), `func resolvedInputDeviceID(forUID:) -> AudioDeviceID?`
+    (the pick while connected, else the default, as dictation falls back),
+    and the test hooks `simulateDevices(_:defaultInputID:)`,
+    `simulateHotPlug(_:defaultInputID:)` and
+    `simulateDefaultInputChange(to:)` (the new parameter defaults to nil,
+    so existing callers don't change).
+- The meter folds each `onRMS` into a peak under an
+  `OSAllocatedUnfairLock<Float>`; a 15 Hz main-run-loop timer (common
+  modes, so it moves while a picker's menu is open) calls `publishPeak()`,
+  which moves the peak into `level` and resets it. Tests call
+  `publishPeak()` directly.
+- The private `SystemInputLevelSource` makes a fresh `AVAudioEngine` on
+  every start, points its input node at the device with
+  `kAudioOutputUnitProperty_CurrentDevice` before reading the format (as
+  `SpeechService.applyInputDevice` does), keeps the 0 Hz / 0-channel guard
+  (it throws, never an NSException), and taps bus 0 with 1024 frames:
+  channel 0's RMS on the realtime thread, nothing retained.
+- Permission is `AVCaptureDevice.authorizationStatus(for: .audio)`. Only
+  `.authorized` starts the source; `.notDetermined` waits for the **Check
+  Microphone** button (which calls `requestAccess`, the system prompt), so
+  opening Settings never prompts; `.denied` sets `problem` and shows
+  **Open Privacy Settings**.
+- `ViewLogic` gains `inputMeterFraction(rms:) -> Double`,
+  `speakerTestPhrase`, `inputMeterCaption` and `pairingLine`, appended at
+  the end so cited line numbers don't move.
+- `DevicesSettingsTab` owns the meter (`@StateObject`): `onAppear` starts
+  it on `audioDevices.resolvedInputDeviceID(forUID: audioInputUID)`,
+  `onDisappear` stops it, and `onChange` of the Input UID, of
+  `inputDevices` and of `defaultInputDeviceID` start it again. System
+  Default is resolved to the default's id, so a new default (a mic
+  plugged in or unplugged, or picked in System Settings) restarts the
+  meter on it instead of leaving it on a device that went away. A private
+  `WindowVisibilityObserver` (an `NSViewRepresentable`) watches its
+  window's `didChangeOcclusionStateNotification` and calls
+  `setWindowVisible(occlusionState.contains(.visible))`: a minimized
+  window, a hidden app, another Space or a fully covered window fire no
+  `onDisappear`, and the meter stops for each. It pauses on
+  `appState.isPTTActive || speech.isListening`: `isPTTActive` is set
+  synchronously when a capture begins, before the permission task, so the
+  meter lets go of the microphone before `SpeechService` takes it.
+- Play Test Sound is `tts.speak(speakerTestPhrase, voiceID:, rate:,
+  language: "en")`, so it takes the routed render path to the Output pick.
+- Open Bluetooth Settings opens
+  `x-apple.systempreferences:com.apple.BluetoothSettings`, then
+  `…:com.apple.preferences.Bluetooth` when `NSWorkspace.open` returns
+  false (the anchor moved between releases).
+
+**C. Core (`powerup_core::platform`).**
+
+- `pub trait InputMeter { fn start(&mut self, device_uid: Option<&str>) -> PlatformResult<()>; fn level(&mut self) -> PlatformResult<f32>; fn stop(&mut self); }`.
+  `level` is the loudest RMS since the last call, and an error when the
+  meter isn't running or its microphone stopped. The trait's doc says it
+  measures and discards and never hands samples back.
+- `voice::rms(&[f32]) -> f32`: 0 for an empty buffer, non-finite samples
+  left out, clamped to 0…1. Meters run at `voice::CAPTURE_RATE` (no second
+  rate constant).
+- `mock::MockInputMeter { levels, fail_start, fail_level, running, calls }`
+  with `Call::MeterStart { device }` and `Call::MeterStop`. `level()` pops
+  the next scripted level, else 0; `fail_level` fails one read.
+
+**D. Platform crates.**
+
+- `powerup_platform_windows`: `capture::WindowsInputMeter` (re-exported).
+  The waveIn `record()` now hands each done buffer to a sink
+  (`&mut dyn FnMut(&[u8])`), so the unsafe code is in one place: a capture's
+  sink keeps the bytes, the meter's sink folds `rms` of the 50 ms buffer
+  into an `AtomicU32` peak (`fetch_max` on the bits orders non-negative
+  floats as their values) and drops it. `level()` swaps the peak to 0 and
+  fails once the recording thread ended. `record()` ends early when the
+  device fails: `waveInStart` or a `waveInAddBuffer` doesn't return 0, or
+  no buffer is done for 2 s (`STALL`; an unplugged microphone), so the
+  meter says "The microphone stopped." instead of reading silence. Off Windows it is `Unsupported`.
+  `devices::open_bluetooth_settings()` starts `explorer.exe
+  ms-settings:bluetooth` and reaps it on a thread (its exit code means
+  nothing); off Windows it is `Unsupported`.
+- `powerup_platform_linux`: `capture::LinuxInputMeter` (re-exported,
+  `with_programs(recorders)`), the same recorder spawn as
+  `LinuxAudioInput` (factored into one private helper; arecord still gets
+  no device). Its reader folds 1024-byte chunks into the peak; EOF makes
+  `level()` fail with "The microphone stopped."; `stop()` and `Drop` kill
+  and reap the recorder. The new `bluetooth` module:
+  `settings_command(desktop, on_path) -> Option<(String, Vec<String>)>`
+  (pure: `gnome-control-center bluetooth`, `systemsettings kcm_bluetooth`,
+  `cosmic-settings bluetooth`, `blueman-manager`, the one
+  `XDG_CURRENT_DESKTOP` names first), `session_command()` (this session,
+  on the `PATH`) and `open_settings()`.
+
+**E. Tauri app.**
+
+- `Platform<P, A, C, S, M = NoMeter>` gains `meter: M`;
+  `Runtime<P, A = NoAudio, C = NoControllers, S = NoSpeech, M: InputMeter = NoMeter>`
+  gains `pub meter: M`, and its main `impl` is generic over `M`.
+  `pub struct NoMeter` (start is `Unsupported`). `with_audio` passes
+  `NoMeter`, so `Runtime::new` callers don't change; every `Platform { … }`
+  literal names `meter`. Later tests that build a `Platform` (#256's
+  `tests/activity.rs`, #257's `tests/remote.rs`) pass
+  `meter: MockInputMeter::default()` or `NoMeter`.
+- `UiCommand` gains `meterInput { on }`, `testSpeaker` and
+  `openBluetoothSettings`. `meterInput` is a **lease**: `on` keeps the
+  meter running for `METER_LEASE` (3 s) and the web view renews it every
+  second while the tab is on screen; `off` ends it at once. A new lease
+  (not a renewal) tries a device whose meter failed again.
+- `UiEvent` gains `inputLevel { level: Option<f32>, problem: Option<String> }`:
+  the level at most every `METER_INTERVAL` (80 ms; the first read at
+  once, from `poll`), `level: null` when the meter stops, and a `problem`
+  when it couldn't start or its microphone stopped (said once, not at
+  every poll). `inputLevel` is not in `emit`'s follow set: it never
+  triggers `sync_shell`.
+- `UiSettings` gains `canOpenBluetooth`, `bluetoothProblem` and
+  `speakerProblem`.
+- `finish()` ends with `sync_meter`: the meter runs while the lease is
+  live, `window_shown` is true and no capture runs, on
+  `config.audio_input_uid`, restarting when that changes.
+  `begin_capture` stops the meter before `audio.start`, and `finish`
+  starts it again once the capture is over. `shutdown()` stops it.
+- `testSpeaker` speaks `TEST_SPEAKER_PHRASE` through the synthesizer with
+  `pick_voice` (the same route as `testVoice` and replies). It does not go
+  through `say`, because `say` reports a synthesizer failure once a run
+  (`speech_error_shown`); the test button sets `speakerProblem` every time
+  it fails and clears it when it works, with no transcript bubble.
+- Runtime pub fns: `set_window_shown(bool) -> Vec<UiEvent>`,
+  `set_bluetooth_settings(bool)`, `take_bluetooth() -> bool`,
+  `bluetooth_failed(String) -> Vec<UiEvent>` and the test seam
+  `advance_meter_clock(Duration)` (moves the meter's lease and reads
+  forward, so the lease test never sleeps); constants `TEST_SPEAKER_PHRASE`,
+  `METER_LEASE`, `METER_INTERVAL`.
+- `main.rs`: `type Meter` is `LinuxInputMeter` on Linux and
+  `WindowsInputMeter` elsewhere. Setup calls `set_bluetooth_settings`:
+  true on Windows, `bluetooth::session_command().is_some()` on Linux,
+  false elsewhere. `command` and `tray_command` take `take_bluetooth()`
+  with the job and run the opener off the lock; an error locks again and
+  emits `bluetooth_failed`. `CloseRequested` calls `set_window_shown(false)`
+  before the tray check, so it runs whether the window hides to the tray
+  or really closes; `show_window` calls `set_window_shown(true)`. **A
+  shared hook:** later work that must end when the window leaves the
+  screen (#255's test mode) does it inside `set_window_shown(false)`,
+  under the same lock, and adds no second lock-and-emit block there.
+- `settings.js`: one `switchTab(next)` helper for the tab buttons and one
+  `onSettingsHidden()` for `closeSettings()`; both call `syncMeter()`,
+  as do `openSettings()` and `document`'s `visibilitychange`. `syncMeter()`
+  sends `meterInput on` at once and every second while Settings is open,
+  the tab is `devices` and the page is visible, else clears the timer and
+  sends `on: false` once. **A shared hook:** later tabs with the same
+  lifecycle (#255's Buttons test mode) call into `switchTab` and
+  `onSettingsHidden` rather than patching the tab buttons or
+  `closeSettings` again. `showInputLevel(event)` (routed from `app.js`)
+  sets the `<progress id="input-meter">` value and the problem line in
+  place, never `render()` (an open `<select>` stays open) and never a
+  style attribute (the CSP has `style-src 'self'`). Output gets **Play
+  Test Sound** beside the picker, with `speakerProblem` under it; the
+  Pair a new controller row's button is off when `!canOpenBluetooth`,
+  with "Open your desktop’s Bluetooth settings, or run bluetoothctl.".
+- The Tauri app has no Output routing (`outputs` is empty), so on Windows
+  and Linux the test sound plays through the system default speaker.
+
+**F. Tests.**
+
+- Core: `voice.rs` `the_meter_level_is_the_buffers_rms` (empty, silence,
+  a full-scale square wave, NaN and infinity left out, clamped).
+- Windows: `capture.rs` `off_windows_the_meter_says_it_is_unsupported`
+  and `a_meter_that_never_started_has_no_level`; the cross-target clippy
+  covers the sink-based `record()`.
+- Linux: `bluetooth.rs` (the desktop's own panel first, the next one
+  installed, none), `capture.rs` `a_meter_with_no_recorder_is_said_plainly`,
+  and `tests/speech.rs`
+  `a_meter_reports_the_recorders_level_and_keeps_nothing` (a scripted
+  parecord: the level, the reset after a read, its arguments, stop, and a
+  recorder that exits reads as an error).
+- App (`tests/devices.rs`): the lease (start on `audioInputUid`, the
+  level from `poll`, renewal, off), expiry without renewal (on the
+  advanced meter clock, so it never sleeps), the pause for
+  a capture (the meter's `inputLevel` comes before the capture's `voice`
+  event) and the resume after it, the restart on a new Input pick, a
+  hidden window, a failing start said once and retried on a new lease, a
+  meter that dies mid-run, Play Test Sound with replies muted and with a
+  failing synthesizer, and Open Bluetooth Settings taken once only where
+  it works. `ipc.rs` pins the three commands and the `inputLevel` tag.
+- node: `view-fixtures.test.js` registers
+  `'input-meter.json': (input) => meterFraction(input.rms)`; `view.test.js`
+  pins `meterFraction(NaN)` and the pairing line.
+- Swift: `ViewFixtureTests.testInputMeterTable`, `ViewLogicTests` (NaN,
+  the words) and `InputLevelMeterTests` (a scripted `InputLevelSource`:
+  levels published as the peak and reset, stop goes idle, pause and resume
+  on the same device, a new pick moves it, a new system default moves a
+  meter on System Default and an unplugged pick falls back to it, a hidden
+  window stops it until it shows, a throwing source sets `problem`, and
+  not-determined or denied access never starts it).
+- Ledger: HK-433.
+
+**G. Left for the maintainer, on real hardware.**
+
+1. macOS: the bar moves with speech on a pinned USB mic and on the
+   default; it stops when switching tabs or closing Settings (the orange
+   dot goes away); the first open with access not yet granted shows Check
+   Microphone and no prompt; the Bluetooth pane opens on the current
+   macOS (the anchor and its fallback). Minimizing Settings or hiding
+   PowerUp (Cmd+H) stops the meter too (the orange dot goes away) and
+   restoring it brings the bar back. With Input on System Default, a new
+   default (plug in a USB mic, or pick another in System Settings → Sound)
+   moves the bar to it.
+2. macOS: the meter's engine beside `SpeechService`'s during the moment a
+   capture starts (two input units on one device are supported; check
+   that dictation is unaffected).
+3. Windows: the same, `ms-settings:bluetooth` opens, and the meter stops
+   when the window is hidden to the tray. Another app holding the
+   microphone exclusively shows as the meter's problem.
+4. Linux (GNOME and KDE): the bar moves, the right Bluetooth panel opens,
+   and the meter stops when the window is hidden to the tray.
+5. Play Test Sound plays through the pinned Output on macOS and the
+   default speaker on Windows and Linux.
+
+The hand checks are in `docs/community-testing.md` ("Settings → Devices
+checks").

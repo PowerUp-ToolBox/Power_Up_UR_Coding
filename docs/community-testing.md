@@ -121,3 +121,23 @@ Then:
       DualSense button names to be right; write down your kernel
       (`uname -r`) and any button that comes out wrong.
 
+
+### Settings → Devices checks
+
+Settings → Devices has an input level meter, a Play Test Sound button and
+a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
+
+- [ ] Speak: the bar under **Input** moves, and a louder voice fills more
+      of it. Pick another microphone: the bar follows it.
+- [ ] The system's microphone-in-use indicator shows while Settings →
+      Devices is open, and goes away when you switch tabs, close Settings
+      or close the window to the tray.
+- [ ] Hold the talk trigger while the tab is open: dictation works, and
+      the bar comes back after it.
+- [ ] **Play Test Sound** speaks "This is how PowerUp sounds on this
+      speaker." through the default speaker, even with spoken replies off.
+- [ ] **Open Bluetooth Settings** opens Bluetooth & devices (Windows) or
+      your desktop's Bluetooth panel (Linux; write down the desktop). On a
+      Linux desktop with none of GNOME's, KDE's or COSMIC's settings or
+      blueman installed, the button is off and the row points at
+      `bluetoothctl`.

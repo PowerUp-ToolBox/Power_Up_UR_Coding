@@ -8,6 +8,7 @@ import {
   PERMISSION_ROWS, LOCALE_ROWS, settingValue, modelState, rateLabel, folderName,
   ACTION_GROUPS, PROFILE_TABS, shownProfile, mappingRows, actionFor, pairingHint,
   linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  meterFraction, pairingLine, METER_CAPTION,
 } from './view.js';
 
 const TABS = [
@@ -25,6 +26,12 @@ let send = () => {};
 let current = null;
 let tab = 'general';
 let pickedProfile = null;
+// The input level meter's last event ({level, problem}), and the timer
+// that renews its lease while Settings → Devices is on screen (DESIGN
+// v2.53).
+let lastLevel = null;
+let meterTimer = null;
+const METER_RENEW_MS = 1000;
 const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
@@ -154,16 +161,55 @@ function general(values) {
   ];
 }
 
+/** The input level meter: a bar updated in place by showInputLevel (no
+ * redraw, no style attribute: the CSP allows none), its caption and the
+ * reason it can't run. */
+function inputMeter() {
+  const box = element('div', 'settings-field input-meter');
+  const bar = element('progress');
+  bar.id = 'input-meter';
+  bar.max = 1;
+  bar.value = meterFraction(lastLevel?.level ?? 0);
+  bar.setAttribute('aria-label', 'Input level');
+  const problem = note(lastLevel?.problem ?? '', 'settings-problem');
+  problem.id = 'input-meter-problem';
+  problem.hidden = !lastLevel?.problem;
+  box.append(bar, note(METER_CAPTION), problem);
+  return box;
+}
+
+/** The always-shown Pair a new controller row: one line and the button
+ * that opens the system's Bluetooth settings. */
+function pairNew(settings) {
+  const open = button('Open Bluetooth Settings', () => send({ type: 'openBluetoothSettings' }));
+  open.disabled = !settings.canOpenBluetooth;
+  // A div, not row()'s label: clicking the words must not press the button.
+  const line = element('div', 'settings-row');
+  line.append(element('span', 'settings-label', 'Pair a new controller'), open);
+  const box = element('div', 'settings-field');
+  box.append(line,
+    note(pairingLine()),
+    settings.canOpenBluetooth ? null : note('Open your desktop’s Bluetooth settings, or run bluetoothctl.'),
+    settings.bluetoothProblem ? note(settings.bluetoothProblem, 'settings-problem') : null);
+  return box;
+}
+
 function devices(settings) {
   const { values } = settings;
   const outputs = audioRows(settings.outputs, values.audioOutputUid);
+  const output = element('div', 'settings-inline');
+  output.append(select('audioOutputUid', outputs, values.audioOutputUid ?? '', { disabled: outputs.length < 2 }),
+    button('Play Test Sound', () => send({ type: 'testSpeaker' })));
   return [
     section('Devices',
       row('Controller', select('controllerDeviceId', controllerRows(settings.controllers), values.controllerDeviceId ?? '')),
       note(controllerNote(settings.controllers, values.controllerDeviceId)),
       settings.controllerProblem ? note(settings.controllerProblem, 'settings-problem') : null,
+      pairNew(settings),
       row('Input', select('audioInputUid', audioRows(settings.inputs, values.audioInputUid), values.audioInputUid ?? '')),
-      row('Output', select('audioOutputUid', outputs, values.audioOutputUid ?? '', { disabled: outputs.length < 2 })),
+      inputMeter(),
+      row('Output', output),
+      settings.speakerProblem ? note(settings.speakerProblem, 'settings-problem') : null,
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
     section('Pedals and Macro Keys',
@@ -376,7 +422,7 @@ function render() {
   if (!current) return;
   const tabs = $('settings-tabs');
   tabs.replaceChildren(...TABS.map(([id, title]) => {
-    const node = button(title, () => { tab = id; render(); }, id === tab ? 'tab selected' : 'tab');
+    const node = button(title, () => switchTab(id), id === tab ? 'tab selected' : 'tab');
     node.setAttribute('role', 'tab');
     node.setAttribute('aria-selected', String(id === tab));
     return node;
@@ -412,14 +458,59 @@ export async function refreshSettings() {
   }
 }
 
+/** Shows another tab. Whatever runs only while a tab is on screen (the
+ * input level meter) follows here; later tabs hook in the same way. */
+function switchTab(next) {
+  tab = next;
+  render();
+  syncMeter();
+}
+
+/** Settings was closed: whatever runs only while it shows stops. */
+function onSettingsHidden() {
+  syncMeter();
+}
+
+/** The input level meter runs while Settings → Devices is on screen: its
+ * lease is renewed every second, and ended at once when the tab, the
+ * window or the page goes away (DESIGN v2.53). */
+function syncMeter() {
+  const wanted = !$('settings').hidden && tab === 'devices' && document.visibilityState !== 'hidden';
+  if (wanted && meterTimer === null) {
+    send({ type: 'meterInput', on: true });
+    meterTimer = setInterval(() => send({ type: 'meterInput', on: true }), METER_RENEW_MS);
+  } else if (!wanted && meterTimer !== null) {
+    clearInterval(meterTimer);
+    meterTimer = null;
+    send({ type: 'meterInput', on: false });
+  }
+}
+
 export function openSettings() {
   $('settings').hidden = false;
-  refreshSettings().then(() => $('settings-tabs').querySelector('.selected')?.focus());
+  refreshSettings().then(() => {
+    $('settings-tabs').querySelector('.selected')?.focus();
+    syncMeter();
+  });
 }
 
 export function closeSettings() {
   $('settings').hidden = true;
+  onSettingsHidden();
   $('prompt').focus();
+}
+
+/** The meter's level, drawn in place: the bar's value and its problem
+ * line, never a redraw (an open picker stays open). */
+export function showInputLevel(event) {
+  lastLevel = { level: event?.level ?? null, problem: event?.problem ?? null };
+  const bar = $('input-meter');
+  if (bar) bar.value = meterFraction(lastLevel.level ?? 0);
+  const problem = $('input-meter-problem');
+  if (problem) {
+    problem.textContent = lastLevel.problem ?? '';
+    problem.hidden = !lastLevel.problem;
+  }
 }
 
 export function isSettingsOpen() {
@@ -444,4 +535,5 @@ export function initSettings(api, sender) {
       closeSettings();
     }
   });
+  document.addEventListener('visibilitychange', syncMeter);
 }

@@ -29,6 +29,10 @@ here, and is the checklist to run before a release.
   an Xbox pad or another gamepad does; each kind keeps its own layout, and
   **Reset to Defaults** brings back the built-in one. Pairing steps for
   each kind of pad are there and in Devices.
+- Settings → Devices checks your devices: a level meter under Input moves
+  as you speak (it runs only while the tab is on screen and keeps no
+  audio), **Play Test Sound** speaks through the default speaker, and
+  **Pair a new controller** opens the system's Bluetooth settings.
 - Pressing the other talk trigger while you hold one cancels the recording:
   nothing is sent, a short notice says so, and the pad buzzes twice. You can choose the project folder there or with **Choose…**, and
   download a speech model from Settings → Voice.

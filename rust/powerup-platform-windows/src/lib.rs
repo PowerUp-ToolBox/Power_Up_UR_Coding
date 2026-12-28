@@ -20,7 +20,7 @@ pub mod sockets;
 pub mod speech;
 pub mod tts;
 
-pub use capture::WindowsAudioInput;
+pub use capture::{WindowsAudioInput, WindowsInputMeter};
 pub use controllers::WindowsControllers;
 pub use hooks::WindowsHookHost;
 pub use injector::WindowsInjector;

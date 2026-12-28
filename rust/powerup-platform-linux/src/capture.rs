@@ -8,14 +8,20 @@
 //! The command lines, the source list and the sample conversion are pure
 //! and tested on every OS; the programs are injectable, so the Linux CI
 //! runner records from a scripted recorder.
+//!
+//! Settings → Devices' input level meter ([`LinuxInputMeter`], DESIGN
+//! v2.53) runs the same recorder, but keeps only the loudest RMS level of
+//! what it reads and drops the bytes.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use powerup_core::platform::{AudioDevice, AudioInput, PlatformError, PlatformResult};
+use powerup_core::platform::voice::{rms, CAPTURE_RATE};
+use powerup_core::platform::{AudioDevice, AudioInput, InputMeter, PlatformError, PlatformResult};
 
 /// The recorders PowerUp knows, in the order it prefers them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +131,8 @@ pub fn parse_sources(listing: &str, default: &str) -> Vec<AudioDevice> {
     devices
 }
 
-fn find(program: &str) -> Option<PathBuf> {
+/// A program on the `PATH`.
+pub(crate) fn find(program: &str) -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     std::env::split_paths(&paths)
         .map(|dir| dir.join(program))
@@ -197,31 +204,7 @@ impl AudioInput for LinuxAudioInput {
 
     fn start(&mut self, device_uid: Option<&str>, sample_rate: u32) -> PlatformResult<()> {
         let _ = self.stop();
-        let (recorder, program) = self.recorders.first().cloned().ok_or_else(|| {
-            PlatformError::Unsupported(String::from(
-                "a recorder for the microphone (parecord, pw-record or arecord; on Ubuntu, pulseaudio-utils)",
-            ))
-        })?;
-        // A Pulse source name means nothing to ALSA: arecord takes the
-        // default device.
-        let device = if recorder == Recorder::Arecord {
-            None
-        } else {
-            device_uid
-        };
-        let mut child = Command::new(&program)
-            .args(recorder.arguments(device, sample_rate))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| {
-                PlatformError::Failed(format!("Couldn't start the microphone: {error}"))
-            })?;
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| PlatformError::Failed(String::from("the recorder has no output")))?;
+        let (child, mut stdout) = spawn_recorder(&self.recorders, device_uid, sample_rate)?;
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&bytes);
         let reader = std::thread::spawn(move || {
@@ -262,6 +245,155 @@ impl AudioInput for LinuxAudioInput {
 impl Drop for LinuxAudioInput {
     fn drop(&mut self) {
         let _ = self.stop();
+    }
+}
+
+/// The first recorder, started on `device_uid` (or the default source)
+/// at `rate`, with its stdout to read.
+fn spawn_recorder(
+    recorders: &[(Recorder, PathBuf)],
+    device_uid: Option<&str>,
+    rate: u32,
+) -> PlatformResult<(Child, ChildStdout)> {
+    let (recorder, program) = recorders.first().cloned().ok_or_else(|| {
+        PlatformError::Unsupported(String::from(
+            "a recorder for the microphone (parecord, pw-record or arecord; on Ubuntu, pulseaudio-utils)",
+        ))
+    })?;
+    // A Pulse source name means nothing to ALSA: arecord takes the
+    // default device.
+    let device = if recorder == Recorder::Arecord {
+        None
+    } else {
+        device_uid
+    };
+    let mut child = Command::new(&program)
+        .args(recorder.arguments(device, rate))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| {
+            PlatformError::Failed(format!("Couldn't start the microphone: {error}"))
+        })?;
+    match child.stdout.take() {
+        Some(stdout) => Ok((child, stdout)),
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(PlatformError::Failed(String::from(
+                "the recorder has no output",
+            )))
+        }
+    }
+}
+
+struct Metering {
+    child: Child,
+    /// The loudest level since the last read, as `f32` bits (`fetch_max`
+    /// on the bits orders non-negative floats as their values).
+    peak: Arc<AtomicU32>,
+    /// The recorder's output ended: the microphone stopped.
+    ended: Arc<AtomicBool>,
+    reader: JoinHandle<()>,
+}
+
+/// Settings → Devices' input level meter on Linux: the Input slot's
+/// recorder at the capture rate, read in small chunks, each one turned
+/// into its RMS level and dropped (DESIGN v2.53). The programs are found
+/// as [`LinuxAudioInput`] finds them, or given.
+pub struct LinuxInputMeter {
+    recorders: Vec<(Recorder, PathBuf)>,
+    running: Option<Metering>,
+}
+
+impl Default for LinuxInputMeter {
+    fn default() -> Self {
+        LinuxInputMeter::with_programs(
+            Recorder::ALL
+                .iter()
+                .filter_map(|recorder| find(recorder.program()).map(|path| (*recorder, path)))
+                .collect(),
+        )
+    }
+}
+
+impl LinuxInputMeter {
+    /// With these recorders, preferred first.
+    pub fn with_programs(recorders: Vec<(Recorder, PathBuf)>) -> Self {
+        LinuxInputMeter {
+            recorders,
+            running: None,
+        }
+    }
+}
+
+/// 1024 bytes at 16 kHz is 32 ms of audio: the bar moves with speech.
+const METER_CHUNK: usize = 1024;
+
+impl InputMeter for LinuxInputMeter {
+    fn start(&mut self, device_uid: Option<&str>) -> PlatformResult<()> {
+        self.stop();
+        let (child, mut stdout) = spawn_recorder(&self.recorders, device_uid, CAPTURE_RATE)?;
+        let peak = Arc::new(AtomicU32::new(0));
+        let ended = Arc::new(AtomicBool::new(false));
+        let loudest = Arc::clone(&peak);
+        let over = Arc::clone(&ended);
+        let reader = std::thread::spawn(move || {
+            let mut buffer = [0u8; METER_CHUNK];
+            // An odd byte waits for its pair, so samples never shift.
+            let mut carried: Option<u8> = None;
+            while let Ok(read) = stdout.read(&mut buffer) {
+                if read == 0 {
+                    break;
+                }
+                let mut chunk = Vec::with_capacity(read + 1);
+                chunk.extend(carried.take());
+                chunk.extend_from_slice(&buffer[..read]);
+                if chunk.len() % 2 == 1 {
+                    carried = chunk.pop();
+                }
+                let level = rms(&samples_from_s16le(&chunk));
+                loudest.fetch_max(level.to_bits(), Ordering::Relaxed);
+            }
+            over.store(true, Ordering::Relaxed);
+        });
+        self.running = Some(Metering {
+            child,
+            peak,
+            ended,
+            reader,
+        });
+        Ok(())
+    }
+
+    fn level(&mut self) -> PlatformResult<f32> {
+        let Some(running) = &self.running else {
+            return Err(PlatformError::Failed(String::from(
+                "The meter isn't running.",
+            )));
+        };
+        if running.ended.load(Ordering::Relaxed) {
+            return Err(PlatformError::Failed(String::from(
+                "The microphone stopped.",
+            )));
+        }
+        Ok(f32::from_bits(running.peak.swap(0, Ordering::Relaxed)))
+    }
+
+    fn stop(&mut self) {
+        let Some(mut running) = self.running.take() else {
+            return;
+        };
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+        let _ = running.reader.join();
+    }
+}
+
+impl Drop for LinuxInputMeter {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -336,5 +468,18 @@ mod tests {
             Ok(Vec::new()),
             "no pactl: no list, no error"
         );
+    }
+
+    #[test]
+    fn a_meter_with_no_recorder_is_said_plainly() {
+        let mut meter = LinuxInputMeter::with_programs(Vec::new());
+        let error = meter
+            .start(None)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(error.contains("parecord"), "{error}");
+        assert!(meter.level().is_err(), "not running: no level");
+        meter.stop();
     }
 }

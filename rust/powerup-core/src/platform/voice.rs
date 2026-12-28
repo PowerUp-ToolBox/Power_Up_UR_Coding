@@ -101,6 +101,23 @@ pub fn samples_from_pcm16(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
+/// The root-mean-square level of one buffer, 0 to 1: what the input level
+/// meter keeps of it (DESIGN v2.53). Non-finite samples are left out, an
+/// empty buffer is silence, and a clipped one reads 1.
+pub fn rms(samples: &[f32]) -> f32 {
+    let (sum, count) = samples.iter().filter(|sample| sample.is_finite()).fold(
+        (0.0f64, 0usize),
+        |(sum, count), sample| {
+            let value = f64::from(*sample);
+            (sum + value * value, count + 1)
+        },
+    );
+    if count == 0 {
+        return 0.0;
+    }
+    ((sum / count as f64).sqrt() as f32).clamp(0.0, 1.0)
+}
+
 /// The `whisper-cli` arguments for one utterance, the spike's own (S5,
 /// `run-whisper.ps1`): no timestamps, the text written to
 /// `<output_prefix>.txt`. `language` is a code or `auto`.
@@ -184,6 +201,25 @@ mod tests {
             CaptureOutcome::Send(String::from("run the tests"))
         );
         assert_eq!(ERROR_HAPTIC.len(), 2);
+    }
+
+    #[test]
+    fn the_meter_level_is_the_buffers_rms() {
+        assert_eq!(rms(&[]), 0.0, "an empty buffer is silence");
+        assert_eq!(rms(&[0.0; 64]), 0.0);
+        assert_eq!(
+            rms(&[1.0, -1.0, 1.0, -1.0]),
+            1.0,
+            "a full-scale square wave"
+        );
+        assert_eq!(rms(&[0.5, -0.5]), 0.5);
+        assert_eq!(
+            rms(&[0.5, f32::NAN, -0.5, f32::INFINITY]),
+            0.5,
+            "non-finite samples are left out"
+        );
+        assert_eq!(rms(&[f32::NAN]), 0.0);
+        assert_eq!(rms(&[2.0, -3.0]), 1.0, "a clipped buffer reads 1");
     }
 
     #[test]

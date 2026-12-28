@@ -30,7 +30,9 @@ case table's `verifiedBy` sentence.
   `text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`,
   `transcript/`, `hooks/`, `speech/` and `protocol/` (case tables), and
   `linux/` (the Linux capability probe's case table, played only by
-  `rust/powerup-platform-linux`: the macOS app has no probe).
+  `rust/powerup-platform-linux`: the macOS app has no probe), and `view/`
+  (the view rules both UIs share, played by the macOS app and the Tauri
+  app's web view: see [`view/`](#view-the-view-rules-both-uis-share)).
 - Plain JSON only, with no comments and no implementation-specific shapes.
   The one exception is `harness/acp-mock-agent.py`, the scripted ACP agent
   both suites run as a process (see [the ACP adapter](#harness-the-acp-adapter)):
@@ -45,7 +47,7 @@ case table's `verifiedBy` sentence.
     `description`, `reason`, `source`, `verifiedBy` (a sentence naming the
     tests that play them) and a `steps` list in which every step has a
     `reason`. See [`listener/`](#listener-the-listeners-connection-policy-format-1).
-  - Case tables (`text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`, `transcript/`, `hooks/`, `speech/`, `protocol/`) use `description`,
+  - Case tables (`text-safety/`, `status/`, `mapping/`, `device/`, `harness/`, `config/`, `transcript/`, `hooks/`, `speech/`, `protocol/`, `view/`) use `description`,
     `function`, `verifiedBy`, `capturedAgainst` and a `cases` list in which
     every case has a `reason`. See [case tables](#text-safety-and-status-case-tables).
 - Add `capturedAgainst` when the data was recorded from a real tool (for
@@ -534,6 +536,30 @@ is `rust/powerup-core/tests/speech.rs`, one test per table; it compares
 `expected.core` where an agreement case records one and `expected.swift`
 everywhere else, and checks that a recorded difference still differs and is of an
 accepted kind.
+
+## `view/`: the view rules both UIs share
+
+The view rules stay per OS (DESIGN v2.11 C): the macOS app's `ViewLogic`
+and the Tauri app's `ui/view.js` each have their own. These case tables
+keep the two saying and drawing the same thing (DESIGN v2.39). Each one
+uses the case-table envelope (`description`, `function`, `verifiedBy`,
+optional `capturedAgainst`, and `cases` with `name`, `input`, `expected`
+and `reason`). `input` is an object; `expected` is what the rule returns.
+
+- `Tests/PowerUpTests/ViewFixtureTests.swift` plays each table through
+  `ViewLogic`.
+- `rust/powerup-app/ui-tests/view-fixtures.test.js` plays each table
+  through `view.js`. Its `rules` map names one rule per file, and a test
+  fails when a table has no rule there.
+- The Rust core only loads them (`every_case_table_loads`), so the strict
+  envelope holds here too.
+
+The tables are the header chips (`cost-chip.json`, `effort-chip.json`,
+`permission-chip.json`, `mode-chip.json`, `controller-chip.json`), the
+permission banner (`permission-banner.json`) and Settings → Devices' input
+level meter (`input-meter.json`, DESIGN v2.53: the bar's fill for an RMS
+level). JSON can't hold NaN, so the meter's NaN case is pinned in
+`ViewLogicTests` and `view.test.js` instead.
 
 ## `protocol/`: the PowerUp protocol's messages and WebSocket framing
 

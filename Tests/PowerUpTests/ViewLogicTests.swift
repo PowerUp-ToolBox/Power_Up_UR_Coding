@@ -319,4 +319,19 @@ final class ViewLogicTests: XCTestCase {
             XCTAssertFalse(found, "ViewLogic.swift must not import \(forbidden); found imports: \(imports)")
         }
     }
+
+    // MARK: - Settings → Devices checks (DESIGN v2.53)
+
+    func testInputMeterFractionIsEmptyForAnythingButALevel() {
+        XCTAssertEqual(ViewLogic.inputMeterFraction(rms: .nan), 0, "NaN can't be in the shared table")
+        XCTAssertEqual(ViewLogic.inputMeterFraction(rms: -0.5), 0)
+        XCTAssertEqual(ViewLogic.inputMeterFraction(rms: .infinity), 1, "a clipped level is a full bar")
+    }
+
+    func testDevicesTabWordsSayWhatTheyDo() {
+        XCTAssertTrue(ViewLogic.pairingLine.contains("Bluetooth settings"))
+        XCTAssertTrue(ViewLogic.pairingLine.contains("PS and Create"))
+        XCTAssertFalse(ViewLogic.speakerTestPhrase.isEmpty)
+        XCTAssertTrue(ViewLogic.inputMeterCaption.contains("nothing is recorded or kept"))
+    }
 }

@@ -7,6 +7,7 @@
 //! (`Tests/Fixtures/linux/probe.json`) that the Linux guide's matrix is
 //! checked against.
 
+pub mod bluetooth;
 pub mod capture;
 mod controllers;
 pub mod evdev;
@@ -19,7 +20,7 @@ pub mod tts;
 pub mod uinput;
 pub mod xkeys;
 
-pub use capture::LinuxAudioInput;
+pub use capture::{LinuxAudioInput, LinuxInputMeter};
 pub use controllers::LinuxControllers;
 pub use injector::X11Injector;
 pub use portal::PortalInjector;

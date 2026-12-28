@@ -563,6 +563,26 @@ export function pairingHint(profileId, platform) {
   };
 }
 
+// MARK: Settings → Devices checks (DESIGN v2.53)
+
+/** The input level meter's bar, 0 to 1, for an RMS level (macOS
+ * `ViewLogic.inputMeterFraction`, pinned by view/input-meter.json):
+ * -60 dB and below is empty, 0 dB is full, linear in between, rounded to
+ * hundredths. Anything that isn't a level above zero is empty. */
+export function meterFraction(rms) {
+  if (typeof rms !== 'number' || !(rms > 0)) return 0;
+  const fraction = Math.min(1, Math.max(0, (20 * Math.log10(rms) + 60) / 60));
+  return Math.round(fraction * 100) / 100;
+}
+
+/** The Pair a new controller row's one line (macOS `ViewLogic.pairingLine`). */
+export function pairingLine() {
+  return 'Put the controller in pairing mode (DualSense: hold PS and Create until the light bar flashes), then connect it in Bluetooth settings.';
+}
+
+/** The meter's caption (macOS DevicesSettingsTab). */
+export const METER_CAPTION = 'Speak to check the Input microphone. PowerUp only measures how loud it is; nothing is recorded or kept.';
+
 // MARK: Linux sessions (#180)
 
 /** Settings → Remote's Linux block: the probe's message, the one-click

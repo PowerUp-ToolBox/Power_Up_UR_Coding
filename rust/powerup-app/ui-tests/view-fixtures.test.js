@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  costChip, permissionBanner, effortChip, permissionChip, modeChip, controllerChip,
+  costChip, permissionBanner, effortChip, permissionChip, modeChip, controllerChip, meterFraction,
 } from '../ui/view.js';
 
 const folder = fileURLToPath(new URL('../../../Tests/Fixtures/view/', import.meta.url));
@@ -22,6 +22,7 @@ const rules = {
     return { label, tint };
   },
   'controller-chip.json': controllerChip,
+  'input-meter.json': (input) => meterFraction(input.rms),
 };
 
 test('every view table has a rule here', () => {

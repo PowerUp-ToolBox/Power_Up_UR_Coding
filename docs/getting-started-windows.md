@@ -53,7 +53,8 @@ microphone. Allow it. If it never asked and nothing is heard, see
 
 Open **Settings → Bluetooth & devices → Add device → Bluetooth**. The
 Devices tab in PowerUp's Settings shows the same steps whenever no
-controller is connected.
+controller is connected, and always has a **Pair a new controller** row:
+its **Open Bluetooth Settings** button opens Bluetooth & devices for you.
 
 - **DualSense (PS5):** hold **PS** and **Create** (left of the touchpad)
   until the light bar flashes, then pick "Wireless Controller". A USB-C

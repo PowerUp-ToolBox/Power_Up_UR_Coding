@@ -41,6 +41,11 @@ A microphone or speaker. Always qualified with "audio" so it is never confused
 with an input device.
 _Avoid_: device (bare) when meaning a mic or speaker
 
+**Input level meter**:
+The bar under the Input picker in Settings → Devices that shows how loud the
+Input microphone is. It measures and drops the audio: it never records.
+_Avoid_: mic test, recording check, VU meter
+
 **Profile**:
 The description of a kind of controller as data: a stable id and the list of
 controls it has. One profile covers every connected controller of that kind.
