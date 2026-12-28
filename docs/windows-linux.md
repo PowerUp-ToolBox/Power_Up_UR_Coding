@@ -100,14 +100,17 @@ here, and is the checklist to run before a release.
   temporary folder. An AppImage registers the AppImage file itself, so
   moving it means installing the hooks again.
 
+- Protocol clients ([protocol](protocol.md)): a script that says hello with
+  the listener token (Settings → Remote → Read-back) sends intents and hears
+  the status, the session and the transcript, as on a Mac. A device it
+  registers joins the Controller menu, does nothing until you pick it, and
+  can't start the microphone until you allow it in Settings → Devices →
+  Registered Devices ([A script that registers a device](devices.md#a-script-that-registers-a-device)).
+
 Not here yet:
-- Protocol clients (docs/protocol.md): one that says hello with the token
-  gets a welcome, the status and the session, but its intents and devices
-  aren't acted on yet, and nothing is sent to it after that.
 - ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- Registered devices.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to

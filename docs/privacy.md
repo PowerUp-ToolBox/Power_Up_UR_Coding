@@ -30,8 +30,9 @@ Here is exactly where your data goes:
   `~/Library/Application Support/PowerUp/` on a Mac, `%APPDATA%\PowerUp` on
   Windows, `~/.config/PowerUp` on Linux). The window doesn't draw it; it
   shows only the last reply. Delete that folder at any time to erase it.
-  On a Mac, a local protocol client you allowed in also receives each new
-  entry.
+  On the Mac, Windows and Linux alike, a local protocol client that holds
+  the listener token also receives each new entry (see "The local listener"
+  below). The restored history is never sent.
 
 ## The activity feed
 
@@ -66,6 +67,14 @@ Here is exactly where your data goes:
   POST to it; nothing remote can reach it. This is the same on the Mac,
   Windows and Linux. On Windows and Linux the token comes from the
   system's secure random source the first time PowerUp starts.
+- The same listener serves the [PowerUp protocol](protocol.md). A program on
+  your computer that holds the token can send prompts, approve permissions
+  and change settings, and register a device, on the Mac, Windows and Linux
+  alike. It also receives each new transcript entry (your prompts, Claude's
+  replies and tool lines) and every status change. A registered device does nothing until you pick it, and can't start
+  the microphone until you allow it. The token is shown in Settings →
+  Remote → Read-back so you can give it to a script you trust; keep it as
+  private as a password.
 - Claude Code's settings file (`~/.claude/settings.json`, on Windows
   `%USERPROFILE%\.claude\settings.json`) changes only when you click
   **Install Claude Code Hooks** or **Remove Hooks**. Each time PowerUp

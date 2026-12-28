@@ -61,10 +61,13 @@ pub fn display_name_for_id(id: &str) -> String {
 
 /// Why the Controller slot is empty while a controller is connected: it is
 /// pinned to one that is away (HK-047, macOS `pinnedControllerAwayNote`).
+/// `name` names the pin as the Controller picker does, so both say the
+/// same (a registered device's is its profile's name, DESIGN v2.63 D).
 pub fn pinned_away_note(
     connected: &[ConnectedDevice],
     active: Option<&str>,
     pinned: Option<&str>,
+    name: impl FnOnce(&str) -> String,
 ) -> Option<String> {
     let pinned = pinned?;
     if active.is_some() || connected.is_empty() || connected.iter().any(|pad| pad.id == pinned) {
@@ -72,7 +75,7 @@ pub fn pinned_away_note(
     }
     Some(format!(
         "{} isn't connected — choose Automatic in Settings → Devices to use another controller",
-        display_name_for_id(pinned)
+        name(pinned)
     ))
 }
 
@@ -103,12 +106,22 @@ mod tests {
     fn the_away_note_shows_only_when_a_pin_empties_the_slot() {
         let connected = [pad("dualsense/DualSense#2")];
         assert_eq!(
-            pinned_away_note(&connected, None, Some("dualsense/DualSense")).as_deref(),
+            pinned_away_note(
+                &connected,
+                None,
+                Some("dualsense/DualSense"),
+                display_name_for_id
+            )
+            .as_deref(),
             Some("DualSense isn't connected — choose Automatic in Settings → Devices to use another controller")
         );
-        assert_eq!(pinned_away_note(&connected, None, None), None, "Automatic");
         assert_eq!(
-            pinned_away_note(&[], None, Some("x/y")),
+            pinned_away_note(&connected, None, None, display_name_for_id),
+            None,
+            "Automatic"
+        );
+        assert_eq!(
+            pinned_away_note(&[], None, Some("x/y"), display_name_for_id),
             None,
             "nothing connected: pairing steps"
         );
@@ -116,7 +129,8 @@ mod tests {
             pinned_away_note(
                 &connected,
                 Some("dualsense/DualSense#2"),
-                Some("dualsense/DualSense#2")
+                Some("dualsense/DualSense#2"),
+                display_name_for_id
             ),
             None
         );

@@ -12,7 +12,8 @@ import {
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
   remoteTargetRows, remoteWorkspaceRows, readBackRows, profilesFolderView, showsPairing,
-  padProfileLine, padProfileRows,
+  padProfileLine, padProfileRows, registeredDeviceRows, showsPairController,
+  REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
 } from './view.js';
 
 const TABS = [
@@ -228,6 +229,7 @@ function devices(settings) {
       settings.speakerProblem ? note(settings.speakerProblem, 'settings-problem') : null,
       note('Dictation listens on the Input microphone and replies speak through the Output speaker. '
         + (settings.outputs.length ? '' : 'On this computer replies use the system’s default speaker.'))),
+    registeredDevices(settings),
     section('Pedals and Macro Keys',
       row('Use F13–F24 keys (pedals and macro pads)', toggle('keyboardKeysEnabled', values.keyboardKeysEnabled, { disabled: linuxKeys(settings.linux).disabled })),
       linuxKeys(settings.linux).note ? note(linuxKeys(settings.linux).note, 'settings-problem') : null,
@@ -238,12 +240,41 @@ function devices(settings) {
       linuxMediaKeys(settings.linux).note ? note(linuxMediaKeys(settings.linux).note, 'settings-problem') : null,
       takenKeysNote(settings.keysTaken, settings.profiles, 'media-keys') ? note(takenKeysNote(settings.keysTaken, settings.profiles, 'media-keys'), 'settings-problem') : null,
       note('A headset button or a keyboard’s media keys work like controller buttons; set what each does in Buttons → Media Keys. A media key given an action is taken from every other app while this is on, even when PowerUp is in the background. One left at None keeps playing music and changing the volume.')),
-    settings.controllers.some((pad) => pad.connected)
+    !showsPairController(settings.controllers)
       ? null
       : section('Pair a Controller', pairing('dualsense', settings.platform, true),
         pairing('xbox', settings.platform, false),
         pairing('generic-gamepad', settings.platform, false)),
   ].filter(Boolean);
+}
+
+/** Settings → Devices → Registered Devices (DESIGN v2.63 E): each device a
+ * script registered, and each trusted one, with its "May start the
+ * microphone" switch; Remove takes a trust back from one that isn't
+ * connected. */
+function registeredDevices(settings) {
+  const rows = registeredDeviceRows(settings);
+  const items = rows.map((device) => {
+    const line = element('div', 'settings-row');
+    const label = element('div');
+    label.append(element('div', '', device.name), element('div', 'settings-note', device.detail));
+    const allow = element('input');
+    allow.type = 'checkbox';
+    allow.checked = device.trusted;
+    allow.dataset.key = `trust:${device.profileId}`;
+    allow.addEventListener('change', () => send({ type: 'setDeviceTrust', profile: device.profileId, trusted: allow.checked }));
+    const switcher = element('label', 'settings-inline');
+    switcher.append(allow, element('span', '', 'May start the microphone'));
+    const controls = element('div', 'settings-inline');
+    controls.append(switcher);
+    if (device.canRemove) {
+      controls.append(button('Remove', () => send({ type: 'setDeviceTrust', profile: device.profileId, trusted: false })));
+    }
+    line.append(label, controls);
+    return line;
+  });
+  return section('Registered Devices', note(REGISTERED_DEVICES_NOTE),
+    rows.length ? null : note(NO_REGISTERED_DEVICE), ...items);
 }
 
 function voice(settings) {
@@ -686,7 +717,29 @@ function readBackSection(settings) {
     view.error ? note(view.error, 'settings-problem') : null,
     view.notice ? note(view.notice) : null,
     note(view.note),
-    view.command ? note(`Each hook runs: ${view.command}`) : null);
+    view.command ? note(`Each hook runs: ${view.command}`) : null,
+    view.token ? tokenRow(view) : null);
+}
+
+/** The listener token, read-only and selectable, with Copy (DESIGN v2.63
+ * E). Where the clipboard is refused (some WebKitGTK builds), Copy
+ * selects the token so it can be copied by hand. */
+function tokenRow(view) {
+  const field = element('input');
+  field.type = 'text';
+  field.readOnly = true;
+  field.spellcheck = false;
+  field.value = view.token;
+  field.dataset.key = 'listenerToken';
+  field.addEventListener('focus', () => field.select());
+  const copy = button('Copy', () => {
+    field.select();
+    const clipboard = globalThis.navigator?.clipboard;
+    if (clipboard?.writeText) clipboard.writeText(view.token).catch(() => field.select());
+  });
+  const line = element('div', 'settings-inline');
+  line.append(field, copy);
+  return row('Token', line, view.tokenNote);
 }
 
 /** Linux: what this desktop allows, the switch to cmux, and the uinput

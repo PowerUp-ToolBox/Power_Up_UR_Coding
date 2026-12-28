@@ -102,10 +102,10 @@ PowerUp starts — or you switch project folders — the recent history of that
 project is loaded again, marked with "Earlier conversation restored".
 
 The main window no longer draws it (ADR 0015): it shows only the
-[Last reply card](controls.md#the-last-reply-card) and the Activity feed. On a
-Mac, each new entry is still sent to the local protocol clients you allowed
-in; the restored history is not, and the Windows and Linux app sends
-protocol clients no transcript. Since sessions resume via `--resume`, Claude
+[Last reply card](controls.md#the-last-reply-card) and the Activity feed. On
+the Mac, Windows and Linux alike, each new entry is still sent to the local
+protocol clients that hold the token; the restored history is not. Since
+sessions resume via `--resume`, Claude
 still remembers the conversation you're resuming.
 
 History is a local convenience: about the last 200 entries are loaded, files

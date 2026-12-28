@@ -4,6 +4,10 @@ Launched by PowerUp as a plugin, it reads POWERUP_TOKEN and POWERUP_PORT instead
 Press Enter to hold the pedal down, Enter again to let it go. Standard library only."""
 import base64, json, os, socket, struct, sys, threading
 
+# PowerUp's messages are UTF-8, arrows and all; on Windows a pipe would use the ANSI code page.
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stdin.reconfigure(encoding="utf-8")
+
 token = sys.argv[1] if len(sys.argv) > 1 else os.environ["POWERUP_TOKEN"]
 port = int(sys.argv[2] if len(sys.argv) > 2 else os.environ.get("POWERUP_PORT", "48738"))
 sock = socket.create_connection(("127.0.0.1", port))

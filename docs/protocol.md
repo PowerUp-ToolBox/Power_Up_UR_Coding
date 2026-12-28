@@ -30,10 +30,11 @@ misbehaving. See Versioning rules below.
 - **Windows and Linux.** The Windows and Linux app runs the same listener,
   with the same policy, and its hook relay (`powerup hook-relay`) posts to
   `POST /event` the way the Mac's hook script does. A `/ws` client there
-  gets the `welcome` and the snapshot below, but nothing after that: no
-  live `status`, `session` or `transcript` messages, and its intents,
-  `registerDevice` and `control` messages aren't acted on yet (DESIGN
-  v2.58, ADR 0014).
+  behaves as on a Mac: its intents run, it hears live `status`, `session`
+  and `transcript` messages, and a device it registers joins the
+  Controller menu and hears its `deviceState` (DESIGN v2.63, ADR 0017).
+  That app launches no plugins, so there is no plugin token there: say
+  hello with the listener token.
 - Messages are **single JSON objects as WebSocket text frames**, at most
   **1 MB**, **no fragmentation** (a non-final data frame closes the
   connection). Encoded messages never contain raw newlines.

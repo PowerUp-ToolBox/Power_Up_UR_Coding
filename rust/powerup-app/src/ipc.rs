@@ -98,6 +98,10 @@ pub enum UiCommand {
         #[serde(default)]
         profile: Option<String>,
     },
+    /// Settings → Devices → Registered Devices (DESIGN v2.63 E): whether a
+    /// registered device's profile may start the microphone. Remove sends
+    /// `trusted: false` for one that isn't connected.
+    SetDeviceTrust { profile: String, trusted: bool },
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -178,7 +182,8 @@ pub struct UiProfile {
     /// The profile drawn as plain shapes (DESIGN v2.54), or null when it has
     /// none: the editor then shows the list.
     pub picture: Option<ProfilePicture>,
-    /// `builtIn`, or `file` for one from the profiles folder (DESIGN v2.60).
+    /// `builtIn`, `file` for one from the profiles folder (DESIGN v2.60),
+    /// or `registered` for a connected registered device's (DESIGN v2.63).
     pub source: &'static str,
     /// Why the gamepad in the slot uses this profile (DESIGN v2.61): set
     /// only on the profile in use by a gamepad.
@@ -460,9 +465,24 @@ pub struct UiSettings {
     /// the desktop holds them, as hold owner ids (`media-keys/play-pause`,
     /// `keyboard/f13`; DESIGN v2.62 B).
     pub keys_taken: Vec<String>,
+    /// Settings → Devices → Registered Devices (DESIGN v2.63 E): the
+    /// connected ones by profile id, then the trusted ones not connected.
+    pub registered_devices: Vec<UiRegisteredDevice>,
     /// Settings → Remote: which target kinds work here, and cmux as last
     /// checked (DESIGN v2.56).
     pub remote: UiRemote,
+}
+
+/// One row of Settings → Devices → Registered Devices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiRegisteredDevice {
+    pub profile_id: String,
+    pub name: String,
+    /// A protocol client has it registered now.
+    pub connected: bool,
+    /// Its profile may start the microphone (`trustedDeviceProfiles`).
+    pub trusted: bool,
 }
 
 /// Settings → Remote's state (DESIGN v2.56).
@@ -500,6 +520,9 @@ pub struct UiReadBack {
     pub error: Option<String>,
     /// What the last Install or Remove did.
     pub notice: Option<String>,
+    /// The listener token a protocol client says hello with (DESIGN v2.63
+    /// E), shown read-only; null when there is none.
+    pub token: Option<String>,
 }
 
 /// One target kind: whether it works on this system, and a word on it
@@ -573,6 +596,9 @@ pub struct UiControllerChoice {
     pub connected: bool,
     /// In the slot now.
     pub active: bool,
+    /// A device a protocol client registered (DESIGN v2.63): it isn't a
+    /// paired controller, so "Pair a Controller" still shows.
+    pub registered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -845,10 +871,51 @@ mod tests {
             hook_command: Some(String::from("\"/opt/PowerUp/powerup\" hook-relay")),
             error: None,
             notice: Some(String::from("done")),
+            token: Some(String::from("T0KEN")),
         };
         assert_eq!(
             serde_json::to_string(&view).unwrap(),
-            r#"{"supported":true,"listening":true,"problem":null,"port":48738,"hooks":"outOfDate","settingsPath":"/home/me/.claude/settings.json","hookCommand":"\"/opt/PowerUp/powerup\" hook-relay","error":null,"notice":"done"}"#
+            r#"{"supported":true,"listening":true,"problem":null,"port":48738,"hooks":"outOfDate","settingsPath":"/home/me/.claude/settings.json","hookCommand":"\"/opt/PowerUp/powerup\" hook-relay","error":null,"notice":"done","token":"T0KEN"}"#
+        );
+    }
+
+    #[test]
+    fn registered_device_commands_and_shapes() {
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"setDeviceTrust","profile":"fake-pedal","trusted":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::SetDeviceTrust {
+                profile: String::from("fake-pedal"),
+                trusted: true,
+            }
+        );
+        assert!(
+            serde_json::from_str::<UiCommand>(r#"{"type":"setDeviceTrust","profile":"x"}"#)
+                .is_err()
+        );
+        let row = UiRegisteredDevice {
+            profile_id: String::from("fake-pedal"),
+            name: String::from("Fake Pedal"),
+            connected: false,
+            trusted: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&row).unwrap(),
+            r#"{"profileId":"fake-pedal","name":"Fake Pedal","connected":false,"trusted":true}"#
+        );
+        let choice = UiControllerChoice {
+            id: String::from("Registered/fake-pedal"),
+            name: String::from("Fake Pedal"),
+            connected: true,
+            active: false,
+            registered: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&choice).unwrap(),
+            r#"{"id":"Registered/fake-pedal","name":"Fake Pedal","connected":true,"active":false,"registered":true}"#
         );
     }
 

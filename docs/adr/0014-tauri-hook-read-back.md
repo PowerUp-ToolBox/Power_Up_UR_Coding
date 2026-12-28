@@ -5,7 +5,8 @@ Date: 2026-12-23
 ## Status
 
 Accepted (2026-12-23; approved by the maintainer in #266; DESIGN v2.58
-specifies it and replaces v2.56 G)
+specifies it and replaces v2.56 G). Point 5 is superseded by ADR 0017
+(#273): protocol clients now drive the app.
 
 ## Context
 

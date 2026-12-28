@@ -14,6 +14,7 @@ import {
   remoteTargetRows, remoteWorkspaceRows, workspaceName,
   activityRows, ACTIVITY_EMPTY,
   focusChip, readBackRows, hookStatusLabel, READ_BACK_UNSUPPORTED,
+  registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -550,6 +551,11 @@ test('Settings → Remote → Read-back follows the runtime (DESIGN v2.58)', () 
   assert.equal(taken.listenerProblem, true);
   assert.equal(rows({ listening: false }).listener, 'Listener stopped');
 
+  assert.equal(fresh.token, null, 'no token, no row');
+  const withToken = rows({ token: 'T0KEN' });
+  assert.equal(withToken.token, 'T0KEN');
+  assert.match(withToken.tokenNote, /say hello with this token/);
+  assert.equal(rows({ token: '' }).token, null);
   assert.deepEqual(readBackRows({ remote: { readBack: { supported: false } } }), { supported: false, note: READ_BACK_UNSUPPORTED });
   assert.deepEqual(readBackRows({}), { supported: false, note: READ_BACK_UNSUPPORTED });
   assert.equal(settingValue('listenerPort', '5151'), 5151);
@@ -586,4 +592,30 @@ test('the Profile for this controller menu offers Automatic, then the choices (D
   const gone = padProfileRows({ ...menu, picked: 'old-pad' });
   assert.deepEqual(gone[0], { value: 'old-pad', label: 'old-pad — not available, so Automatic' }, 'a stale pick stays listed');
   assert.deepEqual(padProfileRows(null), []);
+});
+
+test('Settings → Devices → Registered Devices (DESIGN v2.63 E)', () => {
+  const rows = registeredDeviceRows({
+    registeredDevices: [
+      { profileId: 'fake-pedal', name: 'Fake Pedal', connected: true, trusted: false },
+      { profileId: 'old-pedal', name: 'Old Pedal', connected: false, trusted: true },
+    ],
+  });
+  assert.deepEqual(rows, [
+    { profileId: 'fake-pedal', name: 'Fake Pedal', detail: 'fake-pedal', trusted: false, canRemove: false },
+    { profileId: 'old-pedal', name: 'Old Pedal', detail: 'old-pedal — not connected', trusted: true, canRemove: true },
+  ]);
+  assert.deepEqual(registeredDeviceRows({ registeredDevices: [] }), []);
+  assert.deepEqual(registeredDeviceRows({}), []);
+  assert.equal(NO_REGISTERED_DEVICE, 'No device is registered right now.');
+  assert.match(REGISTERED_DEVICES_NOTE, /does nothing until you pick it in the Controller menu above/);
+
+  // Pair a Controller shows while only a script's device is connected.
+  const pedal = { id: 'Registered/fake-pedal', name: 'Fake Pedal', connected: true, active: false, registered: true };
+  const pad = { id: 'dualsense/DualSense', name: 'DualSense', connected: true, active: true, registered: false };
+  assert.equal(showsPairController([pedal]), true);
+  assert.equal(showsPairController([pedal, pad]), false);
+  assert.equal(showsPairController([{ ...pad, connected: false }]), true);
+  assert.equal(showsPairController(undefined), true);
+  assert.deepEqual(controllerRows([pedal]).map((row) => row.label), ['Automatic', 'Fake Pedal']);
 });
