@@ -175,6 +175,64 @@ open build/PowerUp.app          # grant Accessibility once — it now sticks
 `build.sh` uses the stable identity automatically whenever it exists, and falls
 back to ad-hoc signing otherwise (so a fresh clone still builds with no setup).
 
+## Windows and Linux
+
+The Windows and Linux app has Remote Control too. Open **Settings →
+Remote**, set **Control mode** to **Remote Control**, and pick a target
+kind. Each kind says under it whether it works on your system, and why
+not when it doesn't.
+
+| Target kind | Windows | Linux on X11 | GNOME or KDE on Wayland | Sway and other wlroots desktops |
+|---|---|---|---|---|
+| **cmux workspace** | When the cmux CLI is installed | When the cmux CLI is installed | When the cmux CLI is installed | When the cmux CLI is installed |
+| **A window or program** | Yes | Yes | No | No |
+| **Whatever is in front** | Yes | Yes | After your desktop asks once | Only with the virtual keyboard (uinput) turned on |
+
+- **A window or program** brings that window forward, then types. Give the
+  program's name: `WindowsTerminal` or `wezterm-gui` on Windows,
+  `gnome-terminal`, `konsole` or `wezterm` on Linux. Part of a window's
+  title works too, but a short word can match the wrong window.
+- **Whatever is in front** types into the window that has the focus when
+  you press, so keep the Claude Code session in front. That includes a
+  password field. It never types into PowerUp's own window: when PowerUp
+  is in front, the conversation says so, and nothing is typed. Click into
+  your terminal first, then press again. **A window or program** leaves
+  PowerUp's own windows out of its search too.
+- **cmux** needs the `cmux` command on your PATH. PowerUp checks for it
+  when you open Settings → Remote (**Check cmux again** checks once more).
+  The cmux app itself is made for macOS; a port or the cmux TUI may work
+  on Windows and Linux, but nobody has confirmed that its commands match
+  yet. A `cmux.cmd` or `cmux.bat` is refused, because Windows would read
+  characters such as `&` and `%` in your words as commands; install the
+  program itself (`cmux.exe`).
+- **Windows: windows that run as administrator.** Windows doesn't let an
+  app type into a window that runs as administrator unless the app does
+  too. Run PowerUp as administrator only if your terminal runs that way.
+- **Wayland.** GNOME and KDE show a dialog the first time PowerUp types;
+  PowerUp keeps that permission for later runs where the desktop allows.
+  No Wayland desktop lets an app bring another app's window forward, so
+  **A window or program** isn't offered there. The
+  [Linux matrix](windows-linux.md#linux-what-works-on-which-desktop) says
+  what each desktop allows.
+
+**Not in the Windows and Linux app yet: read-back.** Spoken replies, the
+working light and session focus come from Claude Code's hooks, which this
+app doesn't install yet. Your words, dictation and buttons reach the
+session; read the replies in the session itself. It works the way the Mac
+app does when the hooks aren't installed.
+
+If something goes wrong there:
+
+- **Nothing appears and the conversation shows an error.** The error says
+  what failed: cmux not found or not running, a window not found, or the
+  desktop refusing to type. Fix that, or pick another target kind.
+- **Words land in the wrong window.** Use the program name instead of a
+  title word, or use cmux.
+- **Nothing types on Wayland.** Accept your desktop's dialog the first
+  time. If you said no, the next press asks again.
+- **The target kind you want says "unavailable here".** On Sway, use cmux,
+  or turn on the virtual keyboard in Settings → Remote → On This Desktop.
+
 ## Troubleshooting Remote Control
 
 **The controller is stuck on amber ("Claude is working…") and won't go

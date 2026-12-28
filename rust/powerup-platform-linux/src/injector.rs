@@ -193,6 +193,21 @@ mod imp {
             .map(|reply| reply.atom)
     }
 
+    /// Whether a window is one of PowerUp's own (its `_NET_WM_PID`): typing
+    /// into it would put the text in PowerUp's prompt box, and an Enter
+    /// would send it back.
+    fn is_own(connection: &RustConnection, window: Window, pid: Option<Atom>) -> bool {
+        let Some(pid) = pid else {
+            return false;
+        };
+        connection
+            .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
+            .is_some_and(|value| value == std::process::id())
+    }
+
     /// Finds the named window (the window manager's client list, or the
     /// root's children when there is no window manager) and focuses it.
     fn bring_forward(connection: &RustConnection, root: Window, name: &str) -> PlatformResult<()> {
@@ -220,6 +235,7 @@ mod imp {
         };
         let utf8 = atom(connection, "UTF8_STRING").unwrap_or(AtomEnum::STRING.into());
         let net_name = atom(connection, "_NET_WM_NAME");
+        let net_pid = atom(connection, "_NET_WM_PID");
         // Without a window manager, a window not yet mapped can't take the
         // focus.
         let viewable = |window: Window| {
@@ -233,6 +249,7 @@ mod imp {
         let window = windows
             .into_iter()
             .filter(|&window| viewable(window))
+            .filter(|&window| !is_own(connection, window, net_pid))
             .find(|&window| {
                 let class: Vec<String> = text_property(
                     connection,

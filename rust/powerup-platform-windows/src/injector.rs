@@ -192,6 +192,11 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct WindowsInjector;
 
+    /// Off Windows there is no foreground window to ask about.
+    pub fn foreground_is_own() -> bool {
+        false
+    }
+
     impl Injector for WindowsInjector {
         fn perform(&mut self, _steps: &[KeyStep], _target: &InjectionTarget) -> PlatformResult<()> {
             Err(PlatformError::Unsupported(String::from(
@@ -215,8 +220,8 @@ mod imp {
     use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId, OpenProcess,
+        QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -287,12 +292,37 @@ mod imp {
         }
     }
 
-    fn program_path(window: HWND) -> String {
+    /// The process a window belongs to.
+    fn window_process(window: HWND) -> u32 {
         let mut process_id = 0u32;
+        // SAFETY: a plain query; a stale handle leaves the id at 0.
+        unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+        process_id
+    }
+
+    /// Whether a window is one of PowerUp's own: typing into it would put
+    /// the text in PowerUp's prompt box, and an Enter would send it back.
+    fn is_own(window: HWND) -> bool {
+        // SAFETY: a plain query.
+        window_process(window) == unsafe { GetCurrentProcessId() }
+    }
+
+    /// Whether the window in front belongs to this process: any of
+    /// PowerUp's windows, its web view's child windows and its native
+    /// dialogs (a folder picker) alike. The OS answers, so it doesn't hang
+    /// on a window's focus flag, which WebView2's child window takes from
+    /// the top-level window (DESIGN v2.56 B). No window in front is false.
+    pub fn foreground_is_own() -> bool {
+        // SAFETY: a plain query; it may return a null handle.
+        let window = unsafe { GetForegroundWindow() };
+        !window.is_null() && is_own(window)
+    }
+
+    fn program_path(window: HWND) -> String {
+        let process_id = window_process(window);
         // SAFETY: a window handle from EnumWindows; the process handle is
         // closed below.
         unsafe {
-            GetWindowThreadProcessId(window, &mut process_id);
             let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
             if process.is_null() {
                 return String::new();
@@ -317,7 +347,7 @@ mod imp {
         // SAFETY: `context` is the `Search` passed to EnumWindows below,
         // alive for the whole enumeration.
         let search = unsafe { &mut *(context as *mut Search) };
-        if unsafe { IsWindowVisible(window) } == 0 {
+        if unsafe { IsWindowVisible(window) } == 0 || is_own(window) {
             return 1;
         }
         let mut title = [0u16; 512];
@@ -389,6 +419,11 @@ mod imp {
             if steps.is_empty() {
                 return Ok(());
             }
+            // The injector stays process-agnostic for `Foreground` (the
+            // app's RemoteWorker refuses while a PowerUp window has focus,
+            // DESIGN v2.56 B; tests/typing_window.rs types into a window of
+            // its own process). A named target never picks one of this
+            // process's windows: `visit` leaves them out.
             if let InjectionTarget::App(name) = target {
                 bring_forward(name)?;
             }
@@ -417,7 +452,7 @@ mod imp {
     }
 }
 
-pub use imp::WindowsInjector;
+pub use imp::{foreground_is_own, WindowsInjector};
 
 #[cfg(test)]
 mod tests {
@@ -432,6 +467,12 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_the_window_in_front_is_never_powerups() {
+        assert!(!foreground_is_own());
     }
 
     #[test]

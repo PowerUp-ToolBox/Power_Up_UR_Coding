@@ -23,7 +23,7 @@ pub mod tts;
 pub use capture::{WindowsAudioInput, WindowsInputMeter};
 pub use controllers::WindowsControllers;
 pub use hooks::WindowsHookHost;
-pub use injector::WindowsInjector;
+pub use injector::{foreground_is_own, WindowsInjector};
 pub use models::CurlModelStore;
 pub use processes::StdProcesses;
 /// Child processes on Windows are the portable std host.

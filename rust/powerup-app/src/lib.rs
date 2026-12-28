@@ -2,10 +2,12 @@
 //! ADR 0007, DESIGN v2.37). The window is a web view that reaches the core
 //! only through the typed IPC of [`ipc`]; [`runtime`] carries out the
 //! core's session effects over the host OS's platform adapters; [`store`]
-//! keeps the config and transcripts in the macOS app's formats.
+//! keeps the config and transcripts in the macOS app's formats; [`remote`]
+//! delivers remote mode's text and keys (DESIGN v2.56).
 
 pub mod devices;
 pub mod ipc;
+pub mod remote;
 pub mod runtime;
 pub mod store;
 pub mod voice;

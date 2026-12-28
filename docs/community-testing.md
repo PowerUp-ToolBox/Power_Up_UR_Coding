@@ -184,3 +184,43 @@ and a project folder chosen:
       pressing ✕ approves for real again.
 - [ ] Hold R2 to record, then try to turn on **Test buttons**: it stays off
       and says "Finish the recording first."
+
+### Remote Control checks
+
+Remote Control types your words and button presses into a Claude Code
+session you run yourself (DESIGN v2.56). Start `claude` in a terminal
+first, and test only in a session you don't mind changing. For cmux, use
+a throwaway workspace and close it afterwards.
+
+- [ ] Settings → Remote: set **Control mode** to **Remote Control**. The
+      conversation says "Remote control mode", and each target kind says
+      whether it works on your system.
+- [ ] **Whatever is in front**: click into the terminal, then press ✕ (or
+      A) on the pad: Enter is pressed there. ○ presses Escape, and Cycle
+      Permission Mode presses Shift+Tab (Claude Code's mode line changes).
+- [ ] Hold L2 and say a sentence: it is typed into the terminal and not
+      sent; the conversation says "Dictated into the remote session…".
+      Press L1 with PowerUp's prompt box empty: Enter is pressed there.
+- [ ] **Whatever is in front** with PowerUp's own window in front: a press
+      types nothing, and the conversation says to click into your
+      terminal first.
+- [ ] Windows: click into PowerUp's prompt box, then hold L2 and say a
+      sentence (or press L1 with text in the box): nothing is typed into
+      PowerUp, and the conversation says to click into your terminal
+      first. Do it again with the project-folder picker open in front
+      (Settings → General, Choose…): nothing is typed into the picker
+      either.
+- [ ] Windows: **A window or program** with `WindowsTerminal` brings it
+      forward and types. A terminal run as administrator gives an error
+      that says why, unless PowerUp runs as administrator too.
+- [ ] Linux on X11: **A window or program** with `gnome-terminal` (or
+      `konsole`, `xterm`) brings it forward and types.
+- [ ] GNOME or KDE on Wayland: the first press shows the desktop's dialog;
+      after you allow it, typing works, and after a restart of PowerUp it
+      works without asking again. **A window or program** is marked
+      unavailable.
+- [ ] Sway: both typing kinds are marked unavailable with the desktop's
+      message, and **Use cmux** switches to cmux.
+- [ ] cmux (only if a cmux build runs on your system): Settings → Remote
+      lists the workspaces; a prompt sent from PowerUp lands in the chosen
+      one. Without cmux, the cmux kind says it couldn't find the cmux CLI.

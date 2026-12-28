@@ -27,8 +27,9 @@ Rust コアの上に作った Tauri アプリです。
 | Windows 10 / 11 | Releases ページの `PowerUp-<version>-windows-x64.zip` | [はじめに（Windows）](docs/getting-started-windows.md) |
 | Linux（X11 / Wayland） | Releases ページの `.deb` または `.AppImage` | [はじめに（Linux）](docs/getting-started-linux.md) |
 
-Windows と Linux では、会話、音声入力、読み上げ、コントローラーが使えます。
-リモートコントロールモードはいまのところ macOS のみです。違いはすべて
+Windows と Linux では、会話、音声入力、読み上げ、コントローラーが使え、
+リモートコントロールでほかのアプリに入力できます。フックによる読み返し
+（hook read-back）はいまのところ macOS のみです。違いはすべて
 [対応表](docs/parity.md)にまとめています。
 
 ## その先にあるもの

@@ -399,9 +399,23 @@ fn settings_ignore_values_outside_their_choices() {
         Setting::TtsRate(4.0),
         Setting::ModelCycle(vec![String::from(" opus "), String::new()]),
         Setting::AudioInputUid(Some(String::from("  "))),
+        Setting::RemoteTargetKind(String::from("tmux")),
+        Setting::RemoteAppBundleId(Some(String::from(" \n "))),
+        Setting::RemoteCmuxWorkspace(Some(String::from(" workspace:2 "))),
     ];
     let events = wire(&runtime.command(UiCommand::UpdateSettings { changes }));
     let config = runtime.config();
+    assert_eq!(
+        config.remote_target_kind,
+        AppConfig::default().remote_target_kind,
+        "an unknown target kind is ignored"
+    );
+    assert_eq!(config.remote_app_bundle_id, None, "a blank name is none");
+    assert_eq!(
+        config.remote_cmux_workspace.as_deref(),
+        Some("workspace:2"),
+        "trimmed"
+    );
     assert_eq!(
         config.effort,
         AppConfig::default().effort,

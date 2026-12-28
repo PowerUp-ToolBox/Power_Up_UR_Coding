@@ -82,4 +82,8 @@ its **Open Bluetooth Settings** button opens Bluetooth & devices for you.
   whole conversation.
 - [Windows and Linux](windows-linux.md): what works on Windows today, the
   keyboard shortcuts, and the differences from the Mac app.
+- [Remote Control](remote-control.md#windows-and-linux): drive a Claude
+  Code session you run yourself in a terminal. PowerUp types into it with
+  Windows' own SendInput, so it needs no permission; run PowerUp as
+  administrator only if your terminal runs as administrator.
 - [Troubleshooting](troubleshooting.md#windows).

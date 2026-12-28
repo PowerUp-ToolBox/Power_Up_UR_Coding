@@ -60,9 +60,14 @@ here, and is the checklist to run before a release.
   key does in Settings → Buttons → Keys (F13 holds to talk by default).
 - Chinese, Japanese and Korean input: input methods compose in the prompt
   box, and Enter picks a candidate rather than sending.
+- Remote Control: your words and buttons go into a Claude Code session you
+  run yourself, in cmux or a terminal window (Settings → Remote). On Windows
+  PowerUp types with SendInput; on Linux the table below says how.
 
 Not here yet:
-- Remote Control (typing into another app).
+- Hook read-back in remote mode: spoken replies, the working light and
+  session focus for a session PowerUp doesn't run. Remote Control itself
+  works ([Remote Control on Windows and Linux](remote-control.md#windows-and-linux)).
 - ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
@@ -103,6 +108,12 @@ same).
 
 Wayland can't match X11 by design: it has no way for an app to type into
 other windows without the desktop's say (ADR 0009).
+
+The "Typing into other apps" column is what Remote Control's typing target
+kinds need. **Whatever is in front** works wherever the column says yes or
+"after"; **A window or program** works only on X11, because Wayland can't
+bring another app's window forward; **cmux** works on every row once cmux
+is installed. Settings → Remote marks each kind the same way.
 
 - **GNOME and KDE.** PowerUp types through the Remote Desktop portal. Your
   desktop asks you to allow it the first time, and PowerUp keeps the

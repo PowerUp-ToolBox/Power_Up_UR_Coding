@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use powerup_core::action::Action;
@@ -34,7 +35,7 @@ use powerup_core::profile::{
     built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS, KEYBOARD_PROFILE_ID,
 };
 use powerup_core::session::{
-    ConfigChange, HarnessSnapshot, PendingPermission, SessionContext, SessionEffect,
+    ConfigChange, HarnessSnapshot, PendingPermission, RemoteKey, SessionContext, SessionEffect,
     SessionMachine, SessionSettings, TranscriptKind,
 };
 use powerup_core::slots::{select_active_controller, ConnectedController};
@@ -46,9 +47,11 @@ use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
 
 use crate::ipc::{
     intent_from_command, Setting, Snapshot, UiAction, UiAudioChoice, UiCommand, UiController,
-    UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress, UiSettingValues,
-    UiSettings, UiStatus, UiTestMode, UiVoice, UiVoiceChoice, VoiceMode,
+    UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress, UiRemote,
+    UiRemoteCmux, UiSettingValues, UiSettings, UiStatus, UiTestMode, UiVoice, UiVoiceChoice,
+    VoiceMode,
 };
+use crate::remote::{remote_targets, RemoteJob, RemoteOutcome, RemoteTarget};
 use crate::store::{new_uuid, Store};
 
 /// The window keeps at most this many bubbles (the macOS app's limit).
@@ -121,6 +124,18 @@ pub const CANCEL_NOTICE: &str = "Recording cancelled — nothing was sent.";
 /// Why Test buttons didn't turn on (DESIGN v2.55): a capture is running or
 /// being transcribed, and its release must stay live.
 pub const TEST_MODE_REFUSED: &str = "Finish the recording first.";
+
+/// A remote job failed without saying why (macOS `reportRemoteFailure`).
+pub const REMOTE_FAILED: &str = "Couldn't reach the remote session.";
+
+/// Send Prompt Box with an empty box in remote mode: Enter in the target,
+/// which sends what dictation typed there (macOS `sendDraft`).
+pub const REMOTE_ENTER_SENT: &str = "Sent the remote input (Enter).";
+
+/// What a remote draft dictation says before the words (macOS
+/// `stopRemoteDraftDictation`).
+pub const REMOTE_DICTATED: &str =
+    "Dictated into the remote session — send it with L1, ✕, or Enter there:";
 
 /// Why Settings → Plugins shows the ACP harnesses unavailable: this app
 /// refuses to start them (DESIGN v2.52). The web view puts "Unavailable
@@ -235,6 +250,10 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
             config.remote_target_kind = kind
         }
         Setting::RemoteAutoSubmit(on) => config.remote_auto_submit = on,
+        Setting::RemoteAppBundleId(name) => config.remote_app_bundle_id = some_text(name),
+        Setting::RemoteCmuxWorkspace(reference) => {
+            config.remote_cmux_workspace = some_text(reference)
+        }
         _ => {}
     }
 }
@@ -393,6 +412,21 @@ pub struct Runtime<
     controller_problem: Option<String>,
     /// Linux: the prefs file and the session as last detected.
     linux: Option<(PathBuf, powerup_platform_linux::Session)>,
+    /// Where remote jobs go (DESIGN v2.56): the app's worker thread. With
+    /// none (the tests) they wait in `pending_remote`.
+    remote_sink: Option<Sender<RemoteJob>>,
+    pending_remote: Vec<RemoteJob>,
+    /// A remote turn lights the working state (the session's
+    /// `RemoteTurnActiveChanged`), and the focused remote session.
+    remote_turn_active: bool,
+    remote_focus: Option<String>,
+    /// When the session's remote turn check is due.
+    remote_turn_check_due: Option<Instant>,
+    /// cmux as the last status check found it.
+    remote_cmux: UiRemoteCmux,
+    /// The running draft capture began in remote mode: its words are typed
+    /// into the target (macOS `pttDraftTargetsRemote`).
+    draft_targets_remote: bool,
     voice: UiVoice,
     job: Option<TranscribeJob>,
     config: AppConfig,
@@ -468,6 +502,13 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             download: None,
             controller_problem: None,
             linux: None,
+            remote_sink: None,
+            pending_remote: Vec::new(),
+            remote_turn_active: false,
+            remote_focus: None,
+            remote_turn_check_due: None,
+            remote_cmux: UiRemoteCmux::default(),
+            draft_targets_remote: false,
             voice: UiVoice::default(),
             job: None,
             config,
@@ -574,6 +615,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
         let effects = self.session.start_session_if_needed(&self.context());
         self.carry_out(effects, &mut out);
+        // Remote mode looks for cmux at once, as macOS does at launch.
+        if self.is_remote() {
+            self.queue_remote_refresh();
+        }
         self.finish(&mut out);
         out
     }
@@ -636,7 +681,19 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 Vec::new()
             }
             UiCommand::NothingToSend => {
-                self.error_haptic();
+                // Remote mode: the prompt box is the target's own input line,
+                // where dictation typed; an empty box here sends that.
+                if self.is_remote() {
+                    self.append(TranscriptKind::System, REMOTE_ENTER_SENT, &mut out);
+                    self.haptic(CAPTURE_HAPTIC);
+                    self.queue_remote_key(RemoteKey::Enter);
+                } else {
+                    self.error_haptic();
+                }
+                Vec::new()
+            }
+            UiCommand::RefreshRemote => {
+                self.queue_remote_refresh();
                 Vec::new()
             }
             UiCommand::SetAction {
@@ -732,6 +789,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             .start(self.config.audio_input_uid.as_deref(), CAPTURE_RATE)
         {
             Ok(()) => {
+                self.draft_targets_remote = mode == VoiceMode::Draft && self.is_remote();
                 self.voice = UiVoice {
                     mode: Some(mode),
                     transcribing: false,
@@ -795,6 +853,16 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         match result {
             Err(error) => self.append(TranscriptKind::Error, &error, &mut out),
             Ok(text) => match (capture_outcome(Some(&text)), mode) {
+                // Remote mode: typed into the target without Enter, for
+                // review there (macOS `stopRemoteDraftDictation`).
+                (CaptureOutcome::Send(text), VoiceMode::Draft)
+                    if std::mem::take(&mut self.draft_targets_remote) =>
+                {
+                    let note = format!("{REMOTE_DICTATED} {text}");
+                    self.append(TranscriptKind::System, &note, &mut out);
+                    self.queue_remote_text(text, false);
+                    self.haptic(CAPTURE_HAPTIC);
+                }
                 (CaptureOutcome::Send(text), VoiceMode::Draft) => {
                     out.push(UiEvent::Dictated { text })
                 }
@@ -823,6 +891,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         if self.second_buzz.is_some_and(|due| Instant::now() >= due) {
             self.second_buzz = None;
             self.haptic(ERROR_BUZZ);
+        }
+        if self
+            .remote_turn_check_due
+            .is_some_and(|due| Instant::now() >= due)
+        {
+            self.remote_turn_check_due = None;
+            let effects = self.session.remote_turn_check(&self.context());
+            self.carry_out(effects, &mut out);
         }
         let events = self.driver.poll(&mut self.host);
         self.feed(events, &mut out);
@@ -864,8 +940,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     pub fn status(&self) -> UiStatus {
         let claude = self.driver.snapshot();
-        let remote = self.config.control_mode == "remote";
-        let working = derived_is_working(claude.state, remote, false);
+        let working = derived_is_working(claude.state, self.is_remote(), self.remote_turn_active);
         UiStatus {
             status: derived_status(
                 self.slot.is_some(),
@@ -1224,9 +1299,24 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     }
                 }
                 SessionEffect::StopSpeaking => self.speech.stop(),
-                // ACP's own effects never come for the Claude kind; remote
-                // mode and spoken summaries come with their tickets (the
-                // parity table, docs/windows-linux.md).
+                // Remote mode (DESIGN v2.56): the keys and text go to the
+                // worker with the target as it is now.
+                SessionEffect::InjectText { text, submit } => self.queue_remote_text(text, submit),
+                SessionEffect::InjectKey(key) => self.queue_remote_key(key),
+                SessionEffect::RefreshRemoteStatus => self.queue_remote_refresh(),
+                SessionEffect::RemoteTurnActiveChanged(active) => self.remote_turn_active = active,
+                SessionEffect::RemoteFocusChanged(focus) => self.remote_focus = focus,
+                SessionEffect::ScheduleRemoteTurnCheck { after_seconds } => {
+                    let after = Duration::try_from_secs_f64(after_seconds.max(0.0))
+                        .unwrap_or(Duration::ZERO);
+                    self.remote_turn_check_due = Some(Instant::now() + after);
+                }
+                // Left out on purpose: the ACP harness's own effects
+                // (`StartHarness`, `SendToHarness` and the rest for
+                // `HarnessKind::Acp`, refused above or never emitted for the
+                // Claude kind), `AnswerPermission` (the Claude adapter never
+                // asks), and `CancelSummary` (spoken summaries aren't in this
+                // app yet; see the parity table).
                 _ => {}
             }
         }
@@ -1477,8 +1567,11 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// The slot's controller shows the status; every other one goes dark
     /// (the core's `show_status`), redrawn only when something changed.
     fn show_light(&mut self) {
-        let remote = self.config.control_mode == "remote";
-        let working = derived_is_working(self.driver.snapshot().state, remote, false);
+        let working = derived_is_working(
+            self.driver.snapshot().state,
+            self.is_remote(),
+            self.remote_turn_active,
+        );
         let status = derived_status(
             self.slot.is_some(),
             self.voice.mode.is_some(),
@@ -1595,6 +1688,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             control_mode: config.control_mode.clone(),
             remote_target_kind: config.remote_target_kind.clone(),
             remote_auto_submit: config.remote_auto_submit,
+            remote_app_bundle_id: config.remote_app_bundle_id.clone(),
+            remote_cmux_workspace: config.remote_cmux_workspace.clone(),
         };
         let pinned = config.controller_device_id.clone();
         let connected: Vec<ConnectedDevice> = self.controllers.connected();
@@ -1662,6 +1757,139 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             can_open_bluetooth: self.bluetooth_settings,
             bluetooth_problem: self.bluetooth_problem.clone(),
             speaker_problem: self.speaker_problem.clone(),
+            remote: self.remote_view(),
+        }
+    }
+
+    // MARK: Remote Control (DESIGN v2.56)
+
+    fn is_remote(&self) -> bool {
+        self.config.control_mode == "remote"
+    }
+
+    /// Settings → Remote: the target kinds this system offers and cmux.
+    fn remote_view(&self) -> UiRemote {
+        let capabilities = self
+            .linux
+            .as_ref()
+            .map(|(_, session)| powerup_platform_linux::probe(session));
+        UiRemote {
+            targets: remote_targets(
+                std::env::consts::OS,
+                capabilities.as_ref(),
+                &self.remote_cmux,
+            ),
+            cmux: self.remote_cmux.clone(),
+        }
+    }
+
+    /// The target as the config says now, and on Linux how this session
+    /// types.
+    fn remote_target(&self) -> RemoteTarget {
+        let typing = self
+            .linux
+            .as_ref()
+            .map(|(_, session)| powerup_platform_linux::probe(session).typing);
+        RemoteTarget::from_config(&self.config, typing)
+    }
+
+    fn queue_remote_text(&mut self, text: String, submit: bool) {
+        let target = self.remote_target();
+        self.queue_remote(RemoteJob::Text {
+            text,
+            submit,
+            target,
+        });
+    }
+
+    fn queue_remote_key(&mut self, key: RemoteKey) {
+        let target = self.remote_target();
+        self.queue_remote(RemoteJob::Key { key, target });
+    }
+
+    fn queue_remote_refresh(&mut self) {
+        let target = self.remote_target();
+        self.queue_remote(RemoteJob::Refresh { target });
+    }
+
+    fn queue_remote(&mut self, job: RemoteJob) {
+        match &self.remote_sink {
+            Some(sink) => {
+                if let Err(unsent) = sink.send(job) {
+                    // The worker is gone: keep the job, and stop sending.
+                    self.remote_sink = None;
+                    self.pending_remote.push(unsent.0);
+                }
+            }
+            None => self.pending_remote.push(job),
+        }
+    }
+
+    /// The app's remote worker (DESIGN v2.56): jobs go to it from now on,
+    /// the ones already waiting first.
+    pub fn set_remote_sink(&mut self, sink: Sender<RemoteJob>) {
+        for job in std::mem::take(&mut self.pending_remote) {
+            if sink.send(job).is_err() {
+                return;
+            }
+        }
+        self.remote_sink = Some(sink);
+    }
+
+    /// The remote jobs waiting with no worker, in order; taken once (the
+    /// tests read them here).
+    pub fn take_remote_jobs(&mut self) -> Vec<RemoteJob> {
+        std::mem::take(&mut self.pending_remote)
+    }
+
+    /// A remote job ended. A failure is an error bubble and the two-buzz
+    /// cue (macOS `reportRemoteFailure`); a status check updates Settings →
+    /// Remote; a new portal restore token is kept in linux.json, under this
+    /// lock, as the uinput consent is.
+    pub fn remote_done(&mut self, outcome: RemoteOutcome) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        match outcome {
+            RemoteOutcome::Done {
+                result,
+                restore_token,
+            } => {
+                if let Some(token) = restore_token {
+                    self.save_restore_token(token, &mut out);
+                }
+                if let Err(error) = result {
+                    let error = error.trim();
+                    let text = if error.is_empty() {
+                        REMOTE_FAILED
+                    } else {
+                        error
+                    };
+                    self.append(TranscriptKind::Error, text, &mut out);
+                    self.error_haptic();
+                }
+            }
+            RemoteOutcome::Status(cmux) => {
+                if cmux != self.remote_cmux {
+                    self.remote_cmux = cmux;
+                    out.push(UiEvent::SettingsChanged);
+                }
+            }
+        }
+        self.finish(&mut out);
+        out
+    }
+
+    fn save_restore_token(&mut self, token: String, out: &mut Vec<UiEvent>) {
+        let Some((path, _)) = self.linux.as_ref() else {
+            return;
+        };
+        let mut prefs = powerup_platform_linux::LinuxPrefs::load(path);
+        if prefs.remote_desktop_restore_token.as_deref() == Some(token.as_str()) {
+            return;
+        }
+        prefs.remote_desktop_restore_token = Some(token);
+        if let Err(error) = prefs.save(path) {
+            let text = format!("PowerUp couldn't save the desktop's typing permission: {error}");
+            self.append(TranscriptKind::Error, &text, out);
         }
     }
 
