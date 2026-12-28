@@ -166,13 +166,13 @@ a Pair a Controller row (DESIGN v2.53). On Windows or Linux:
 
 ### Button picture checks
 
-The main window shows a picture of the pad (DESIGN v2.54, v2.72). On
+The main window shows a picture of the pad (DESIGN v2.54, v2.72, v2.73). On
 Windows or Linux:
 
 - [ ] Each device chip (DualSense, Xbox, Other gamepad, Keys) shows a
       picture with every control, and nothing is cut off or overlapping.
       Keys shows F13–F24. Picking a chip doesn't change the controller in
-      use.
+      use. Every label is readable and inside or beside its control.
 - [ ] Click ✕ (or A): it lights up and the **Selected button** card names
       it, with its **What it does** menu. Change the action, then press the
       button on the pad: the new action runs.

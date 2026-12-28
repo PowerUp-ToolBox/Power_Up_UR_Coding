@@ -73,8 +73,10 @@ match, which comes before the built-in profile. Automatic is no pick.
 _Avoid_: profile override, forced profile, pin (that is the Controller slot's)
 
 **Picture**:
-A built-in profile drawn as plain shapes: the body's outline and one shape
-per control, each with a short label. The main window shows it (ADR 0019)
+A built-in profile drawn as an original illustration of its device (DESIGN
+v2.73): the body's art and one clickable shape per control, each with a
+short label. The art lives as SVG in `assets/pictures/`; the core serves it
+as data. The main window shows it (ADR 0019)
 so a person can click a control to change its action. It is data about how a profile
 looks, never a mapping. Registered devices and profile files have none.
 _Avoid_: layout (the code uses it for a default mapping), diagram, image

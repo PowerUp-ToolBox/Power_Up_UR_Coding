@@ -92,4 +92,38 @@ final class DeviceFirstSnapshotTests: XCTestCase {
         XCTAssertNil(app.shownSection)
         withExtendedLifetime(app) {}
     }
+
+    /// Each built-in profile's picture (DESIGN v2.73) at the picture
+    /// column's size: as drawn, with a control selected, and with controls
+    /// that have no action (dashed, dimmed labels); the DualSense also with
+    /// its light bar lit. The keys profile shows what macOS draws, F13–F20.
+    func testEveryBuiltInPictureRendersInEachKeyState() throws {
+        let size = CGSize(width: 582, height: 390)
+        let picks = ["dualsense": ("cross", ["l2", "triangle"]), "xbox": ("a", ["lt", "y"]),
+                     "generic-gamepad": ("button-1", ["left-trigger", "button-4"]),
+                     "keyboard": ("f13", ["f14", "f19"]), "media-keys": ("play-pause", ["mute", "next-track"])]
+        for id in DeviceProfile.builtInIDs {
+            let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: id), id)
+            let profile = try XCTUnwrap(DeviceProfile.builtIn(id: id), id)
+            let controls = profile.controls.filter(\.isReachableOnMac)
+            let (selected, unmapped) = try XCTUnwrap(picks[id], id)
+            func view(selectedID: String?, none: Set<String>, light: Color = Theme.pictureLine) -> some View {
+                DevicePictureView(picture: picture, controls: controls, selectedID: selectedID, lightBar: light,
+                                  actionName: { _ in "Push to Talk" }, hasAction: { !none.contains($0.id) },
+                                  select: { _ in })
+                    .frame(maxWidth: 582, maxHeight: 390)
+                    .padding(8)
+                    .background(Theme.window)
+            }
+            for (state, picked, none) in [("plain", nil, Set<String>()), ("selected", selected, []),
+                                          ("unmapped", nil, Set(unmapped))] as [(String, String?, Set<String>)] {
+                let rep = try render(view(selectedID: picked, none: none), size: size, name: "pic-mac-\(id)-\(state)")
+                XCTAssertEqual(rep.size, size)
+            }
+            if id == DeviceProfile.dualSenseID {
+                try render(view(selectedID: nil, none: [], light: Theme.color(for: AppStatus.idle)), size: size,
+                           name: "pic-mac-\(id)-light")
+            }
+        }
+    }
 }

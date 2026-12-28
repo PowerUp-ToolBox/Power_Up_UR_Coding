@@ -546,18 +546,37 @@ enum ViewLogic {
         return (empty ? "This button sends nothing until it has a prompt." : nil, !empty && canAcceptInput, help)
     }
 
-    /// The canvas height to draw when only `drawn` of the picture's
-    /// controls are shown: rows below the last drawn control and the body
-    /// are cropped, keeping the bottom margin. The macOS Keys picture leaves
-    /// out F21–F24, so it has no empty row.
-    static func pictureHeight(_ picture: ProfilePicture, drawn: [String]) -> Int {
+    /// The picture as drawn when only `drawn` of its controls are shown
+    /// (DESIGN v2.73 E): the other controls and their keycaps are left out,
+    /// and when what is left ends higher than the whole did, the canvas and
+    /// every deck plate are shortened by the difference, so the deck still
+    /// frames the keys with its margin. The macOS Keys picture leaves out
+    /// F21–F24, so it ends below F17–F20; a gamepad shows every control and
+    /// keeps its whole canvas.
+    static func croppedPicture(_ picture: ProfilePicture, drawn: [String]) -> ProfilePicture {
         let shown = Set(drawn)
-        let bodyBottom = picture.body.map { $0.y + $0.height }.max() ?? 0
-        let fullBottom = max(bodyBottom, picture.controls.map { $0.y + $0.height }.max() ?? 0)
-        let drawnBottom = max(bodyBottom, picture.controls.filter { shown.contains($0.controlID) }
-            .map { $0.y + $0.height }.max() ?? 0)
-        guard drawnBottom > 0 else { return picture.height }
-        return min(picture.height, picture.height - (fullBottom - drawnBottom))
+        // How far down each control reaches: its hit shape and its keycap.
+        func bottom(of control: ProfilePicture.Control) -> CGFloat {
+            picture.body.filter { $0.controlID == control.controlID }
+                .reduce(control.bounds.maxY) { max($0, $1.bounds.maxY) }
+        }
+        let fullBottom = picture.controls.map(bottom(of:)).max() ?? 0
+        let drawnBottom = picture.controls.filter { shown.contains($0.controlID) }.map(bottom(of:)).max() ?? 0
+        let crop = drawnBottom > 0 ? max(0, fullBottom - drawnBottom) : 0
+        var result = picture
+        result.controls = picture.controls.filter { shown.contains($0.controlID) }
+        result.body = picture.body.compactMap { art in
+            if let owner = art.controlID, !shown.contains(owner) { return nil }
+            guard crop > 0, art.tag == .deck, case .rect(let rect, let radius) = art.geometry else { return art }
+            var plate = art
+            let shorter = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(0, rect.height - crop))
+            plate.geometry = .rect(shorter, cornerRadius: radius)
+            plate.bounds = CGRect(x: art.bounds.minX, y: art.bounds.minY, width: art.bounds.width,
+                                  height: max(0, art.bounds.height - crop))
+            return plate
+        }
+        result.height = max(1, picture.height - crop)
+        return result
     }
 
     // MARK: - The button editor's test mode (DESIGN v2.55, v2.72 H)

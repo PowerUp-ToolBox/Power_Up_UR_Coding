@@ -116,10 +116,13 @@ through the loader first), and `device/plugin-write-through.json` how its
 toggles and trust switches change `disabledPlugins` and
 `trustedDeviceProfiles` (DESIGN v2.28). `device/key-sequence.json` pins how key events from the keyboard (F13–F24)
 and media-keys profiles become control phases (autorepeat and ⌘/⌃/⌥ ignored,
-DESIGN v2.21). `device/profile-pictures.json` pins the Buttons editor's
-Pictures (DESIGN v2.54): each built-in profile's canvas, how many body parts
-it has and its control ids in drawing order, which are exactly the profile's
-controls; any other id has no picture. `device/profile-file.json`,
+DESIGN v2.21). `device/profile-pictures.json` pins the device
+pictures (DESIGN v2.73; first v2.54): each built-in profile's canvas, how
+many pieces of body art it has (and how many are light-bar strips and deck
+plates), its control ids in drawing order, which are exactly the profile's
+controls, and their labels; any other id has no picture. The art itself is
+`assets/pictures/*.svg`, checked and written into the core by
+`scripts/gen-pictures.py`. `device/profile-file.json`,
 `profile-load.json` and `profile-match.json` pin profile files (DESIGN
 v2.24; the per-control `element` key, v2.61), and `device/pad-profile.json`
 which profile a connected gamepad uses and the reason the button editor

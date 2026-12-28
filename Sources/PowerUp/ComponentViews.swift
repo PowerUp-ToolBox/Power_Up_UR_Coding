@@ -30,8 +30,14 @@ enum Theme {
     static let card = hex(0x1B1E23)
     /// The header and footer rules (decorative).
     static let divider = hex(0x23262C)
-    /// The picture's body.
+    /// The picture's body (its shell role).
     static let deviceBody = hex(0x23272E)
+    /// The picture's other body roles (DESIGN v2.73 C): the lit side, the
+    /// shaded side, a control's recess and fine lines.
+    static let pictureShellLight = hex(0x2B3038)
+    static let pictureShellDark = hex(0x1A1D22)
+    static let pictureWell = hex(0x15171B)
+    static let pictureLine = hex(0x4A505A)
     /// Hover, and a key with no action.
     static let hover = hex(0x262A31)
     /// Card borders and separators (decorative), the meter's track.
@@ -176,6 +182,21 @@ enum Theme {
         case .listening: return danger
         case .thinking: return amber
         case .speaking: return violet
+        }
+    }
+
+    /// The colour a picture role is drawn in (DESIGN v2.73 C).
+    static func color(for role: ProfilePicture.Role) -> Color {
+        switch role {
+        case .shell: return deviceBody
+        case .shellLight: return pictureShellLight
+        case .shellDark: return pictureShellDark
+        case .well: return pictureWell
+        case .line: return pictureLine
+        case .keyFill: return keyMapped
+        case .keyStroke: return controlBorder
+        case .label: return textPill
+        case .accent: return accent
         }
     }
 

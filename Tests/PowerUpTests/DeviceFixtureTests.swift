@@ -105,8 +105,11 @@ final class DeviceFixtureTests: XCTestCase {
     private struct PictureExpected: Decodable, Equatable {
         let width: Int
         let height: Int
-        let bodyParts: Int
+        let bodyArt: Int
+        let lightBarArt: Int
+        let deckArt: Int
         let controlIds: [String]
+        let labels: [String]
     }
 
     func testProfilePictureTable() throws {
@@ -118,8 +121,10 @@ final class DeviceFixtureTests: XCTestCase {
         for fixtureCase in file.cases {
             let id = fixtureCase.input.profileID
             let actual = ProfilePicture.builtIn(forProfileID: id).map {
-                PictureExpected(width: $0.width, height: $0.height, bodyParts: $0.body.count,
-                                controlIds: $0.controls.map(\.controlID))
+                PictureExpected(width: Int($0.width), height: Int($0.height), bodyArt: $0.body.count,
+                                lightBarArt: $0.body.filter { $0.tag == .lightbar }.count,
+                                deckArt: $0.body.filter { $0.tag == .deck }.count,
+                                controlIds: $0.controls.map(\.controlID), labels: $0.controls.map(\.label))
             }
             if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
                 XCTFail(failure)

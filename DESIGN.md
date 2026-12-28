@@ -6817,6 +6817,11 @@ dependency or protocol.
 (**Placement superseded by v2.72 A and C**: the picture is drawn in the
 main window's picture column; the core data is unchanged.)
 
+(**Superseded by v2.73 A–B**: the types, the tables, the canvases, the
+rect-overlap invariant, the integer units and "Plain shapes only" give way
+to original illustrations served as an art model; `built_in_picture`
+stays total and the profile-order invariant is kept.)
+
 - Types, all `Serialize` in camelCase (`profileId`, `controlId`):
   - `pub enum PictureShape { Circle, RoundedRect, Capsule }`, written
     `"circle"`, `"roundedRect"`, `"capsule"`.
@@ -6847,13 +6852,20 @@ main window's picture column; the core data is unchanged.)
   have none.
 - Units are abstract integers; the UIs scale them with aspect fit. The
   picture is data about how a profile looks, never a mapping, and the
-  config never stores it. Plain shapes only: no product art.
+  config never stores it. Plain shapes only: no product art. (**Superseded
+  by v2.73 A**: the pictures are original illustrations, with no logo or
+  trademark.)
 
 **B. Bridge and macOS.**
 
 (**Placement superseded by v2.72 A and C**: the profile tab row is the
 device chips and the editor is in the main window; plain shapes and each
 control's own Button are kept.)
+
+(**Superseded by v2.73 D–E** where it describes shapes: the bridge's
+picture records, `ProfilePicture`'s `Shape` and `Part`, `pictureHeight`
+(now `croppedPicture`) and how `DevicePictureView` draws. Each control is
+still its own Button with the same accessibility.)
 
 - `powerup-core-ffi` (`picture.rs`): `CorePictureShape` (enum),
   `CorePicturePart`, `CorePictureControl` and `CoreProfilePicture`
@@ -6911,6 +6923,8 @@ control's own Button are kept.)
   while focused (`render()`), so Send now and the warning follow its `input`
   event in place. `picture()` builds an SVG: the root is a copy of
   `index.html`'s `<template id="picture-template"><svg class="picture">`
+  (**the body and control elements are superseded by v2.73 C**; the
+  template, the namespace rule and the control `<g>` are kept)
   (the HTML parser gives it the SVG namespace, so no namespace URL is
   written in the UI code, which `tests/no_socket.rs` forbids) and the rest
   come from `createElementNS` with its namespace. Body parts are
@@ -10726,7 +10740,10 @@ non-text indicator is at least 3:1 against what it sits on:
 - **Dots:** the off dot is a hollow ring, the idle dot filled, and every
   chip's accessible name says its state in words (`deviceChips` `name`).
 
-**Key states** (the picture, both apps):
+**Key states** (the picture, both apps; **the "Has an action" and "No
+action" rows are superseded by v2.73 C**: the hit shape keeps the art's
+keyFill and keyStroke, and no action is the dashed full-strength
+keyStroke with a text-2 label):
 
 | State | Fill | Border | Label |
 |---|---|---|---|
@@ -10748,8 +10765,13 @@ The transition is 150 ms, none under reduced motion.
    pairing steps). macOS also shows, for the keys profiles, the existing
    Input Monitoring or Accessibility state line with its button when the
    permission is missing (they are otherwise only in Devices).
-2. **The picture**, drawn from the core `picture` data (unchanged), aspect
-   fit up to 582×390 (macOS keeps `pictureHeight`); the body in
+2. (**Superseded by v2.73 C** where it says the core data is unchanged and
+   that the body's stroke takes the light bar's colour: the light-bar
+   strips take it, under this same condition, and the line colour
+   otherwise; the body keeps its own art.)
+   **The picture**, drawn from the core `picture` data (unchanged), aspect
+   fit up to 582×390 (macOS keeps `pictureHeight`; **the Tauri height is
+   superseded by v2.73 C.7**); the body in
    device-body with a control-border stroke. The stroke takes the status
    colour only when the shown profile is the slot's DualSense, `lightEnabled`
    is on, and (macOS) `ControllerService.lightBarWorksOnThisMac`; the
@@ -11210,3 +11232,261 @@ it", "Demo: approval request", "Clicks act like real presses",
 "Vibration" labels (the apps' labels stay), Inter or any Google Fonts
 link, and inline `style=` (the CSP's `style-src 'self'` refuses it). Each
 would be its own issue.
+
+# v2.73 addendum — Device pictures are illustrations (#299)
+
+Issue #299; no spec step. **The change:** the device picture (v2.54 A,
+drawn in the Device first window's picture column, v2.72 C) was rounded
+rects and circles; it is now an original illustration of each built-in
+profile's device, approved by the maintainer. The pictures are SVG files
+in the repository that a generator turns into core data; both apps draw
+that data and never read the SVGs. No config key, protocol message,
+mapping rule or view-rule table changes; the IPC field `UiProfile.picture`
+keeps its name and carries the new data. No ADR: the art is repository
+content and the generator a build-time script with no new dependency (the
+module stays data the UIs read, as v2.54 decided).
+
+**It supersedes** (inline marks at each place):
+
+- v2.54 A: the types (`PictureShape`, `PicturePart`, the integer
+  fields), the const tables and their canvases, the invariant "no two
+  control rects overlap", "Units are abstract integers" and "Plain shapes
+  only: no product art". `built_in_picture` stays total, `None` for any
+  other id, and each picture still draws exactly its profile's controls
+  in the profile's order (the picture's Tab order is the list's).
+- v2.54 B where it describes shapes: `CorePictureShape` and
+  `CorePicturePart`, `ProfilePicture`'s `Shape` and `Part`,
+  `ViewLogic.pictureHeight` (replaced by `croppedPicture`, E) and how
+  `DevicePictureView` draws. Each shown control is still its own `Button`
+  with `.accessibilityLabel(displayName)`, `.accessibilityValue(action)`
+  and `.help`.
+- v2.54 C: the body parts as `rect`/`ellipse` and a control as one
+  rounded shape. The `#picture-template` root, `createElementNS` with its
+  namespace, the control `<g role="button" tabindex="0" aria-label
+  aria-pressed data-key="pic:<id>" data-control="<id>">`, the `<title>`
+  tooltip, text only through `textContent`, no style attribute and click,
+  Enter or Space selecting are kept.
+- v2.72 B's key-states rows "Has an action" and "No action" (C below);
+  v2.72 C.2 where it says the core data is unchanged and that the body's
+  stroke takes the light bar's colour: the light-bar strips take it, under
+  the same condition (C below); v2.72 C.2's Tauri size, "up to 582×390"
+  (C.7 below).
+
+**A. The art and its rules.**
+
+1. **Original artwork.** `assets/pictures/dualsense.svg`, `xbox.svg`,
+   `generic-gamepad.svg`, `keyboard.svg` and `media-keys.svg`, drawn for
+   PowerUp and covered by the repository's licence (Apache-2.0;
+   `assets/pictures/README.md` says so). They show the general shape of
+   each kind of device and carry no logo, wordmark or trademark: the PS
+   button is labelled "PS" and the Xbox guide button "Home".
+2. **Structure.** `<svg viewBox="0 0 W H">` holding `<g id="body">`
+   first, then one `<g id="control:ID">` per profile control, each id
+   exactly once. Shapes are `<path>`, `<circle>`, `<ellipse>` and `<rect>`
+   only; path data uses absolute `M`, `L`, `C`, `Q` and `Z` only (the
+   subset SwiftUI `Path` and an SVG `d` both draw from segments). A group
+   carries its id only (a `transform`, `opacity` or `fill` on it would be
+   lost); every attribute value is double-quoted; a label's text uses only
+   `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric character
+   references.
+3. **Colour roles only**, each written as the colour it was drawn in:
+   shell `#23272E`, shellLight `#2B3038`, shellDark `#1A1D22`, well
+   `#15171B`, line `#4A505A`, keyFill `#2E333B`, keyStroke `#6B717A`,
+   label `#E6E8EB`, accent `#2F6FEB` (the light bar as drawn), or `none`.
+   Opacity, fill-opacity, stroke-opacity, stroke width, a dash pattern and
+   round caps and joins are allowed. Every shape names its fill (no
+   implicit black).
+4. **A control** holds one `class="hit"` shape filled keyFill and stroked
+   keyStroke (what a click picks), any `class="detail"` shapes drawn over
+   it, and one `<text class="label">` with `text-anchor="middle"` and
+   `dominant-baseline="central"` (its font size, and an optional opacity).
+5. **Body tags.** `data-tag="lightbar"` marks the DualSense light-bar
+   strips (ids `lightbar-left` and `lightbar-right`); `data-tag="deck"`
+   marks a `<rect>` plate under keys; `data-control="ID"` marks body art
+   drawn only with that control (a keycap's base, shading and outline).
+6. **Geometry.** Every hit shape lies inside the canvas, and no two hit
+   areas overlap (their bounds may: a d-pad arm's corner, a slanted bumper
+   over its trigger).
+7. **The DualSense Create and Options labels** sit just outside their
+   slanted pills (centred at x 137 and 383, y 87.2, size 7.5), level with
+   the pill's middle: the words were wider than the pills and ran over
+   their edges. Their hit shapes are unchanged; a click on either word
+   selects its control too (C.6). The move from the approved art's
+   positions waits for the maintainer's sign-off (G.4).
+
+**B. The generator and the core data.**
+
+1. `scripts/gen-pictures.py` (Python 3, standard library only) reads the
+   SVGs and `rust/powerup-core/src/profile.rs` (for each profile's ids and
+   order), refuses a file that breaks a rule of A (naming the file and the
+   control), and writes `rust/powerup-core/src/picture/art.rs`: static
+   tables with a "generated, do not edit" header, the controls in profile
+   order, path data normalised to one space between each command and
+   number. `--check` exits non-zero when `art.rs` is stale. `art.rs`
+   records the SHA-256 of each SVG and of the generator (carriage returns
+   removed, so a Windows checkout hashes the same) and of itself without
+   that line; the core test `the_art_is_generated_from_the_svgs` hashes
+   them again with `include_str!`, so a source changed without a rerun, or
+   a hand edit, fails `cargo test` with nothing but Rust. `art.rs` is
+   `#[rustfmt::skip]` and its hashes `#[cfg(test)]`.
+2. `powerup_core::picture` (`picture/mod.rs`), all `Serialize` in
+   camelCase:
+   - `enum PictureRole { Shell, ShellLight, ShellDark, Well, Line, KeyFill, KeyStroke, Label, Accent }`;
+     `enum PictureTag { Lightbar, Deck }`.
+   - `enum PictureGeometry { Path { d }, Circle { cx, cy, r }, Ellipse { cx, cy, rx, ry }, Rect { x, y, width, height, rx } }`,
+     written with `"kind"`; `fn segments(&self) -> Vec<PathSegment>`.
+   - `struct PictureBounds { x, y, width, height }` (the shape's bounds,
+     its stroke not counted, rounded out to a hundredth).
+   - `struct PictureArt { geometry, fill: Option<PictureRole>, stroke: Option<PictureRole>, stroke_width, opacity, fill_opacity, stroke_opacity, dash: Vec<f32>, round_caps, round_joins, tag: Option<PictureTag>, control_id: Option<String>, bounds }`.
+   - `struct PictureControl { control_id, hit: PictureArt, details: Vec<PictureArt>, label, label_x, label_y, label_size, label_opacity, bounds }`.
+   - `struct ProfilePicture { profile_id, width, height, body: Vec<PictureArt>, controls: Vec<PictureControl> }`.
+     Numbers are `f32` canvas units; each UI scales them with aspect fit.
+3. `picture::path`: `enum PathSegment { Move, Line, Quad, Cubic, Close }`
+   and `parse_path(d) -> Result<Vec<PathSegment>, PathError>` (absolute
+   M/L/C/Q/Z; a command's extra numbers repeat it, after M as L; anything
+   else is a `PathError`), and the outlines, bounds and overlap test the
+   invariants use (curves as 24 pieces, circles as 96 sides).
+4. Pinned by the module's unit tests: every built-in profile has a
+   picture; it draws its profile's controls once, in order; every path
+   reads; every hit shape is inside the canvas; no two hit areas overlap;
+   every control has a label and a keyFill/keyStroke hit shape; only the
+   DualSense has light-bar art (two strips) and only the keyboard deck
+   plates (five rects), each keycap tagged with its key (five pieces);
+   opacities are fractions; unknown ids and `"Dualsense"` are `None`; the
+   camelCase JSON; the generated file matches its sources.
+
+**C. Drawing it (both apps).**
+
+1. **Order:** the body art in order (a piece whose `controlId` isn't drawn
+   is left out), then per control the focus ring, the hit shape, its
+   details and its label, centred on (`labelX`, `labelY`) at `labelSize`
+   (semibold, the system font).
+2. **Roles to colours** (Tauri `--pu-pic-<role>` on `.picture`, from the
+   tokens; macOS `Theme.color(for: ProfilePicture.Role)`): shell →
+   device-body; shellLight, shellDark, well and line → `--pu-shell-light`,
+   `--pu-shell-dark`, `--pu-well`, `--pu-line` (`Theme.pictureShellLight`,
+   `pictureShellDark`, `pictureWell`, `pictureLine`), the art's colours;
+   keyFill → key-mapped; keyStroke → control-border; label → text-pill;
+   accent → accent. Tauri gives every shape its roles as classes
+   (`pic-fill-<role>`, `pic-stroke-<role>`) and its width, opacities, dash,
+   caps and joins as presentation attributes (`view.js pictureArt`, pure),
+   so the states and `@media (forced-colors: active)` replace colours in
+   CSS. macOS builds each shape as a SwiftUI `Shape` from the core's
+   segments (`PictureShape`), so a stroke is never clipped; a rect's
+   corners are circular (`style: .circular`), as SVG's `rx` draws them, so
+   a pill whose `rx` is half its height has round ends.
+3. **Key states** (replacing v2.72 B's last two rows; selected, held and
+   hold owner are unchanged):
+
+   | State | Fill | Border | Label |
+   |---|---|---|---|
+   | Has an action | keyFill | keyStroke at the art's width and opacity | label |
+   | No action | keyFill | keyStroke at full opacity, dashed 4 3 (canvas units) | text-2 |
+
+   A detail filled in the label role (a media key's glyph) takes the
+   label's state colour (text-strong when selected or held, text-2 with no
+   action) at full strength. A label's own opacity (A.4) applies to its
+   text on a plain mapped control only: selected, held and with no action
+   the label is at full strength (Tauri: the state rules set `opacity: 1`
+   over `pictureLabel`'s presentation attribute; macOS
+   `DevicePictureView.labelOpacity`). Contrast: keyStroke is 3.65:1 on well, 3.78 on window and 3.05
+   on shell, the surfaces the hit shapes sit on; the label on keyFill is
+   10.35, text-2 on keyFill 5.32; white on accent 4.57. A mapped key's
+   border drawn at the art's lower opacity (the keycaps) is decoration:
+   the cue is solid against dashed, never colour.
+4. **The light bar** (v2.72 C.2's condition, unchanged): light-bar art is
+   drawn in the line colour, and in the light bar's own colour only while
+   the shown profile is the slot's DualSense with the light on (and, on
+   macOS, `lightBarWorksOnThisMac`). Tauri: the strips carry
+   `pic-lightbar` and `#picture-col[data-live=<token>]` colours them with
+   no redraw; macOS: `DevicePictureView.lightBar` (`Theme.color(for:
+   appState.status)` or `Theme.pictureLine`). The accent the art was drawn
+   in is never shown.
+5. **Focus ring** (v2.72 B: 2 wide in accent-text with a gap): a circle
+   3 units outside a round control, else a rounded rect 3 units outside
+   its bounds (`view.js pictureFocus`; macOS `powerUpFocusRing` on the
+   control's frame).
+6. **Hit testing:** a click picks the control whose hit shape or label
+   it lands in. Tauri: the body and details take no pointer events, and a
+   label is part of its control's `<g>`; macOS: each control's `Button` is
+   framed to its bounds with `.contentShape(PictureShape(hit))`, the body
+   hidden from hit testing and accessibility, and a label centred outside
+   its hit shape's bounds (Create, Options) selects with a tap, the others
+   letting clicks through to the button. Labels stay hidden from
+   accessibility.
+7. **Size (Tauri):** aspect fit up to 582 wide and `min(390px,
+   max(220px, 100vh − 340px))` high, so at 1100×680 the whole picture,
+   the DualSense's grips included, sits above the prompt bar with the
+   pairing notice shown; below that the main pane scrolls as before.
+   macOS fits the picture in its column (`DevicePictureView`).
+
+**D. Bridge (`powerup-core-ffi` `picture.rs`).** `CorePictureRole`,
+`CorePictureTag`, `CorePathSegment` (enum with fields) and
+`CorePictureGeometry` (`Path { segments }`, `Circle`, `Ellipse`, `Rect`),
+and the records `CorePictureBounds`, `CorePictureArt`,
+`CorePictureControl` and `CoreProfilePicture` mirroring B; a path crosses
+as its parsed segments, so Swift never reads path data.
+`built_in_picture(profile_id)` is unchanged. `ProfilePicture.swift`
+(Foundation only) holds `Role`, `Tag`, `Segment`, `Geometry`, `Art` and
+`Control` (`labelCenter`, `labelSize`, `labelOpacity`, `bounds`);
+`CoreBridge.swift` converts.
+
+**E. The macOS keyboard crop.** macOS has no key codes for F21–F24
+(v2.22), so the Keys picture draws F13–F20.
+`ViewLogic.croppedPicture(_:drawn:) -> ProfilePicture` keeps the drawn
+controls and leaves out the body art of the others (their keycaps); a
+control reaches down to the lower of its hit shape and its keycaps; when
+the drawn controls reach less far than all of them, the canvas and every
+`deck` plate are shortened by the difference (one row: from the bottom of
+F21's keycap to F17's, 57.4 units), so the
+deck frames F13–F20 with the margin it had under F21–F24. A picture with
+every control drawn comes back unchanged (the gamepads, and the keys on
+Windows and Linux, which draw F13–F24).
+
+**F. Tests.**
+
+- Core: the unit tests of B.4, `picture::path`'s (each command, compact
+  data and repeated commands, the refused commands, outline bounds,
+  overlap needing shared area), and `tests/device.rs`
+  `profile_picture_cases`, which plays `device/profile-pictures.json`
+  (now: canvas, body-art, light-bar and deck counts, control ids and
+  labels).
+- ffi: `the_bridge_draws_the_built_in_pictures` (DualSense 520 × 360, 18
+  controls, two strips; Xbox and generic 17, keyboard 12, media keys 6)
+  and `a_path_crosses_the_bridge_as_its_segments`.
+- Swift: `DeviceFixtureTests.testProfilePictureTable`; `ViewLogicTests`
+  (the Keys crop leaves out F21–F24 and their keycaps and shortens every
+  deck plate by one row; a gamepad keeps its whole canvas; the DualSense's
+  two strips, keyed hit shapes, segments across the bridge and the Create
+  and Options labels outside their pills); `DeviceFirstSnapshotTests`
+  `testEveryBuiltInPictureRendersInEachKeyState` writes every built-in
+  picture plain, selected and with unmapped controls, and the DualSense
+  lit, as `pic-mac-<id>-<state>.png` (to `POWERUP_SNAPSHOT_DIR` when set).
+- App: `tests/devices.rs` pins the picture's JSON (`hit.geometry.kind`,
+  `labelX`, `width` 520, a path body); node `view.test.js` pins
+  `pictureArt`, `pictureBody`, `pictureLabel` and `pictureFocus`, and
+  `markup.test.js` still finds no hex colour outside `:root` and pins that
+  a selected, held or unmapped label is at full opacity and that labels
+  take clicks.
+- Ledger: HK-451.
+
+**G. Left for the maintainer.**
+
+1. The pictures beside the approved art in both apps at the window sizes
+   of v2.72 K.1 (macOS 1180×760 and 980×640; Tauri 1100×680 and 560×420),
+   every device chip, in WKWebView, WebView2 and WebKitGTK (the ✕ glyph
+   falls back to another font in WebKit and looks smaller there). The
+   taller canvases (the DualSense is 520 × 360) must leave the whole
+   picture above the prompt bar at 1100×680.
+2. With a real DualSense: the light-bar strips follow the light bar, and
+   stay in the line colour with the light bar off or on a Mac that can't
+   drive it.
+3. Windows High Contrast, **to be verified** in WebView2: the selected
+   control's border is `Highlight`, and the art is expected to keep its
+   role colours. If the engine forces SVG `fill` and `stroke`, the labels
+   and glyphs could take the keys' colour; the fix then is `.picture {
+   forced-color-adjust: none; }` with the roles mapped to system colours
+   (keyFill `Canvas`, keyStroke `ButtonText`, label `CanvasText`, the
+   selected key `Highlight`).
+4. The Create and Options labels moved beside their pills (A.7), off the
+   approved art's positions: the maintainer signs off on the move.

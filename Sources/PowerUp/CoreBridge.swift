@@ -173,7 +173,7 @@ enum CoreBridge {
         }
     }
 
-    /// The picture of the built-in profile with this id (DESIGN v2.54,
+    /// The picture of the built-in profile with this id (DESIGN v2.73,
     /// `picture::built_in_picture`); nil for any other id, or when the core
     /// fails, so the editor shows the list. Read once through
     /// `ProfilePicture.builtIn(forProfileID:)`.
@@ -393,25 +393,92 @@ extension DeviceProfile {
 fileprivate extension ProfilePicture {
     /// The core's picture record as the app's picture.
     init(_ core: CoreProfilePicture) {
-        self.init(profileID: core.profileId, width: Int(core.width), height: Int(core.height),
-                  body: core.body.map {
-                      Part(shape: Shape($0.shape), x: Int($0.x), y: Int($0.y),
-                           width: Int($0.width), height: Int($0.height))
-                  },
-                  controls: core.controls.map {
-                      Control(controlID: $0.controlId, shape: Shape($0.shape), x: Int($0.x), y: Int($0.y),
-                              width: Int($0.width), height: Int($0.height), label: $0.label)
-                  })
+        self.init(profileID: core.profileId, width: CGFloat(core.width), height: CGFloat(core.height),
+                  body: core.body.map(Art.init), controls: core.controls.map(Control.init))
     }
 }
 
-fileprivate extension ProfilePicture.Shape {
-    init(_ core: CorePictureShape) {
+fileprivate extension ProfilePicture.Control {
+    init(_ core: CorePictureControl) {
+        self.init(controlID: core.controlId, hit: ProfilePicture.Art(core.hit),
+                  details: core.details.map(ProfilePicture.Art.init), label: core.label,
+                  labelCenter: CGPoint(x: CGFloat(core.labelX), y: CGFloat(core.labelY)),
+                  labelSize: CGFloat(core.labelSize), labelOpacity: Double(core.labelOpacity),
+                  bounds: CGRect(core.bounds))
+    }
+}
+
+fileprivate extension ProfilePicture.Art {
+    init(_ core: CorePictureArt) {
+        self.init(geometry: ProfilePicture.Geometry(core.geometry), fill: core.fill.map(ProfilePicture.Role.init),
+                  stroke: core.stroke.map(ProfilePicture.Role.init), strokeWidth: CGFloat(core.strokeWidth),
+                  opacity: Double(core.opacity), fillOpacity: Double(core.fillOpacity),
+                  strokeOpacity: Double(core.strokeOpacity), dash: core.dash.map { CGFloat($0) },
+                  roundCaps: core.roundCaps, roundJoins: core.roundJoins,
+                  tag: core.tag.map(ProfilePicture.Tag.init), controlID: core.controlId,
+                  bounds: CGRect(core.bounds))
+    }
+}
+
+fileprivate extension ProfilePicture.Geometry {
+    init(_ core: CorePictureGeometry) {
         switch core {
-        case .circle: self = .circle
-        case .roundedRect: self = .roundedRect
-        case .capsule: self = .capsule
+        case .path(let segments):
+            self = .path(segments.map(ProfilePicture.Segment.init))
+        case let .circle(cx, cy, r):
+            self = .circle(center: CGPoint(x: CGFloat(cx), y: CGFloat(cy)), radius: CGFloat(r))
+        case let .ellipse(cx, cy, rx, ry):
+            self = .ellipse(CGRect(x: CGFloat(cx - rx), y: CGFloat(cy - ry),
+                                   width: CGFloat(rx * 2), height: CGFloat(ry * 2)))
+        case let .rect(x, y, width, height, rx):
+            self = .rect(CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(width), height: CGFloat(height)),
+                         cornerRadius: CGFloat(rx))
         }
+    }
+}
+
+fileprivate extension ProfilePicture.Segment {
+    init(_ core: CorePathSegment) {
+        let point = { (x: Float, y: Float) in CGPoint(x: CGFloat(x), y: CGFloat(y)) }
+        switch core {
+        case let .move(x, y): self = .move(point(x, y))
+        case let .line(x, y): self = .line(point(x, y))
+        case let .quad(x1, y1, x, y): self = .quad(control: point(x1, y1), to: point(x, y))
+        case let .cubic(x1, y1, x2, y2, x, y):
+            self = .cubic(control1: point(x1, y1), control2: point(x2, y2), to: point(x, y))
+        case .close: self = .close
+        }
+    }
+}
+
+fileprivate extension ProfilePicture.Role {
+    init(_ core: CorePictureRole) {
+        switch core {
+        case .shell: self = .shell
+        case .shellLight: self = .shellLight
+        case .shellDark: self = .shellDark
+        case .well: self = .well
+        case .line: self = .line
+        case .keyFill: self = .keyFill
+        case .keyStroke: self = .keyStroke
+        case .label: self = .label
+        case .accent: self = .accent
+        }
+    }
+}
+
+fileprivate extension ProfilePicture.Tag {
+    init(_ core: CorePictureTag) {
+        switch core {
+        case .lightbar: self = .lightbar
+        case .deck: self = .deck
+        }
+    }
+}
+
+fileprivate extension CGRect {
+    init(_ core: CorePictureBounds) {
+        self.init(x: CGFloat(core.x), y: CGFloat(core.y), width: CGFloat(core.width), height: CGFloat(core.height))
     }
 }
 

@@ -177,6 +177,18 @@ test('High Contrast keeps the hand-drawn states apart, and no colour needs color
   assert.doesNotMatch(css, /\.list-row\[aria-pressed=true\][^{]*\{[^}]*--pu-card-border/, 'the selected row is not a 1.4:1 fill');
 });
 
+test('a picture label dims only on a plain mapped control, and is a click target', () => {
+  // pictureLabel writes the art's label opacity as a presentation
+  // attribute; CSS beats it, so each key state sets it back to 1
+  // (DESIGN v2.73 C.3: text-strong on the accent, text-2 with no action).
+  for (const state of ['\\.unmapped', '\\[aria-pressed=true\\]', '\\.pressed']) {
+    assert.match(css, new RegExp(`\\.picture-control${state} \\.picture-label \\{ opacity: 1; \\}`), `${state} label at full strength`);
+  }
+  const label = css.match(/\.picture-label \{[^}]*\}/);
+  assert.ok(label, 'a .picture-label rule');
+  assert.doesNotMatch(label[0], /pointer-events: none/, 'Create and Options sit beside their shapes, so their words select them');
+});
+
 test('PowerUp\'s own folder pickers don\'t end test mode, and the chords wait for the drawer', () => {
   for (const name of ['app.js', 'settings.js']) {
     for (const match of scripts[name].matchAll(/tauri\.dialog\?\.open\(/g)) {

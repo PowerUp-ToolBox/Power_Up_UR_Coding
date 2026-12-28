@@ -1,43 +1,91 @@
 import Foundation
 
-/// A built-in profile drawn as plain shapes (DESIGN v2.54, #254): the
-/// Buttons editor's picture. One shape per control, with a short label, and
-/// the body's outline, on an abstract `width` × `height` canvas the view
-/// scales with aspect fit. The core builds it (`picture::built_in_picture`);
-/// the conversion lives in CoreBridge.swift, so this file never imports the
-/// core. It is not a mapping and the config never stores it.
+/// A built-in profile drawn as an original illustration (DESIGN v2.73,
+/// #299; first v2.54): the button editor's picture. The body's art, then
+/// per control one hit shape (what a click picks), its details and a short
+/// label, on a `width` × `height` canvas the view scales with aspect fit.
+/// Every colour is a `Role` the view maps to a `Theme` colour. The core
+/// builds it (`picture::built_in_picture`); the conversion lives in
+/// CoreBridge.swift, so this file never imports the core. It is not a
+/// mapping and the config never stores it.
 struct ProfilePicture: Equatable {
-    enum Shape: Equatable {
-        case circle
-        case roundedRect
-        case capsule
+    /// The colour a piece of art is drawn in, by what it is.
+    enum Role: Equatable {
+        case shell
+        case shellLight
+        case shellDark
+        case well
+        case line
+        case keyFill
+        case keyStroke
+        case label
+        case accent
     }
 
-    /// One piece of the body's outline; drawn, never picked.
-    struct Part: Equatable {
-        var shape: Shape
-        var x: Int
-        var y: Int
-        var width: Int
-        var height: Int
+    /// What the view does with a piece of body art beyond drawing it.
+    enum Tag: Equatable {
+        /// A light-bar strip: the light bar's colour while the pad shows
+        /// one, else the line colour (v2.72 C.2).
+        case lightbar
+        /// A plate under keys, shortened by what a crop leaves out.
+        case deck
     }
 
-    /// One control's shape and short label.
+    /// One piece of a path, in canvas units.
+    enum Segment: Equatable {
+        case move(CGPoint)
+        case line(CGPoint)
+        case quad(control: CGPoint, to: CGPoint)
+        case cubic(control1: CGPoint, control2: CGPoint, to: CGPoint)
+        case close
+    }
+
+    /// A shape, in canvas units.
+    enum Geometry: Equatable {
+        case path([Segment])
+        case circle(center: CGPoint, radius: CGFloat)
+        case ellipse(CGRect)
+        case rect(CGRect, cornerRadius: CGFloat)
+    }
+
+    /// One shape and how it is painted. A missing fill or stroke is not
+    /// painted; the opacities multiply.
+    struct Art: Equatable {
+        var geometry: Geometry
+        var fill: Role?
+        var stroke: Role?
+        var strokeWidth: CGFloat
+        var opacity: Double
+        var fillOpacity: Double
+        var strokeOpacity: Double
+        var dash: [CGFloat]
+        var roundCaps: Bool
+        var roundJoins: Bool
+        var tag: Tag?
+        /// Body art drawn only when this control is (a key's keycap).
+        var controlID: String?
+        var bounds: CGRect
+    }
+
+    /// One control: its hit shape, the details over it and its label,
+    /// centred on `labelCenter`.
     struct Control: Equatable, Identifiable {
         var controlID: String
-        var shape: Shape
-        var x: Int
-        var y: Int
-        var width: Int
-        var height: Int
+        var hit: Art
+        var details: [Art]
         var label: String
+        var labelCenter: CGPoint
+        var labelSize: CGFloat
+        var labelOpacity: Double
+        /// The hit shape's bounds.
+        var bounds: CGRect
         var id: String { controlID }
     }
 
     var profileID: String
-    var width: Int
-    var height: Int
-    var body: [Part]
+    var width: CGFloat
+    var height: CGFloat
+    var body: [Art]
     var controls: [Control]
 
     /// The picture of a built-in profile, read from the core once; nil for

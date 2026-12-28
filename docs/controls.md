@@ -92,8 +92,9 @@ time and leaves the other kinds of controller alone.
 
 ### Changing a button on the picture
 
-The main window is built around a **picture** of the device: plain shapes
-for the body and one for every control, labelled ✕, L2, F13 and so on. The
+The main window is built around a **picture** of the device: a drawing of
+the controller, keypad or media keys with every control on it, labelled ✕,
+L2, F13 and so on. The
 **device chips** at the top of the window (DualSense, Xbox, Other gamepad,
 Keys, Media Keys, and any device of your own) pick which picture is shown;
 they never change which controller is in use. The chip of the controller
@@ -101,7 +102,10 @@ in use says "In use" and carries its battery. Click a control (or Tab to it
 and press Space) and the **Selected button** card beside the picture shows
 its name and its **What it does** menu, with a line under it that says what
 the action does in the current control mode. Hover a control to see what
-it does now. A control with no action has a dashed outline.
+it does now. A control with no action has a dashed outline and a dimmer
+label. On the DualSense picture the light-bar strips beside the touchpad
+show the light bar's colour while that DualSense is in use with its light
+on, and stay grey otherwise.
 
 - **Send Prompt…** shows the prompt box, filled with "Continue" if the
   button had no prompt before, and two helpers:
