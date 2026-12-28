@@ -19,6 +19,7 @@ mod hooks;
 mod inventory;
 mod listener;
 mod mapping;
+mod picture;
 mod profile_file;
 mod protocol;
 mod session;

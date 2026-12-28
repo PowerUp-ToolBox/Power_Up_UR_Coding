@@ -173,6 +173,16 @@ enum CoreBridge {
         }
     }
 
+    /// The picture of the built-in profile with this id (DESIGN v2.54,
+    /// `picture::built_in_picture`); nil for any other id, or when the core
+    /// fails, so the editor shows the list. Read once through
+    /// `ProfilePicture.builtIn(forProfileID:)`.
+    static func builtInPicture(profileID: String) -> ProfilePicture? {
+        call("builtInPicture", fallback: nil) {
+            try PowerUpCore.builtInPicture(profileId: profileID).map(ProfilePicture.init)
+        }
+    }
+
     /// The default layout of the built-in profile with this id, every
     /// control listed (DESIGN v2.19); nil for any other id, or when the core
     /// fails.
@@ -360,6 +370,31 @@ extension DeviceProfile {
             ControlDescriptor(id: $0.id, kind: ControlDescriptor.Kind($0.kind),
                               displayName: $0.displayName, symbolName: $0.symbolName)
         })
+    }
+}
+
+fileprivate extension ProfilePicture {
+    /// The core's picture record as the app's picture.
+    init(_ core: CoreProfilePicture) {
+        self.init(profileID: core.profileId, width: Int(core.width), height: Int(core.height),
+                  body: core.body.map {
+                      Part(shape: Shape($0.shape), x: Int($0.x), y: Int($0.y),
+                           width: Int($0.width), height: Int($0.height))
+                  },
+                  controls: core.controls.map {
+                      Control(controlID: $0.controlId, shape: Shape($0.shape), x: Int($0.x), y: Int($0.y),
+                              width: Int($0.width), height: Int($0.height), label: $0.label)
+                  })
+    }
+}
+
+fileprivate extension ProfilePicture.Shape {
+    init(_ core: CorePictureShape) {
+        switch core {
+        case .circle: self = .circle
+        case .roundedRect: self = .roundedRect
+        case .capsule: self = .capsule
+        }
     }
 }
 

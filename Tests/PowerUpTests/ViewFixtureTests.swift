@@ -100,4 +100,29 @@ final class ViewFixtureTests: XCTestCase {
             ViewLogic.inputMeterFraction(rms: Float(input.rms))
         }
     }
+
+    func testMappingEditorTable() throws {
+        struct Input: Decodable {
+            let pictureControlIds: [String]?; let controlIds: [String]; let picked: String?; let listChosen: Bool
+        }
+        struct Expected: Decodable, Equatable { let mode: String; let selected: String? }
+        try play("mapping-editor.json", Input.self, Expected.self) { input in
+            let editor = ViewLogic.mappingEditor(pictureControlIDs: input.pictureControlIds,
+                                                 controlIDs: input.controlIds, picked: input.picked,
+                                                 listChosen: input.listChosen)
+            return Expected(mode: editor.mode.rawValue, selected: editor.selected)
+        }
+    }
+
+    func testPromptEditorTable() throws {
+        struct Input: Decodable { let text: String; let canAcceptInput: Bool }
+        struct Expected: Decodable, Equatable {
+            let warning: String?; let canSend: Bool; let sendHelp: String; let starters: [String]
+        }
+        try play("prompt-editor.json", Input.self, Expected.self) { input in
+            let view = ViewLogic.promptEditor(text: input.text, canAcceptInput: input.canAcceptInput)
+            return Expected(warning: view.warning, canSend: view.canSend, sendHelp: view.sendHelp,
+                            starters: ViewLogic.promptStarters)
+        }
+    }
 }

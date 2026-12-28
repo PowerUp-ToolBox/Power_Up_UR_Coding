@@ -21,6 +21,7 @@ use powerup_core::intent::{ControlPhase, Intent};
 use powerup_core::mapping::{
     built_in_default_mapping, default_mapping, resolve_action_or_default, DeviceMapping,
 };
+use powerup_core::picture::built_in_picture;
 use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{rumble_active, show_status};
 use powerup_core::platform::speaking::pick_voice;
@@ -1627,6 +1628,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                     .collect(),
                 in_use: in_use.as_deref() == Some(profile.id.as_str()),
                 off: profile.id == KEYBOARD_PROFILE_ID && !self.config.keyboard_keys_enabled,
+                picture: built_in_picture(&profile.id),
                 profile,
             })
             .collect()

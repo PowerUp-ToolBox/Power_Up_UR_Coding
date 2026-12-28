@@ -116,7 +116,10 @@ through the loader first), and `device/plugin-write-through.json` how its
 toggles and trust switches change `disabledPlugins` and
 `trustedDeviceProfiles` (DESIGN v2.28). `device/key-sequence.json` pins how key events from the keyboard (F13–F24)
 and media-keys profiles become control phases (autorepeat and ⌘/⌃/⌥ ignored,
-DESIGN v2.21). `mapping/resolve-or-default.json` pins how a press resolves
+DESIGN v2.21). `device/profile-pictures.json` pins the Buttons editor's
+Pictures (DESIGN v2.54): each built-in profile's canvas, how many body parts
+it has and its control ids in drawing order, which are exactly the profile's
+controls; any other id has no picture. `mapping/resolve-or-default.json` pins how a press resolves
 when an Xbox, generic, keyboard or media-keys profile has nothing stored (its built-in layout; the DualSense never
 falls back). The
 files are ordinary case tables. Values that are Swift enums in the app and
@@ -558,8 +561,12 @@ The tables are the header chips (`cost-chip.json`, `effort-chip.json`,
 `permission-chip.json`, `mode-chip.json`, `controller-chip.json`), the
 permission banner (`permission-banner.json`) and Settings → Devices' input
 level meter (`input-meter.json`, DESIGN v2.53: the bar's fill for an RMS
-level). JSON can't hold NaN, so the meter's NaN case is pinned in
-`ViewLogicTests` and `view.test.js` instead.
+level), and Settings → Buttons' editor (DESIGN v2.54): picture or list and
+the selected control (`mapping-editor.json`), and the Send Prompt editor's
+warning, Send now and starters (`prompt-editor.json`; the runners add the
+shared starters list to each result, so it is pinned too). JSON can't hold
+NaN, so the meter's NaN case is pinned in `ViewLogicTests` and
+`view.test.js` instead.
 
 ## `protocol/`: the PowerUp protocol's messages and WebSocket framing
 

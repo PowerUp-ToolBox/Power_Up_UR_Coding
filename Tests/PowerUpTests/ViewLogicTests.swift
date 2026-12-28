@@ -334,4 +334,51 @@ final class ViewLogicTests: XCTestCase {
         XCTAssertFalse(ViewLogic.speakerTestPhrase.isEmpty)
         XCTAssertTrue(ViewLogic.inputMeterCaption.contains("nothing is recorded or kept"))
     }
+
+    // MARK: - Settings → Buttons picture (DESIGN v2.54)
+
+    func testTheMacKeysPictureLeavesOutF21ToF24AndCropsTheEmptyRow() throws {
+        let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: DeviceProfile.keyboardID))
+        let shown = DeviceProfile.keyboard.controls.filter(\.isReachableOnMac).map(\.id)
+        XCTAssertEqual(shown.count, 8, "macOS hears F13–F20 only")
+        XCTAssertEqual(picture.controls.count, 12, "the core draws all twelve, for Windows and Linux")
+        let editor = ViewLogic.mappingEditor(pictureControlIDs: picture.controls.map(\.controlID),
+                                             controlIDs: shown, picked: nil, listChosen: false)
+        XCTAssertEqual(editor.mode, .picture, "keys the picture draws but macOS hides don't stop it")
+        XCTAssertEqual(editor.selected, "f13")
+        let height = ViewLogic.pictureHeight(picture, drawn: shown)
+        XCTAssertLessThan(height, picture.height, "the F21–F24 row is cropped")
+        let lastDrawn = picture.controls.filter { shown.contains($0.controlID) }.map { $0.y + $0.height }.max() ?? 0
+        XCTAssertGreaterThan(height, lastDrawn, "the bottom margin stays")
+        XCTAssertEqual(ViewLogic.pictureHeight(picture, drawn: picture.controls.map(\.controlID)), picture.height)
+    }
+
+    func testAGamepadPictureKeepsItsWholeCanvas() throws {
+        let picture = try XCTUnwrap(ProfilePicture.builtIn(forProfileID: DeviceProfile.dualSenseID))
+        XCTAssertEqual(ViewLogic.pictureHeight(picture, drawn: DeviceProfile.dualSense.controls.map(\.id)),
+                       picture.height, "the grips reach below the controls and are never cropped")
+    }
+
+    func testARegisteredDeviceHasNoPictureSoItsEditorIsTheList() {
+        let id = "test-registered-pad-254"
+        DeviceProfile.registered[id] = DeviceProfile(id: id, displayName: "Test Pad", controls: [
+            ControlDescriptor(id: "key-1", kind: .button, displayName: "Key 1", symbolName: "1.circle"),
+        ])
+        defer { DeviceProfile.registered[id] = nil }
+        let profile = DeviceProfile.shown(forProfileID: id)
+        XCTAssertEqual(profile.id, id)
+        XCTAssertNil(ProfilePicture.builtIn(forProfileID: id))
+        let editor = ViewLogic.mappingEditor(pictureControlIDs: nil, controlIDs: profile.controls.map(\.id),
+                                             picked: nil, listChosen: false)
+        XCTAssertEqual(editor.mode, .list)
+        XCTAssertEqual(editor.selected, "key-1")
+    }
+
+    func testEveryBuiltInProfileHasAPictureOfItsControls() {
+        for id in DeviceProfile.builtInIDs {
+            let picture = ProfilePicture.builtIn(forProfileID: id)
+            XCTAssertEqual(picture?.controls.map(\.controlID), DeviceProfile.builtIn(id: id)?.controls.map(\.id), id)
+        }
+        XCTAssertNil(ProfilePicture.builtIn(forProfileID: "Dualsense"), "ids are compared exactly")
+    }
 }

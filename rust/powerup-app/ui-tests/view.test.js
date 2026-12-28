@@ -8,6 +8,7 @@ import {
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
+  PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -212,7 +213,7 @@ test('the Buttons editor shows the slot profile and keeps a prompt text', () => 
   ]);
   assert.equal(mappingRows(profiles[1])[0].kind, 'none', 'unbound reads as None');
   assert.deepEqual(actionFor('sendPrompt', { kind: 'sendPrompt', text: 'Continue' }), { kind: 'sendPrompt', text: 'Continue' });
-  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: '' });
+  assert.deepEqual(actionFor('sendPrompt', { kind: 'approve' }), { kind: 'sendPrompt', text: 'Continue' }, 'no earlier text starts from Continue, as on macOS');
   assert.deepEqual(actionFor('approve', { kind: 'sendPrompt', text: 'x' }), { kind: 'approve' });
   const kinds = ACTION_GROUPS.flatMap(([, rows]) => rows.map(([kind]) => kind));
   assert.equal(new Set(kinds).size, 19, 'every action the config stores, once');
@@ -293,4 +294,21 @@ test('the pairing line and the meter caption say what they do', () => {
   assert.match(pairingLine(), /Bluetooth settings/);
   assert.match(pairingLine(), /PS and Create/);
   assert.match(METER_CAPTION, /nothing is recorded or kept/);
+});
+
+test('the Buttons picture shows only the profile’s own controls (DESIGN v2.54)', () => {
+  const shape = (controlId) => ({ controlId, shape: 'circle', x: 0, y: 0, width: 10, height: 10, label: controlId });
+  const profile = {
+    id: 'keyboard',
+    controls: [{ id: 'f13' }, { id: 'f14' }],
+    picture: { width: 100, height: 50, body: [], controls: [shape('f13'), shape('f14'), shape('f21')] },
+  };
+  assert.deepEqual(pictureControls(profile).map((c) => c.controlId), ['f13', 'f14'], 'drawn ∩ shown, in drawing order');
+  assert.deepEqual(pictureControls({ ...profile, picture: null }), []);
+  assert.deepEqual(pictureControls(null), []);
+  const editor = mappingEditor({ pictureControlIds: null, controlIds: ['f13'], picked: null, listChosen: false });
+  assert.equal(editor.mode, 'list', 'a profile with picture: null reads as the list');
+  assert.equal(PROFILE_TABS['media-keys'], 'Media Keys', 'a future Media Keys tab is named');
+  assert.equal(PROMPT_STARTERS.length, 5);
+  assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });

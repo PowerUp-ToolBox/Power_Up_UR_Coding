@@ -141,3 +141,24 @@ a Pair a new controller row (DESIGN v2.53). On Windows or Linux:
       Linux desktop with none of GNOME's, KDE's or COSMIC's settings or
       blueman installed, the button is off and the row points at
       `bluetoothctl`.
+
+### Settings → Buttons picture checks
+
+Settings → Buttons opens on a picture of the pad (DESIGN v2.54). On
+Windows or Linux:
+
+- [ ] Each tab (DualSense, Xbox, Other gamepad, Keys) shows a picture with
+      every control, and nothing is cut off or overlapping. Keys shows
+      F13–F24.
+- [ ] Click ✕ (or A): it lights up and its action menu shows beside the
+      picture. Change the action, then press the button on the pad: the new
+      action runs.
+- [ ] Tab to a control and press Enter or Space: it is selected the same
+      way (write down whether you're on WebView2 or WebKitGTK).
+- [ ] Set a control to **Send Prompt…**: the box fills with "Continue".
+      Clear the box: the warning shows and **Send now** is off. Pick a
+      starter from **Start from…**: the box fills in. With a project folder
+      chosen, **Send now** sends it.
+- [ ] **Show as list** lists every control with its menu; **Show picture**
+      goes back. A screen reader (Narrator, Orca) reads each control's name
+      and action on the picture.

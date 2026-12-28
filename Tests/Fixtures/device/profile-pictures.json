@@ -1,0 +1,180 @@
+{
+  "description": "The Buttons editor's Pictures (DESIGN v2.54, #254): each built-in profile drawn as plain shapes, one shape per control. Input is {\"profileID\": <id>}; expected is the picture's canvas {width, height}, how many body parts it has and its control ids in drawing order, or null for an id that has no picture. Every built-in picture draws its profile's controls exactly once, in the profile's order; the shapes themselves (inside the canvas, never overlapping, labelled) are pinned by the core's inline tests.",
+  "function": "powerup_core::picture::built_in_picture (Swift: ProfilePicture.builtIn(forProfileID:)) — input {profileID}, expected {width, height, bodyParts, controlIds} or null",
+  "verifiedBy": "DESIGN v2.54; rust/powerup-core/tests/device.rs profile_picture_cases serializes picture::built_in_picture and checks its control ids against profile::built_in_profile. Tests/PowerUpTests/DeviceFixtureTests.swift testProfilePictureTable reads ProfilePicture.builtIn(forProfileID:) (built by the core and read through the bridge).",
+  "capturedAgainst": "PowerUp core at the #254 branch (mgmt-254-buttons-picture); written by hand from DESIGN v2.54 and checked against the core",
+  "cases": [
+    {
+      "name": "the DualSense",
+      "input": {
+        "profileID": "dualsense"
+      },
+      "expected": {
+        "width": 400,
+        "height": 240,
+        "bodyParts": 3,
+        "controlIds": [
+          "cross",
+          "circle",
+          "square",
+          "triangle",
+          "dpadUp",
+          "dpadDown",
+          "dpadLeft",
+          "dpadRight",
+          "l1",
+          "r1",
+          "l2",
+          "r2",
+          "l3",
+          "r3",
+          "create",
+          "options",
+          "touchpad",
+          "ps"
+        ]
+      },
+      "reason": "Every DualSense control, the touchpad and the PS button included, has a shape, in the profile's order, so the picture and the list name the same 18 controls."
+    },
+    {
+      "name": "the Xbox pad",
+      "input": {
+        "profileID": "xbox"
+      },
+      "expected": {
+        "width": 400,
+        "height": 240,
+        "bodyParts": 3,
+        "controlIds": [
+          "a",
+          "b",
+          "x",
+          "y",
+          "dpad-up",
+          "dpad-down",
+          "dpad-left",
+          "dpad-right",
+          "lb",
+          "rb",
+          "lt",
+          "rt",
+          "ls",
+          "rs",
+          "view",
+          "menu",
+          "guide"
+        ]
+      },
+      "reason": "The Xbox pad draws its own 17 control ids (never a DualSense id) on the same 400 by 240 canvas as the other gamepads."
+    },
+    {
+      "name": "a generic gamepad",
+      "input": {
+        "profileID": "generic-gamepad"
+      },
+      "expected": {
+        "width": 400,
+        "height": 240,
+        "bodyParts": 3,
+        "controlIds": [
+          "button-1",
+          "button-2",
+          "button-3",
+          "button-4",
+          "dpad-up",
+          "dpad-down",
+          "dpad-left",
+          "dpad-right",
+          "button-5",
+          "button-6",
+          "left-trigger",
+          "right-trigger",
+          "left-stick",
+          "right-stick",
+          "select",
+          "start",
+          "home"
+        ]
+      },
+      "reason": "A generic gamepad has the DualSense's places without the touchpad, and its numbered ids."
+    },
+    {
+      "name": "the keyboard keys",
+      "input": {
+        "profileID": "keyboard"
+      },
+      "expected": {
+        "width": 290,
+        "height": 160,
+        "bodyParts": 0,
+        "controlIds": [
+          "f13",
+          "f14",
+          "f15",
+          "f16",
+          "f17",
+          "f18",
+          "f19",
+          "f20",
+          "f21",
+          "f22",
+          "f23",
+          "f24"
+        ]
+      },
+      "reason": "F13 to F24 as three rows of four keys with no body. macOS draws only F13–F20 and crops the last row; Windows and Linux draw all twelve."
+    },
+    {
+      "name": "the media keys",
+      "input": {
+        "profileID": "media-keys"
+      },
+      "expected": {
+        "width": 430,
+        "height": 60,
+        "bodyParts": 0,
+        "controlIds": [
+          "play-pause",
+          "next-track",
+          "previous-track",
+          "volume-up",
+          "volume-down",
+          "mute"
+        ]
+      },
+      "reason": "The six media keys as one row. The Tauri app has no Media Keys tab yet (DESIGN v2.51 A), so only macOS shows it today."
+    },
+    {
+      "name": "an unknown id",
+      "input": {
+        "profileID": "nope"
+      },
+      "expected": null,
+      "reason": "Only a built-in profile has a picture."
+    },
+    {
+      "name": "a registered device's id",
+      "input": {
+        "profileID": "streamdeck-xl"
+      },
+      "expected": null,
+      "reason": "A registered device brings its controls but no picture, so its editor is the list."
+    },
+    {
+      "name": "ids are compared exactly",
+      "input": {
+        "profileID": "Dualsense"
+      },
+      "expected": null,
+      "reason": "A different spelling is not the DualSense, as built-in-profiles.json compares ids."
+    },
+    {
+      "name": "an empty id",
+      "input": {
+        "profileID": ""
+      },
+      "expected": null,
+      "reason": "No id is no picture."
+    }
+  ]
+}

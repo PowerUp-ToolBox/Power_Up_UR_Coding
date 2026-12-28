@@ -511,6 +511,50 @@ fn the_buttons_editor_writes_each_profile_mapping_alone() {
 }
 
 #[test]
+fn each_buttons_profile_carries_a_picture_of_its_controls() {
+    let mut runtime = runtime("picture", |_| {});
+    let profiles = runtime.settings(Vec::new()).profiles;
+    assert_eq!(
+        profiles.len(),
+        4,
+        "the gamepads and the keys; no media keys here"
+    );
+    for profile in &profiles {
+        let Some(picture) = &profile.picture else {
+            panic!("{} has no picture", profile.profile.id);
+        };
+        assert_eq!(picture.profile_id, profile.profile.id);
+        let drawn: Vec<&str> = picture
+            .controls
+            .iter()
+            .map(|control| control.control_id.as_str())
+            .collect();
+        let listed: Vec<&str> = profile
+            .profile
+            .controls
+            .iter()
+            .map(|control| control.id.as_str())
+            .collect();
+        assert_eq!(
+            drawn, listed,
+            "{}: the picture draws every listed control, so the editor opens on it",
+            profile.profile.id
+        );
+    }
+    let keys = &profiles[3];
+    assert_eq!(
+        keys.picture.as_ref().map(|picture| picture.controls.len()),
+        Some(12),
+        "Windows and Linux draw F13 to F24"
+    );
+    let json = serde_json::to_value(&profiles[0]).unwrap();
+    assert_eq!(json["picture"]["profileId"], "dualsense");
+    assert_eq!(json["picture"]["controls"][0]["controlId"], "cross");
+    assert_eq!(json["picture"]["controls"][0]["shape"], "circle");
+    assert_eq!(json["picture"]["width"], 400);
+}
+
+#[test]
 fn keyboard_keys_work_beside_the_slot_only_when_on() {
     let mut runtime = runtime("keys", |_| {});
     connect(&mut runtime, FIRST);

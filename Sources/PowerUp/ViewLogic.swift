@@ -347,5 +347,68 @@ enum ViewLogic {
     /// The Pair a new controller row's one line.
     static let pairingLine =
         "Put the controller in pairing mode (DualSense: hold PS and Create until the light bar flashes), then connect it in Bluetooth settings."
-}
 
+    // MARK: - Settings → Buttons picture (DESIGN v2.54)
+
+    /// Whether the Buttons editor shows the picture or the list.
+    enum MappingEditorMode: String {
+        case picture
+        case list
+    }
+
+    /// The Buttons editor's mode and selected control (Tauri:
+    /// `mappingEditor`, pinned by view/mapping-editor.json). The picture
+    /// when Show as list is off, a picture exists and it draws every shown
+    /// control (and there is one); else the list, so a registered device or
+    /// a profile file always gets the list. The pick is kept while it is a
+    /// shown control, else the first control is selected.
+    static func mappingEditor(pictureControlIDs: [String]?, controlIDs: [String], picked: String?,
+                              listChosen: Bool) -> (mode: MappingEditorMode, selected: String?) {
+        let covered = pictureControlIDs.map { drawn in
+            !controlIDs.isEmpty && controlIDs.allSatisfy(Set(drawn).contains)
+        } ?? false
+        let selected = picked.flatMap { controlIDs.contains($0) ? $0 : nil } ?? controlIDs.first
+        return (!listChosen && covered ? .picture : .list, selected)
+    }
+
+    /// What Start from… offers: "Continue" and the DualSense d-pad's default
+    /// prompts (Tauri: `PROMPT_STARTERS`).
+    static let promptStarters = [
+        "Continue",
+        "Run the tests and report the results",
+        "Explain what you just did, briefly",
+        "Undo the last change you made",
+        "Commit the current changes with a good message",
+    ]
+
+    /// The Send Prompt editor's warning and Send now button (Tauri:
+    /// `promptEditor`, pinned by view/prompt-editor.json). Send now sends for
+    /// real, as a press would, so it needs a prompt and somewhere for input
+    /// to go.
+    static func promptEditor(text: String, canAcceptInput: Bool) -> (warning: String?, canSend: Bool, sendHelp: String) {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let help: String
+        if empty {
+            help = "Write a prompt to send it."
+        } else if !canAcceptInput {
+            help = "Choose a project folder to send it."
+        } else {
+            help = "Sends this prompt now, as pressing the button would."
+        }
+        return (empty ? "This button sends nothing until it has a prompt." : nil, !empty && canAcceptInput, help)
+    }
+
+    /// The canvas height to draw when only `drawn` of the picture's
+    /// controls are shown: rows below the last drawn control and the body
+    /// are cropped, keeping the bottom margin. The macOS Keys picture leaves
+    /// out F21–F24, so it has no empty row.
+    static func pictureHeight(_ picture: ProfilePicture, drawn: [String]) -> Int {
+        let shown = Set(drawn)
+        let bodyBottom = picture.body.map { $0.y + $0.height }.max() ?? 0
+        let fullBottom = max(bodyBottom, picture.controls.map { $0.y + $0.height }.max() ?? 0)
+        let drawnBottom = max(bodyBottom, picture.controls.filter { shown.contains($0.controlID) }
+            .map { $0.y + $0.height }.max() ?? 0)
+        guard drawnBottom > 0 else { return picture.height }
+        return min(picture.height, picture.height - (fullBottom - drawnBottom))
+    }
+}
