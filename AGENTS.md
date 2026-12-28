@@ -79,14 +79,21 @@ clearly without them. CI runs the cargo job on macOS, Windows and Linux.
   `cargo build -p powerup-app` (Linux needs WebKitGTK 4.1:
   `libwebkit2gtk-4.1-dev`). Its front end is static files in `ui/`, with no
   build step and no npm dependencies, and it reaches the Rust side only
-  through the typed IPC in `src/ipc.rs`. `node --test "ui-tests/*.test.js"` (run from
-  `rust/powerup-app`) checks the view rules. On a Mac, build it with
-  `TAURI_CONFIG='{"identifier":"com.powerup.tauri-dev"}'` so its web view
-  data never shares the macOS app's bundle id. It keeps its files in
-  `~/Library/Application Support/PowerUp (Tauri dev)` there, never the
-  macOS app's.
-  A cross-check for Windows from another OS needs `llvm-rc` for the app's
-  Windows resource. CI's Windows job builds it natively.
+  through the typed IPC in `src/ipc.rs`. `index.html` and `style.css` are
+  the Device first window (DESIGN v2.72, ADR 0019); `view.js` holds the pure
+  view rules (no DOM), `dom.js` the shared DOM helpers and render roots,
+  `app.js` the status header, banners, reply card, activity feed and prompt
+  bar, `editor.js` the device chips and the always-on button editor,
+  `drawer.js` the Settings drawer (open, close, Escape, the focus trap) and
+  `settings.js` the five drawer sections. `node --test "ui-tests/*.test.js"`
+  (run from `rust/powerup-app`) checks the view rules and, in
+  `markup.test.js`, the window's markup (every id the scripts look up, no
+  `style=` or `innerHTML`, the dialog and radio group roles). On a Mac,
+  build it with `TAURI_CONFIG='{"identifier":"com.powerup.tauri-dev"}'` so
+  its web view data never shares the macOS app's bundle id. It keeps its
+  files in `~/Library/Application Support/PowerUp (Tauri dev)` there, never
+  the macOS app's. A cross-check for Windows from another OS needs `llvm-rc`
+  for the app's Windows resource. CI's Windows job builds it natively.
 - **Platform adapters.** `powerup_core::platform` defines them as traits, with
   mocks in `platform::mock` and the rules on top of them in `platform::drive`.
   Logic tests use the mocks, never hardware. To check Windows code from
@@ -234,7 +241,11 @@ contract change.
 | `HookInstaller.swift` | Installs/manages hooks in `~/.claude/settings.json`: paths and test seams, file reads, backup, the settings writer, the script file; the merge, command, script text and install state are the core's |
 | `ConfigStore.swift` | Persistent config file: path, debounced atomic save, corrupt and pre-profiles backups; the schema and bytes are the core's |
 | `TranscriptStore.swift` | Per-project transcript persistence (JSON Lines): folder, append, atomic rewrite; the line format, loading and file name are the core's |
-| `MainView.swift` / `ComponentViews.swift` / `SettingsView.swift` / `MappingView.swift` | SwiftUI views |
+| `MainView.swift` | The Device first main window (DESIGN v2.72, ADR 0019): the status header, the session strip, the banners, the picture column beside the aside (Quick switches, the Last reply card, the activity feed), the prompt bar |
+| `MappingView.swift` | The button editor, always on screen: `ButtonsEditorState`, the device chips, the picture and list mode, the pad-profile line, the Selected button card with the test row |
+| `SettingsView.swift` | The five Settings drawer sections: Devices, Voice, Where Input Goes, Feedback and Plugins (with Local Listener) |
+| `SettingsDrawer.swift` | The Settings drawer: the scrim and panel, Done, the footer nav, the app menu's Settings… item (`SettingsMenuItem`) and the main window's hooks (no Settings scene) |
+| `ComponentViews.swift` | Shared SwiftUI pieces: the `Theme` tokens, cards, chips, settings rows and groups, the transcript banner |
 | `CoreBridge.swift` | Imports the Rust core (with the other `CoreBridge*.swift` files, the only files that do): launch check and the device-layer wrappers (DESIGN v2.10, v2.11) |
 | `CoreBridgeHarness.swift` | Bridge wrappers for the Claude harness: line parser, `LineBuffer`, stdin lines, argv, the `ClaudeAdapter` object (DESIGN v2.12) |
 | `CoreBridgeSession.swift` | Bridge wrappers for the session: the `Session` object and its effects, status derivation, classifier, cycles (DESIGN v2.12) |

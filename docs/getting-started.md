@@ -26,10 +26,11 @@ or [Getting started on Linux](getting-started-linux.md).
 ## Pairing a controller
 
 Pair the controller in **System Settings → Bluetooth** like any Bluetooth
-device. PowerUp's sidebar shows the same steps (with a picker for your kind
-of pad) whenever no controller is connected, and **Settings → Devices**
-always has a **Pair a new controller** row whose **Open Bluetooth
-Settings** button takes you straight to System Settings → Bluetooth.
+device. PowerUp shows the same steps above the device picture whenever no
+controller is connected, and **Settings → Devices → Controller** has them
+too (with a picker for your kind of pad), beside a **Pair a Controller**
+row whose **Open Bluetooth Settings** button takes you straight to System
+Settings → Bluetooth.
 
 - **DualSense (PS5):** hold the **PS** button and the **Create** button
   (left of the touchpad) until the light bar flashes, then click
@@ -88,7 +89,8 @@ open build/PowerUp.app
 The first time you use push-to-talk, macOS will prompt you for microphone and
 speech-recognition permission — approve both, or push-to-talk won't work.
 You'll also be asked to choose a project folder on first launch (the
-directory PowerUp runs `claude` in); use the folder picker in the toolbar.
+directory PowerUp runs `claude` in); click **Choose Project Folder…** at
+the top of the window.
 
 Once a project folder is chosen, PowerUp spawns a persistent `claude` session
 for you automatically the moment your first message is sent — typed, dictated
@@ -97,19 +99,32 @@ button. (Merely starting a dictation doesn't spawn anything.)
 
 ### What the window shows
 
-PowerUp's window is not a chat. You talk to Claude with your voice, the
-controller or the small prompt box, and it shows:
+PowerUp's window is not a chat. It is built around your device. You talk
+to Claude with your voice, the controller or the small prompt box, and it
+shows:
 
-- **the status and where input goes**, in the bar at the top: the status
-  pill, the mode chip (built-in or remote, and the target), the
-  controller, and the model, effort, permission and cost chips;
+- **the status header** at the top: the status dot and word, one line
+  with the controller, its battery and where your presses go (built-in or
+  remote, and the target), and a **device chip** for each kind of device
+  (DualSense, Xbox, Other gamepad, Keys, Media Keys). Under it the session
+  strip shows the project, model, effort, permission and cost chips;
+- a **picture of the device**: click a button on it to change what it does,
+  in the **Selected button** card beside it. **Show as list** lists every
+  control instead, and **Test buttons** shows what each press would do
+  without doing it
+  ([Buttons & controls](controls.md#changing-a-button-on-the-picture));
+- **Quick switches** for spoken replies, the light bar and haptics;
 - the **Last reply card**: Claude's newest reply, which is also read
   aloud. While Claude is writing it shows the text so far ("Replying…").
   Its **Replay** button reads the reply again, and turns into **Stop**
   while PowerUp is speaking;
 - the **Activity** feed: what each button press did and where it went,
   and any error;
-- the **prompt box** at the bottom, with the mic and Send.
+- the **prompt bar** at the bottom, with the mic, Interrupt, New Session
+  and Send;
+- **Settings** along the bottom edge: Devices, Voice, Where Input Goes,
+  Feedback and Plugins. Each opens a drawer on the right of the window;
+  ⌘, opens the last one you used, and Escape or **Done** closes it.
 
 The whole conversation (tool lines and earlier replies included) is still
 saved, one file per project; see

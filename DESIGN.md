@@ -10763,6 +10763,11 @@ The transition is 150 ms, none under reduced motion.
 4. **List mode** shows every control of the shown profile as a grid of
    rows (glyph chip and `actionName`); a row selects the control. It
    replaces macOS's `AllButtonsSheet` and the sidebar's `ControlsCard`.
+   On macOS the selected row has an accent-text 1pt outline on the accent
+   wash; in test mode a held row is tinted with a 2pt accent-text outline, and the
+   hold owner's row has the B hold-owner border (status-working, 3pt) and
+   a "Would record" label (v2.55), so a profile with no picture still
+   shows who owns the recording.
 5. **The pad-profile line and Profile menu** (`padProfileLine` /
    `padProfileRows`, v2.61 F), with the "In use" label and the menu's
    help, shown only when the slot gamepad's profile is the one on screen.
@@ -11152,7 +11157,9 @@ Windows 11; one X11 and one Wayland desktop):
 
 1. Sizes: Tauri 1100×680 and 560×420 (one column, no horizontal
    scroll), and a 1366×768 screen; macOS 1180×760 and 980×640. At 560×420
-   with a banner the scrolling area stays usable.
+   with a banner the scrolling area stays usable. macOS at 980 wide with a
+   registered device in the slot (six chips): the header falls back to the
+   status line over wrapping chips, nothing truncates past use.
 2. The palette and key states beside the canvas; the dashed no-action
    border and the focus ring gap are visible.
 3. Native controls stay readable on the dark theme: macOS pickers;
@@ -11162,8 +11169,12 @@ Windows 11; one X11 and one Wayland desktop):
    Done close it; Escape mid-composition (Japanese, Chinese IME) and in an
    open panel does not; focus is trapped and returns; VoiceOver, Narrator
    and Orca announce a dialog; reduced motion removes the slide.
-5. macOS: close the main window, then Settings… and ⌘, reopen it with the
-   drawer; the menu item fired through `sendAction` works on macOS 26.
+5. macOS (mandatory on macOS 26): close the main window, then Settings…
+   and ⌘, reopen it with the drawer, and the pad's Show Window reopens it
+   with no drawer; both the captured `openWindow` path and, on a launch
+   that never showed the window, the menu item fired through `sendAction`.
+   Type a listener port or a model cycle, press Escape (or Done, the
+   scrim, another section), reopen: the value was kept.
 6. An approval while a drawer is open: the banner shows in the drawer
    head, Allow and Deny work with the mouse and ✕/○.
 7. The light-bar stroke with a real DualSense follows the light bar, and
@@ -11177,7 +11188,10 @@ Windows 11; one X11 and one Wayland desktop):
    runs only in Devices; Where Input Goes refreshes the remote status; the
    hooks and folder rows; token Copy.
 10. CJK fallbacks on Windows and Linux; macOS `.hiddenTitleBar`: the
-    traffic lights clear the header, dragging and full screen work.
+    header shares the title-bar row (the content ignores the top safe
+    area), the traffic lights clear the status dot and sit level with the
+    header, dragging on empty header space and full screen work; View has
+    no Show Tab Bar.
 11. Windows High Contrast (a contrast theme on, CSS `forced-colors:
     active`; Tauri's `@media (forced-colors: active)` block): the window
     stays usable and every state stays visible in the system colours, in

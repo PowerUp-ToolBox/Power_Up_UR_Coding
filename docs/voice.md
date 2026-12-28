@@ -6,7 +6,9 @@ Voice settings live in **Settings → Voice**: text-to-speech on/off, voice
 picker, speaking rate, max spoken characters, and the speech-recognition
 language and on-device options. The microphone and speaker themselves are
 the Input and Output slots in **Settings → Devices**
-([below](#input-and-output-your-microphone-and-speaker)).
+([below](#input-and-output-your-microphone-and-speaker)). **Speak Claude's
+replies** is also in **Quick switches**, beside the device picture in the
+main window.
 
 You don't need a controller to use your voice: click the **mic button** next
 to the prompt box (or press **⌘D**) to start and stop dictation, and **⇧⌘D**
@@ -19,7 +21,7 @@ machine. Setup and shortcuts are in [windows-linux.md](windows-linux.md).
 ## The language you speak (speech recognition)
 
 Push-to-talk transcribes what you say **in the language selected under
-Settings → Voice → Speech Recognition** (default: English, United States).
+Settings → Voice → Listening** (default: English, United States).
 This is the single most important voice setting: if it doesn't match the
 language you're actually speaking, recognition doesn't get "a bit worse" — it
 produces gibberish or the wrong script entirely. The listening banner shows a
@@ -125,13 +127,13 @@ The details, honestly stated:
   off. On Windows and Linux its `claude` process is stopped too (on
   Windows with the `node` that npm's `claude.cmd` started).
 
-It works the same way on **Windows and Linux** (Settings → Voice → Text to
-Speech). The summary uses the same `claude` as the built-in session: the
-one in **Settings → General → Claude Binary** when that is set to a file,
-otherwise the one PowerUp finds on its own (PATH, the native installer or
-npm's `claude.cmd`). It runs `claude -p` in your temp folder, never in your
-project, and gives up after 30 seconds. To use a different model than
-Haiku, set `summaryModel` in the config file
+It works the same way on **Windows and Linux** (Settings → Voice → Reading
+Replies Aloud). The summary uses the same `claude` as the built-in session:
+the one in **Settings → Where Input Goes → Starting Settings → Claude
+Binary** when that is set to a file, otherwise the one PowerUp finds on its
+own (PATH, the native installer or npm's `claude.cmd`). It runs `claude -p`
+in your temp folder, never in your project, and gives up after 30 seconds.
+To use a different model than Haiku, set `summaryModel` in the config file
 ([configuration](configuration.md)).
 
 ## Getting a better voice
@@ -141,29 +143,29 @@ robotic. For much clearer text-to-speech, open **Settings → Voice** and
 click **Open Voice Settings** — this jumps straight to **System Settings →
 Accessibility → Spoken Content → System Voice → Manage Voices…**, where you
 can download any **Enhanced** or **Premium** quality voice. Once it's
-downloaded, pick it from the Voice picker in PowerUp's Voice tab. The picker
-lists real voices in every installed language (no novelty voices like Zarvox,
-no legacy "compact" voices), labelled with their language and quality — for
-example `Tingting (zh-CN) · Default`.
+downloaded, pick it from the Voice picker in PowerUp's Settings → Voice. The
+picker lists real voices in every installed language (no novelty voices like
+Zarvox, no legacy "compact" voices), labelled with their language and
+quality — for example `Tingting (zh-CN) · Default`.
 
 ## How much of a reply is read aloud
 
-The "Max spoken characters" stepper in the Voice tab caps how much of a long
-reply is spoken (the rest is truncated at a sentence boundary with a spoken
-"reply truncated" note). It can be set all the way down to **0**, which means
-*no limit* — Claude's full reply is read aloud instead of being truncated.
-The limit counts characters as you see them (an emoji or an accented letter
-is one), after markdown is removed, and a cut is never made inside one. A
-sentence may end with `.`, `!`, `?`, `…` or the full-width `。`, `！` and
-`？`; with none in range the reply is cut at the limit. A Chinese reply ends
-with "……回复已截断。" instead of the English note. Spoken summaries are never
-cut.
+The "Max spoken characters" stepper in Settings → Voice caps how much of a
+long reply is spoken (the rest is truncated at a sentence boundary with a
+spoken "reply truncated" note). It can be set all the way down to **0**,
+which means *no limit* — Claude's full reply is read aloud instead of being
+truncated. The limit counts characters as you see them (an emoji or an
+accented letter is one), after markdown is removed, and a cut is never made
+inside one. A sentence may end with `.`, `!`, `?`, `…` or the full-width
+`。`, `！` and `？`; with none in range the reply is cut at the limit. A
+Chinese reply ends with "……回复已截断。" instead of the English note. Spoken
+summaries are never cut.
 
 ## Input and Output: your microphone and speaker
 
 PowerUp listens on one microphone, the **Input** slot, and speaks through
-one speaker, the **Output** slot. Both sit in **Settings → Devices**, next to
-the **Controller** slot (see
+one speaker, the **Output** slot. Both sit in **Settings → Devices →
+Microphone and Speaker**, next to the **Controller** slot (see
 [Buttons & controls](controls.md#one-controller-one-microphone-one-speaker)).
 By default Input is the system-default microphone and Output the
 system-default output. Pin either one to a specific audio device — dictate
@@ -187,9 +189,10 @@ returns.
 Under the Input picker, a **level meter** moves as you speak, so you can
 see that PowerUp hears the microphone you picked before you dictate.
 
-- It runs only while **Settings → Devices** is on screen. Switch tabs,
-  close Settings, or minimize or hide the window and it stops. While it runs, your
-  system's microphone-in-use indicator shows (the orange dot on a Mac).
+- It runs only while the **Settings → Devices** drawer is open. Open another
+  drawer, close it, or minimize or hide the window and it stops. While it
+  runs, your system's microphone-in-use indicator shows (the orange dot on a
+  Mac).
 - It only measures how loud the sound is. Each moment of audio becomes
   one number for the bar and is then dropped: nothing is recorded,
   transcribed, kept or sent.

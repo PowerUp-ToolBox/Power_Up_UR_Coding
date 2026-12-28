@@ -30,6 +30,17 @@ final class KeyboardCommandTests: XCTestCase {
         XCTAssertNil(command(",", [.command, .shift]))
     }
 
+    /// Escape closes the settings drawer (DESIGN v2.72 F.5); with any
+    /// modifier it is not ours. Whether the monitor takes it is
+    /// `AppState.shouldConsume`'s (AppStateSettingsDrawerTests).
+    func testCloseSettingsIsPlainEscape() {
+        XCTAssertEqual(command("\u{1b}", []), .closeSettings)
+        XCTAssertEqual(command("\u{1b}", [.capsLock]), .closeSettings)
+        XCTAssertNil(command("\u{1b}", [.command]))
+        XCTAssertNil(command("\u{1b}", [.shift]))
+        XCTAssertNil(command("\u{1b}", [.option]))
+    }
+
     func testSendDraftIsCommandReturnAndKeypadEnter() {
         XCTAssertEqual(command("\r", [.command]), .sendDraft)
         XCTAssertEqual(command("\u{3}", [.command]), .sendDraft)

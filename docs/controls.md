@@ -5,8 +5,8 @@
 ## Default button mapping
 
 PowerUp knows three kinds of controller and picks one by itself when a pad
-connects (Settings → Buttons has a tab for each, and every kind keeps its own
-mapping):
+connects (each has a device chip at the top of the main window, and every
+kind keeps its own mapping):
 
 - **DualSense** — the PS5 controller (a PS4 DualShock 4 uses the same
   layout).
@@ -85,21 +85,27 @@ Own an Xbox pad or another controller? The
 [community testing checklist](community-testing.md) takes ten minutes and
 is how these layouts get checked on real hardware.
 
-Every mapping is fully customizable from **Settings → Buttons**, including
-retargeting the built-in actions or attaching your own custom prompts.
-"Reset to Defaults" restores that tab's table at any time and leaves the
-other kinds of controller alone.
+Every mapping is fully customizable from the **button editor** in the main
+window, including retargeting the built-in actions or attaching your own
+custom prompts. "Reset to Defaults" restores the shown device's table at any
+time and leaves the other kinds of controller alone.
 
 ### Changing a button on the picture
 
-Settings → Buttons opens on a **picture** of the device: plain shapes for
-the body and one for every control, labelled ✕, L2, F13 and so on. Click a
-control (or Tab to it and press Space) and its action menu appears beside
-the picture. Hover a control to see what it does now.
+The main window is built around a **picture** of the device: plain shapes
+for the body and one for every control, labelled ✕, L2, F13 and so on. The
+**device chips** at the top of the window (DualSense, Xbox, Other gamepad,
+Keys, Media Keys, and any device of your own) pick which picture is shown;
+they never change which controller is in use. The chip of the controller
+in use says "In use" and carries its battery. Click a control (or Tab to it
+and press Space) and the **Selected button** card beside the picture shows
+its name and its **What it does** menu, with a line under it that says what
+the action does in the current control mode. Hover a control to see what
+it does now. A control with no action has a dashed outline.
 
 - **Send Prompt…** shows the prompt box, filled with "Continue" if the
   button had no prompt before, and two helpers:
-  - **Start from…** fills the box with a ready prompt: "Continue", or one
+  - **Start from** fills the box with a ready prompt: "Continue", or one
     of the d-pad's defaults ("Run the tests and report the results" and so
     on). Edit it afterwards if you like.
   - **Send now** sends the prompt right away, exactly as pressing the
@@ -112,13 +118,19 @@ the picture. Hover a control to see what it does now.
   with VoiceOver or Narrator. **Show picture** switches back.
 - A device without a picture always uses the list. That covers devices
   that registered over the protocol and profile files.
+- With the pedal and macro keys or the media keys turned off, the Keys or
+  Media Keys picture says so above it, with a **Turn On** button.
 
 Edits save the moment you make them, in either view.
 
+Beside the Selected button card, **Quick switches** turn spoken replies,
+the light bar and haptics on and off, and **Presses go to** names where
+your presses go now; click it to open **Settings → Where Input Goes**.
+
 ### Testing your buttons
 
-Turn on **Test buttons** (under the tabs in Settings → Buttons) to see what
-each control does before you rely on it. While it's on:
+Turn on **Test buttons** (in the Selected button card) to see what each
+control does before you rely on it. While it's on:
 
 - **Nothing is sent.** Presses don't reach Claude, nothing records, the pad
   doesn't rumble and nothing is added to the transcript file. **Send now**
@@ -130,21 +142,21 @@ each control does before you rely on it. While it's on:
   nothing sent", "Would run Approve (Yes)", "Has no job yet" and so on.
   The control that would own the recording is ringed (macOS adds a
   **Would record** badge in the list).
-- Pedals and macro keys (F13–F24) light the Keys tab; on macOS the media
-  keys light the Media Keys tab.
+- Pedals and macro keys (F13–F24) light the Keys picture; on macOS the
+  media keys light the Media Keys picture.
 
 It can't be turned on while you're recording ("Finish the recording
-first."). It turns off by itself when you switch to another Settings tab,
-close Settings, or the window goes out of sight (minimized, hidden or
+first."). It turns off by itself when you open a Settings drawer, switch
+to another app, or the window goes out of sight (minimized, hidden or
 closed to the tray), so your controller never stays silent without you
 seeing why. The mic button and the ⌘D/Ctrl+D shortcuts keep working while
 it's on; only button presses are tested.
 
 ### Seeing what a press did
 
-The **Activity** feed in the main window, under the Last reply card and
-always open (on every system), lists the last 20 presses, newest first,
-each as *control · action → what happened*:
+The **Activity** feed in the main window, beside the picture under the Last
+reply card and always open (on every system), lists the last 20 presses,
+newest first, each as *control · action → what happened*:
 
 - `R2 Trigger · Talk → sent "Run the tests" to Claude Code`
 - `L2 Trigger · Dictate → put "fix the flaky test" in the prompt box`
@@ -187,22 +199,21 @@ press Enter. Any other kind of link (a file, an e-mail address, a custom
 app's link) shows its address when you hover over it and does nothing,
 so a reply can never open something on your computer.
 
-The **All Buttons…** button under the
-Controls card (left sidebar) opens a full cheat-sheet sheet listing every
-button of the controller in use and whatever each one is currently mapped to — handy when you've customized things and forgotten
-what's where.
+**Show as list** under the picture lists every control of the shown device
+and whatever each one is currently mapped to — handy when you've customized
+things and forgotten what's where.
 
 > **A note on the PS button.** It ships unmapped by default, so this mostly
 > doesn't come up — but if you do map something to it, depending on your macOS
 > version and setup the PS/home button can be grabbed by the system (it may
 > open the Game Overlay or do nothing at all) before PowerUp ever sees it. If
 > your mapping doesn't fire, that's why — just remap the action to any other
-> free button in **Settings → Buttons**.
+> free button on the picture in the main window.
 
 > **Upgrading from an older PowerUp?** Your saved `config.json` keeps
 > whatever mapping you already had — L1/L2/L3/R3/Touchpad/PS will stay
-> wherever you left them until you press **Reset to Defaults** in
-> **Settings → Buttons**. Nothing changes underfoot automatically.
+> wherever you left them until you press **Reset to Defaults** in the
+> **Selected button** card. Nothing changes underfoot automatically.
 
 ## The three core controls
 
@@ -291,13 +302,14 @@ With two paired (say one on the desk and one on the couch), pick one in the
   interrupts you. The menu marks the one in use with "— in use".
 - If the pinned controller is switched off, the menu shows it as "— not
   connected" and **no** controller responds until it comes back; PowerUp
-  shows "No Controller", and if another controller is on, the sidebar names
-  the one it is waiting for instead of showing the pairing steps. It takes
-  the slot back by itself when it reconnects, so pinning is a one-time
-  choice. Pick **Automatic** to use whichever controller is on instead.
-- Changing the Controller slot (in Settings, or because the controller in
-  use disconnected) while you are holding a voice button stops that
-  recording, just as switching the controller off mid-hold does.
+  shows "No Controller", and if another controller is on, the note above the
+  picture names the one it is waiting for instead of showing the pairing
+  steps. It takes the slot back by itself when it reconnects, so pinning is
+  a one-time choice. Pick **Automatic** to use whichever controller is on
+  instead.
+- Changing the Controller slot (in Settings → Devices, or because the
+  controller in use disconnected) while you are holding a voice button stops
+  that recording, just as switching the controller off mid-hold does.
 
 Your keyboard, the mouse and the on-screen mic button are not devices in a
 slot: they keep working whatever the Controller slot holds, even when it is
@@ -344,9 +356,9 @@ review → send loop works without one:
   a new session.
 
 A click of the mic (or ⌘D / ⇧⌘D) while *anything* is recording — including a
-capture started from a controller hold — stops that recording. The keyboard
-shortcuts live in the sidebar's **Keyboard** card too, so you never have to
-remember them.
+capture started from a controller hold — stops that recording. The prompt
+box's placeholder, the mic button's tooltip and the menus show the
+shortcuts too, so you never have to remember them.
 
 Tool permission prompts are covered as well: the banner that appears when the
 agent asks to run something has **Allow** and **Deny** buttons you can click —
@@ -371,9 +383,9 @@ Macro Keys**. It is off by default.
 | F18 | Stop speaking |
 | F19, F20 | nothing |
 
-Change these in **Settings → Buttons → Keys**. Most pedal makers' apps can
-be set to send F13–F20. The Keys picture shows F13–F20 on macOS and
-F13–F24 on Windows and Linux.
+Change these by picking the **Keys** chip at the top of the main window.
+Most pedal makers' apps can be set to send F13–F20. The Keys picture shows
+F13–F20 on macOS and F13–F24 on Windows and Linux.
 
 - **It works while any app is in front.** PowerUp only *listens* for these
   keys; they still reach the app in front. Your ⌘ shortcuts are unchanged,
@@ -399,8 +411,8 @@ The keyboard's media keys can be PowerUp buttons too:
 - mute
 
 Turn them on in **Settings → Devices → Media Keys**. They are off by
-default. Give a key an action in **Settings → Buttons → Media Keys**: every
-key starts at *Nothing*.
+default. Give a key an action by picking the **Media Keys** chip at the top
+of the main window: every key starts at *Nothing*.
 
 **A media key you give an action is taken from every other app.** If
 play/pause starts a recording, it no longer plays or pauses your music.
@@ -410,15 +422,16 @@ pressed with ⌘, ⌃ or ⌥. Turn the switch off to give the keys back.
 Taking a key from other apps needs **Accessibility** access. It is the same
 access Remote Control uses, asked for with the same **Grant Access** button.
 
-On **Windows and Linux** it is the same switch and the same Buttons tab:
+On **Windows and Linux** it is the same switch and the same Media Keys
+chip:
 
 - There is no access to grant. Each key you give an action is registered as
   a system hotkey while the switch is on, and let go again when you set it
   back to *None* (the macOS app says *Nothing*) or turn the switch off.
 - On Linux this works on X11 only. Wayland desktops, even with the Global
   Shortcuts portal, don't let an app take only the keys you mapped, so the
-  switch is off and says why, and Buttons → Media Keys says
-  "Unavailable".
+  switch is off and says why, and the Media Keys chip says
+  "Unavailable here".
 - Your desktop may already keep a key (GNOME's and KDE's media keys on
   X11). Then Settings → Devices → Media Keys says "Your desktop or another
   app keeps Play/Pause", and the key keeps its usual job. Free it in the
@@ -434,8 +447,8 @@ A device PowerUp doesn't know can get its own names, glyphs and default
 layout from a profile file you write. See [Device profile files](profiles.md).
 
 When a profile file matches a gamepad, its controls and layout replace the
-built-in table above for that gamepad, and Settings → Buttons says so
-("Uses: <profile> — Matched <file> by …"). Its **Profile for this
+built-in table above for that gamepad, and the line under its picture says
+so ("Uses: <profile> — Matched <file> by …"). Its **Profile for this
 controller** menu picks a profile by hand, or goes back to the built-in one.
 See [Which profile a controller uses](profiles.md#which-profile-a-controller-uses).
 
@@ -445,28 +458,29 @@ Three actions step through a value instead of sending a fixed message —
 handy for changing how Claude behaves mid-session without touching a
 keyboard:
 
-- **Cycle Model** — advances `Model Cycle` (Settings → General, default
-  `sonnet, opus, haiku, fable`) to the next alias and applies it to the
-  *running* session immediately, no restart needed.
-- **Cycle Effort** — advances through `low → medium → high → xhigh →
-  ultra → low…`. **Ultra** is more than a level: it runs Claude Code at
-  maximum effort *and* asks it to orchestrate dynamic multi-agent workflows
-  on substantial tasks (your prompts carry the `ultracode` keyword) — expect
-  deeper, slower, costlier turns. Built-in Claude Code only; ACP harnesses
-  have no effort setting. The `default` setting (which simply omits the `--effort` flag) is
-  not part of the cycle — it's only reachable from **Settings → General →
-  Effort**. Unlike model and permission mode, effort has no live
+- **Cycle Model** — advances `Model Cycle` (Settings → Where Input Goes →
+  Starting Settings, default `sonnet, opus, haiku, fable`) to the next alias
+  and applies it to the *running* session immediately, no restart needed.
+- **Cycle Effort** — advances through
+  `low → medium → high → xhigh → ultra → low…`. **Ultra** is more than a
+  level: it runs Claude Code at maximum effort *and* asks it to orchestrate
+  dynamic multi-agent workflows on substantial tasks (your prompts carry the
+  `ultracode` keyword) — expect deeper, slower, costlier turns. Built-in
+  Claude Code only; ACP harnesses have no effort setting. The `default`
+  setting (which simply omits the `--effort` flag) is not part of the cycle
+  — it's only reachable from **Settings → Where Input Goes → Starting
+  Settings → Effort**. Unlike model and permission mode, effort has no live
   switch: PowerUp restarts the `claude` process with `--effort` and
   `--resume <sessionID>`, so **the conversation is preserved** — you just
   get a brief pause while the session comes back up. If Claude is mid-turn
   when you cycle effort, PowerUp waits for the turn to finish first, then
   restarts.
-- **Cycle Project** *(unmapped by default — assign it in Settings → Buttons)*
-  — steps through your recent project folders. **Each folder is its own
-  conversation**: its transcript file swaps in and its own session resumes,
-  so you can bounce between several pieces of work from the pad. Folders join
-  the recent list whenever you pick them with the folder picker (kept in
-  Settings → General → Project, up to 8).
+- **Cycle Project** *(unmapped by default — assign it on the picture in the
+  main window)* — steps through your recent project folders. **Each folder
+  is its own conversation**: its transcript file swaps in and its own
+  session resumes, so you can bounce between several pieces of work from the
+  pad. Folders join the recent list whenever you pick them with the folder
+  picker (kept in Settings → Where Input Goes → Project, up to 8).
 - **Cycle Session Focus** *(unmapped by default; Remote Control mode)* — when
   several Claude sessions are running (cmux workspaces, background agents),
   every reply is spoken by default. Focus steps through **All → each active
@@ -474,24 +488,24 @@ keyboard:
   drives the amber light and fills the Last reply card — everything else
   still logs (folder-prefixed) in the transcript file, and its "finished"
   shows in the Activity feed. The focused folder shows as an amber chip in
-  the top bar.
+  the session strip under the status header.
 - **Cycle Permission Mode** — advances through `acceptEdits → plan →
   default → acceptEdits…` and applies live. `bypassPermissions` is
   deliberately left out of this cycle — a stray button press should never
   silently escalate to auto-approving everything; switch to it explicitly
-  in Settings → General if you want it.
+  in Settings → Where Input Goes → Starting Settings if you want it.
 
 Each cycle announces what changed as a spoken phrase (e.g. "Effort: high")
 when TTS is on, and always logs a note in the transcript file. The current
 model, effort, and permission mode are also shown live as capsule chips in
-the **top info bar** — the strip across the top of the window, above the
-Last reply card, that also shows the controller's name and battery (on
-Windows an Xbox pad shows one of four steps, or "Wired" on a cable; on
-Linux a pad shows its battery when its driver reports one; a pad that
-reports none shows "--%") and the session status pill — so a controller-driven change is visible at a glance
-and updates the instant it happens. If the CLI rejects a change, PowerUp
-reverts the setting and shows the error in the Activity feed rather than
-leaving the app and the session out of sync.
+the **session strip** under the status header at the top of the window.
+The header above it shows the status word and a line with the controller's
+name and battery (on Windows an Xbox pad shows one of four steps, or "Wired"
+on a cable; on Linux a pad shows its battery when its driver reports one; a
+pad that reports none shows "--%" on its chip) — so a controller-driven
+change is visible at a glance and updates the instant it happens. If the CLI rejects a
+change, PowerUp reverts the setting and shows the error in the Activity feed
+rather than leaving the app and the session out of sync.
 
 ## Interrupting Claude
 

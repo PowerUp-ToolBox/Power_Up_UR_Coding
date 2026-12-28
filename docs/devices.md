@@ -14,8 +14,12 @@ ignored, not merged.
 | Slot | What fills it | Where you pick it |
 |---|---|---|
 | **Controller** | The device whose controls fire actions: a gamepad, a foot pedal, a macro pad, a script | Settings → Devices → Controller (Automatic, or a pinned device) |
-| **Input** | The microphone | Settings → Devices |
-| **Output** | The speaker | Settings → Devices |
+| **Input** | The microphone | Settings → Devices → Microphone and Speaker |
+| **Output** | The speaker | Settings → Devices → Microphone and Speaker |
+
+The device chips at the top of the main window only pick which device's
+picture you edit; they never change the Controller slot. The chip of the
+controller in use says "In use".
 
 Your Mac's own keyboard and mouse sit outside the slots and always work. The
 F13–F20 keys and the media keys can work alongside the Controller. See
@@ -66,10 +70,11 @@ type.
 
 #### Picking a controller's profile by hand
 
-**Settings → Buttons** shows, for the controller in use, which profile it
-has and why: "Uses: Acme Pad — Matched acme-pad.json by name "8BitDo*"",
-"Picked by hand" or "Built in for this kind of controller". The **Profile
-for this controller** menu beside it overrides that:
+The line under the picture in the main window shows, for the controller in
+use, which profile it has and why: "Uses: Acme Pad — Matched acme-pad.json
+by name "8BitDo*"", "Picked by hand" or "Built in for this kind of
+controller". The **Profile for this controller** menu beside it overrides
+that:
 
 - **Automatic** (the default) uses a matching file, else the built-in
   profile.
@@ -94,15 +99,15 @@ the presses and releases of its controls.
 python3 docs/examples/fake-pedal.py <listener token> [port]
 ```
 
-The token is in **Settings → Remote → Read-back**, with a Copy button. The
-script works the same on macOS, Windows and Linux.
+The token is in **Settings → Plugins → Local Listener**, with a Copy button.
+The script works the same on macOS, Windows and Linux.
 
 - **You stay in charge.** The device joins the Controller menu, but PowerUp
   uses it only once you pick it there. It can't start the microphone until you
   turn on **May start the microphone** for it in **Settings → Devices →
   Registered Devices** (on a Mac also in Settings → Plugins). Its other
   buttons work without that, since they do no more than their actions.
-- **Registered Devices lists it.** The section shows each connected device,
+- **Registered Devices lists it.** The group shows each connected device,
   then each one you allowed that isn't connected now. **Remove** on one that
   isn't connected takes its permission back, so the row goes away. To stop a
   connected one, quit its script or pick another controller.

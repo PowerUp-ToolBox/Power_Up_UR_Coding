@@ -63,20 +63,21 @@ the machine.
    ```
    `~/.local/bin` is on Ubuntu's PATH from your next login (or run
    `source ~/.profile` and start PowerUp from that terminal).
-2. In PowerUp, open **Settings** (the ⚙ button, or Ctrl+,) → **Voice**,
+2. In PowerUp, click **Voice** under **Settings** at the bottom of the
+   window (Ctrl+, opens the last Settings drawer you used),
    and choose **Download** next to a model: `base` (about 150 MB) is
    quicker, `small` (about 490 MB) hears better.
 
 ## Pairing a controller
 
-Open **Settings → Bluetooth**, turn it on, and put the pad in pairing
-mode. The Devices tab in PowerUp's Settings shows the same steps whenever
-no controller is connected, and always has a **Pair a new controller**
-row. Its **Open Bluetooth Settings** button opens your desktop's Bluetooth
-panel: GNOME's or COSMIC's Settings, KDE's System Settings, or blueman,
-your own desktop's first. When none of them is installed the button is
-off, and `bluetoothctl` (then `scan on`, `pair`, `connect`) does the same
-in a terminal.
+Open **Settings → Bluetooth**, turn it on, and put the pad in pairing mode.
+PowerUp shows the same steps above the picture whenever no controller is
+connected, and PowerUp's **Settings → Devices** always has a **Pair a
+Controller** row. Its **Open Bluetooth Settings** button opens your
+desktop's Bluetooth panel: GNOME's or COSMIC's Settings, KDE's System
+Settings, or blueman, your own desktop's first. When none of them is
+installed the button is off, and `bluetoothctl` (then `scan on`, `pair`,
+`connect`) does the same in a terminal.
 
 - **DualSense (PS5):** hold **PS** and **Create** (left of the touchpad)
   until the light bar flashes, then pick "Wireless Controller". A USB-C
@@ -87,16 +88,18 @@ in a terminal.
 
 ## First run
 
-1. In the bar at the top of the window, paste the full path of your
-   project folder (for example `/home/you/code/my-app`) and choose **Use
-   This Folder**. Claude Code starts there.
+1. Click **Choose Project Folder…** at the top of the window and pick
+   your project folder, or paste its full path (for example
+   `/home/you/code/my-app`) into the project card beside the picture and
+   choose **Use This Folder**. Claude Code starts there.
 2. **The hands-free loop.** Hold **R2** (RT on an Xbox pad) and say "List
-   the files in this project". Let go: what you said is sent, and the
-   reply is read aloud and shown on the **Last reply** card. Press
-   **Triangle** (Y) to stop the voice, and **Cross** (A) to approve when
-   Claude asks. The **Activity** feed under the card says what each press
-   did. The window is not a chat; the whole conversation is saved per
-   project ([Configuration](configuration.md#transcript-history)).
+   the files in this project". Let go: what you said is sent, and the reply
+   is read aloud and shown on the **Last reply** card. Press **Triangle**
+   (Y) to stop the voice, and **Cross** (A) to approve when Claude asks. The
+   **Activity** feed under the card says what each press did, and clicking a
+   button on the picture changes what it does. The window is not a chat; the
+   whole conversation is saved per project
+   ([Configuration](configuration.md#transcript-history)).
 3. No controller? **Ctrl+Shift+D** starts and stops the same loop from the
    keyboard.
 

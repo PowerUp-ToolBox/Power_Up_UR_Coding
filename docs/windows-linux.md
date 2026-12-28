@@ -5,8 +5,11 @@ AppImage and deb ([Installing a release](#installing-a-release)). To set
 one up from scratch, follow [Getting started on Windows](getting-started-windows.md)
 or [on Linux](getting-started-linux.md). This page says what works on each
 system and how to build it yourself. The
-[parity table](parity.md) matches every macOS screen with its counterpart
-here, and is the checklist to run before a release.
+[parity table](parity.md) matches every part of the macOS window with its
+counterpart here, and is the checklist to run before a release. Both apps
+have the same Device first window (ADR 0019): a status header with the
+device chips, the device picture with the Selected button card, the prompt
+bar, and Settings as drawers opened from the bottom of the window.
 
 ## What works today
 
@@ -29,31 +32,41 @@ here, and is the checklist to run before a release.
   it on): a fast model writes a one-to-two-sentence summary through your
   `claude` login, and that is spoken instead; Replay reads the full reply
   ([Spoken summaries](voice.md#spoken-summaries--hear-the-conclusion-not-the-essay)).
-- Settings (the ⚙ button or Ctrl+,): General, Devices, Voice, Buttons,
-  Feedback and Remote. Buttons changes what each control of a DualSense,
-  an Xbox pad or another gamepad does; each kind keeps its own layout, and
-  **Reset to Defaults** brings back the built-in one. Buttons shows a
-  picture of the pad: click a control to change it, or use **Show as
-  list**. **Test buttons** lights each control you press and says what it
-  would do, without sending anything; it turns off when you leave the tab
-  or the window. Pairing steps for
-  each kind of pad are there and in Devices.
+- The button editor, always on screen: a picture of the pad with a device
+  chip for each kind at the top of the window (picking a chip changes only
+  the picture, never the controller in use). Click a control to change
+  what it does in the **Selected button** card, or use **Show as list**.
+  Each kind keeps its own layout, and **Reset to Defaults** brings back the
+  built-in one. **Test buttons** lights each control you press and says
+  what it would do, without sending anything; it turns off when you open a
+  Settings drawer, switch to another window, or hide the window. Pairing
+  steps for each kind of pad are above the picture while no controller is
+  connected, and in Settings → Devices. **Quick switches** beside it turn
+  spoken replies, the light bar and haptics on and off.
+- Settings, along the bottom of the window (or Ctrl+,, which opens the last
+  one you used): Devices, Voice, Where Input Goes, Feedback and Plugins.
+  Each opens a drawer on the right; Escape, **Done** or a click beside it
+  closes it.
 - Settings → Devices checks your devices: a level meter under Input moves
-  as you speak (it runs only while the tab is on screen and keeps no
+  as you speak (it runs only while the drawer is open and keeps no
   audio), **Play Test Sound** speaks through the Output speaker you pick
   (Windows: SAPI's speakers; Linux: your PulseAudio or PipeWire ones), and
-  **Pair a new controller** opens the system's Bluetooth settings.
+  **Pair a Controller** opens the system's Bluetooth settings.
 - Pressing the other talk trigger while you hold one cancels the recording:
-  nothing is sent, a short notice says so, and the pad buzzes twice. You can choose the project folder there or with **Choose…**, and
-  download a speech model from Settings → Voice.
-- The header: the mode, controller, status, model, effort, permission-mode
-  and cost chips, as in the macOS app (the cost chip hides when the agent
-  reports no cost).
+  nothing is sent, a short notice says so, and the pad buzzes twice.
+- You can choose the project folder with the project chip at the top of
+  the window (or **Choose…** in the project card while none is chosen),
+  and download a speech model from Settings → Voice.
+- The status header: the status, one line with the controller, its
+  battery and where presses go, and under it the project, focus, model,
+  effort, permission-mode and cost chips, as in the macOS app (the cost
+  chip hides when the agent reports no cost).
 - The Last reply card with inline formatting (bold, italics, `code`,
   links). A web link (`http` or `https`) opens in your default browser
   when you click it; any other link only shows its address when you hover
   over it. On Linux this needs `xdg-open` or `gio`, which every desktop has.
-- The controller chip's battery gauge. A DualSense shows its percent and
+- The battery gauge on the in-use controller's device chip (the status
+  line says the same in words). A DualSense shows its percent and
   a bolt while it charges. On Windows an Xbox pad shows one of four steps
   (10, 30, 65 or 100%, which is all XInput reports, and never a bolt), or
   "Wired" when it is plugged in by cable; an Xbox One or Series pad on USB
@@ -66,9 +79,11 @@ here, and is the checklist to run before a release.
   (Approve) allows it, pressed twice for a destructive request. ○ is
   Interrupt by default: it cancels the request and the agent's whole turn
   rather than denying just that tool. To deny one request and let the agent
-  carry on, click Deny, or map a button to Reject in Settings → Buttons.
+  carry on, click Deny, or map a button to Reject on the picture. While a
+  Settings drawer is open the banner shows at the top of the drawer.
   Claude Code asks in its reply instead.
-- The Activity feed under the Last reply card, always open: the last 20
+- The Activity feed beside the picture, under the Last reply card, always
+  open: the last 20
   controller and key presses, what each did and where it went ("D-Pad Up ·
   Send prompt → sent … to Claude Code", "PS Button · has no job yet"), and
   in amber any error no press caused. It is kept only while PowerUp runs.
@@ -82,11 +97,12 @@ here, and is the checklist to run before a release.
   Pedals and Macro Keys). They are off until you turn them on, because
   while they are on PowerUp takes those keys from every other app, even in
   the background. They work beside the controller in use; set what each
-  key does in Settings → Buttons → Keys (F13 holds to talk by default).
+  key does by picking the Keys chip at the top of the window (F13 holds to
+  talk by default).
 - Media keys (play/pause, next and previous track, volume up and down,
   mute) on Windows and on X11 (Settings → Devices → Media Keys, off until
-  you turn it on). Only a key you give an action in Settings → Buttons →
-  Media Keys is taken from other apps; the others keep playing music and
+  you turn it on). Only a key you give an action on the Media Keys
+  picture is taken from other apps; the others keep playing music and
   changing the volume. On Windows a mapped volume key no longer shows the
   volume overlay. Your desktop may already keep some of these keys (GNOME
   and KDE on X11 often do): Settings → Devices names them, and you free
@@ -96,9 +112,9 @@ here, and is the checklist to run before a release.
   `%APPDATA%\PowerUp\Profiles\` on Windows or
   `~/.config/PowerUp/Profiles/` on Linux (`$XDG_CONFIG_HOME/PowerUp/Profiles/`
   when it is set). Settings → Plugins lists them, with the error of any
-  that didn't load, and has Show Folder and Rescan; each gets a tab in
-  Settings → Buttons. A file whose `match` holds for a connected pad, and
-  whose controls name their `element`s, drives that pad; Settings → Buttons
+  that didn't load, and has Show Folder and Rescan; each gets a device
+  chip. A file whose `match` holds for a connected pad, and whose controls
+  name their `element`s, drives that pad; the line under the pad's picture
   says which profile the pad uses and why, and picks one by hand
   ([Which profile a controller uses](profiles.md#which-profile-a-controller-uses)).
   Linux reports a pad's vendor and product ids; on Windows only a DualSense
@@ -106,12 +122,14 @@ here, and is the checklist to run before a release.
 - Chinese, Japanese and Korean input: input methods compose in the prompt
   box, and Enter picks a candidate rather than sending.
 - Remote Control: your words and buttons go into a Claude Code session you
-  run yourself, in cmux or a terminal window (Settings → Remote). On Windows
-  PowerUp types with SendInput; on Linux the table below says how.
+  run yourself, in cmux or a terminal window (Settings → Where Input Goes).
+  On Windows PowerUp types with SendInput; on Linux the table below says
+  how.
 - Read-back for Remote Control: with **Install Claude Code Hooks** in
-  Settings → Remote → Read-back, the light bar follows the remote session,
-  its replies are spoken, and the focus chip shows a focused session. The
-  button edits your Claude Code settings file after backing it up
+  Settings → Where Input Goes → Claude Code Hooks, the light bar follows the
+  remote session, its replies are spoken, and the focus chip shows a
+  focused session. The button edits your Claude Code settings file after
+  backing it up
   ([Read-back on Windows and Linux](remote-control.md#read-back-on-windows-and-linux)).
   If you start Claude Code with `CLAUDE_CONFIG_DIR`, choose the same
   **Claude Code settings folder** there first
@@ -122,13 +140,14 @@ here, and is the checklist to run before a release.
   moving it means installing the hooks again.
 
 - Protocol clients ([protocol](protocol.md)): a script that says hello with
-  the listener token (Settings → Remote → Read-back) sends intents and hears
-  the status, the session and the transcript, as on a Mac. A device it
+  the listener token (Settings → Plugins → Local Listener) sends intents and
+  hears the status, the session and the transcript, as on a Mac. A device it
   registers joins the Controller menu, does nothing until you pick it, and
   can't start the microphone until you allow it in Settings → Devices →
-  Registered Devices ([A script that registers a device](devices.md#a-script-that-registers-a-device)).
+  Registered Devices
+  ([A script that registers a device](devices.md#a-script-that-registers-a-device)).
 
-- ACP agents (Settings → General → Harness → ACP agent): opencode, the
+- ACP agents (Settings → Where Input Goes → Harness → ACP agent): opencode, the
   Claude Code and Codex bridges through `npx`, or a custom command, as on a
   Mac. Where PowerUp looks for them, and what it does to their PATH, is in
   [Harnesses on Windows and Linux](harnesses.md#windows-and-linux).
@@ -171,18 +190,19 @@ The "Typing into other apps" column is what Remote Control's typing target
 kinds need. **Whatever is in front** works wherever the column says yes or
 "after"; **A window or program** works only on X11, because Wayland can't
 bring another app's window forward; **cmux** works on every row once cmux
-is installed. Settings → Remote marks each kind the same way.
+is installed. Settings → Where Input Goes marks each kind the same way.
 
 - **GNOME and KDE.** PowerUp types through the Remote Desktop portal. Your
   desktop asks you to allow it the first time, and PowerUp keeps the
   permission for later runs where the desktop allows. The F13–F24 keys go
   through the Global Shortcuts portal, which shows its own dialog to
   confirm them.
-- **Sway and other wlroots desktops.** Settings → Remote says typing is
-  unsupported here, and offers **Use cmux** in one click.
+- **Sway and other wlroots desktops.** Settings → Where Input Goes says
+  typing is unsupported here, and offers **Use cmux** in one click.
 - **The virtual keyboard (uinput).** A fallback for desktops without the
   portal. It is off unless you install its udev rule and turn it on in
-  Settings → Remote, because while it is on any program you run could type
+  Settings → Where Input Goes → On This Desktop, because while it is on any
+  program you run could type
   into every window. It can type only English (US) letters, digits and
   punctuation.
 - **Bringing a window forward.** On Wayland, PowerUp can't bring another
@@ -259,8 +279,10 @@ These are the macOS app's shortcuts, with Ctrl in place of ⌘:
 | Ctrl+Shift+D | Talk to Claude: press to start, press again to stop, and what you said is sent at once. |
 | Ctrl+Enter (or Enter) | Send the prompt box. |
 | Ctrl+N | Start a new session. |
-| Ctrl+, | Open Settings. |
+| Ctrl+, | Open Settings: the drawer you used last (Devices the first time). |
+| Escape | Close the Settings drawer (not while an input method is composing). |
 
+The mic's tooltip names Ctrl+D and the New Session button's names Ctrl+N.
 Clicking the mic is the same as Ctrl+D. Pressing either shortcut, or the
 mic, while a recording runs stops it.
 
