@@ -683,3 +683,51 @@ fn plugins_come_from_the_core_inventory_and_write_through() {
         .unwrap_or_else(|| panic!("keyboard"));
     assert_eq!(keyboard.state, "unavailable", "Wayland without the portal");
 }
+
+#[test]
+fn acp_harnesses_are_unavailable_until_this_app_runs_them() {
+    let runtime = runtime("plugins-acp", |config| {
+        config.disabled_plugins = vec![String::from("harness:acp:opencode")];
+    });
+    let plugins = runtime.plugins();
+    let acp: Vec<_> = plugins
+        .iter()
+        .filter(|plugin| plugin.kind == "harness" && plugin.id.starts_with("acp:"))
+        .collect();
+    let keys: Vec<&str> = acp.iter().map(|plugin| plugin.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "harness:acp:opencode",
+            "harness:acp:claudeBridge",
+            "harness:acp:codexBridge",
+            "harness:acp:custom"
+        ]
+    );
+    for plugin in &acp {
+        assert_eq!(plugin.state, "unavailable", "{}", plugin.key);
+        assert!(
+            plugin
+                .problem
+                .as_deref()
+                .unwrap_or_default()
+                .contains("Claude Code only"),
+            "{}",
+            plugin.key
+        );
+    }
+    let claude = plugins
+        .iter()
+        .find(|plugin| plugin.key == "harness:claude")
+        .unwrap_or_else(|| panic!("claude"));
+    assert_eq!(claude.state, "on");
+    assert_eq!(claude.problem, None);
+
+    // Unavailable outranks off, and the saved choice is kept for later.
+    assert_eq!(acp[0].key, "harness:acp:opencode");
+    assert_eq!(acp[0].state, "unavailable");
+    assert_eq!(
+        runtime.config().disabled_plugins,
+        vec![String::from("harness:acp:opencode")]
+    );
+}

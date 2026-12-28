@@ -15,7 +15,9 @@ General → Harness** picks what the controller and your voice actually drive:
 
 **Settings → Plugins** lists these harnesses too. Turning one off there
 removes it from this choice (the one in use stays). The
-[devices guide](devices.md) explains the list.
+[devices guide](devices.md) explains the list. In the Windows and Linux
+app the ACP rows show as unavailable for now, because that app runs
+Claude Code only.
 
 Switching takes effect with your **next message** (the old session is
 stopped; nothing is sent anywhere until you speak or type again). Everything

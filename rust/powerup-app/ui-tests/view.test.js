@@ -266,10 +266,12 @@ test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () 
     { kind: 'profile', id: 'xbox', state: 'off' },
     { kind: 'profile', id: 'media-keys', state: 'unavailable', problem: 'the Windows and Linux app doesn’t read media keys yet.' },
     { kind: 'harness', id: 'claude', state: 'on' },
+    { kind: 'harness', id: 'acp:opencode', state: 'unavailable', problem: 'the Windows and Linux app runs Claude Code only for now.' },
   ];
-  assert.deepEqual(pluginGroups(plugins).map(([title, rows]) => [title, rows.length]), [['Profiles', 3], ['Harnesses', 1]]);
+  assert.deepEqual(pluginGroups(plugins).map(([title, rows]) => [title, rows.length]), [['Profiles', 3], ['Harnesses', 2]]);
   assert.deepEqual(pluginGroups([{ kind: 'harness', id: 'claude', state: 'on' }]).map(([title]) => title), ['Harnesses']);
   assert.equal(pluginProblem(plugins[2]), 'Unavailable here: the Windows and Linux app doesn’t read media keys yet.');
+  assert.equal(pluginProblem(plugins[4]), 'Unavailable here: the Windows and Linux app runs Claude Code only for now.', 'ACP harnesses (v2.52)');
   assert.equal(pluginProblem({ state: 'failed', problem: 'bad JSON' }), 'Didn’t load: bad JSON');
   assert.equal(pluginProblem(plugins[1]), '', 'off can be switched back on');
   const profiles = [{ id: 'dualsense' }, { id: 'xbox' }, { id: 'keyboard' }];

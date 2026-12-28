@@ -3,8 +3,8 @@
 Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
-The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37–v2.42 says
-how each piece is built.
+The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
+later Tauri addenda say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -62,7 +62,7 @@ Status:
 | Devices → Registered Devices | — | Not yet | |
 | Devices → Pedals and Macro Keys (F13–F24) | Devices → Pedals and Macro Keys (global shortcuts) | Done, off by default | Turn on: F13 holds to talk, even with the window in the background |
 | Devices → Media Keys | — | Not yet | |
-| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable) | Settings → Plugins, the same inventory | Done; no profiles folder or registered devices yet (no profile files or protocol listener in this app) | Turn Xbox off: its Buttons tab goes; Media Keys shows why it is unavailable |
+| Settings → Plugins (profiles and harnesses, on/off, why one is unavailable) | Settings → Plugins, the same inventory | Done; no profiles folder or registered devices yet (no profile files or protocol listener in this app), and the ACP harnesses show as unavailable until this app runs ACP agents | Turn Xbox off: its Buttons tab goes; Media Keys shows why it is unavailable; the ACP harnesses show why they are unavailable |
 | Voice → Text to Speech (on, voice, rate, length, Test Voice) | Same | Done (Windows: SAPI; Linux: speech-dispatcher) | Test Voice speaks |
 | Voice → Summarize long replies | — | Not yet | |
 | Voice → Voice Quality (system voice settings) | — | N/A | |
