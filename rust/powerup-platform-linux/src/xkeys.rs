@@ -19,6 +19,11 @@
 //! The modifiers held when typing starts are lifted and put back after,
 //! as on Windows; lifting Alt or Super is preceded by a tap of an empty
 //! spare, so lifting them alone doesn't open a menu or the overview.
+//!
+//! The Shortcuts device's X11 rules (#301) are here too: each shortcut
+//! key's keysym, whether the layout has a key for it, and which held keys
+//! are shortcut modifiers. Only [`missing_shortcut_keys`] and
+//! [`wait_modifiers_up`] talk to the X server.
 
 use std::collections::HashMap;
 
@@ -330,10 +335,443 @@ pub fn window_matches(target: &str, class: &[String], title: &str) -> bool {
         || title.to_lowercase().contains(&target)
 }
 
+// MARK: Shortcuts (#301, DESIGN v2.74 D)
+//
+// The X11 key grab itself is `global-hotkey`'s (the Tauri shell's): it
+// grabs each chord on the root window four times, with and without
+// NumLock and CapsLock, turns on XKB's detectable autorepeat and reports a
+// press once and the release. What it leaves to PowerUp is here: whether
+// the layout has a key for the chord at all (the `layout` claim), and
+// waiting for the person to let go of the modifiers before a send
+// triggered by a shortcut's release types (critique 17).
+
+/// One shortcut key's X11 names: the core's `KeyboardEvent.code`, the
+/// keysym name (the key part of an XDG shortcuts-spec trigger) and the
+/// keysym.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortcutKeysym {
+    pub code: &'static str,
+    pub name: &'static str,
+    pub keysym: u32,
+}
+
+const fn ks(code: &'static str, name: &'static str, keysym: u32) -> ShortcutKeysym {
+    ShortcutKeysym { code, name, keysym }
+}
+
+/// Every key of the core's shortcut table, in its order. Letters are the
+/// lowercase keysyms.
+pub const SHORTCUT_KEYSYMS: [ShortcutKeysym; 85] = [
+    ks("KeyA", "a", 0x61),
+    ks("KeyB", "b", 0x62),
+    ks("KeyC", "c", 0x63),
+    ks("KeyD", "d", 0x64),
+    ks("KeyE", "e", 0x65),
+    ks("KeyF", "f", 0x66),
+    ks("KeyG", "g", 0x67),
+    ks("KeyH", "h", 0x68),
+    ks("KeyI", "i", 0x69),
+    ks("KeyJ", "j", 0x6a),
+    ks("KeyK", "k", 0x6b),
+    ks("KeyL", "l", 0x6c),
+    ks("KeyM", "m", 0x6d),
+    ks("KeyN", "n", 0x6e),
+    ks("KeyO", "o", 0x6f),
+    ks("KeyP", "p", 0x70),
+    ks("KeyQ", "q", 0x71),
+    ks("KeyR", "r", 0x72),
+    ks("KeyS", "s", 0x73),
+    ks("KeyT", "t", 0x74),
+    ks("KeyU", "u", 0x75),
+    ks("KeyV", "v", 0x76),
+    ks("KeyW", "w", 0x77),
+    ks("KeyX", "x", 0x78),
+    ks("KeyY", "y", 0x79),
+    ks("KeyZ", "z", 0x7a),
+    ks("Digit0", "0", 0x30),
+    ks("Digit1", "1", 0x31),
+    ks("Digit2", "2", 0x32),
+    ks("Digit3", "3", 0x33),
+    ks("Digit4", "4", 0x34),
+    ks("Digit5", "5", 0x35),
+    ks("Digit6", "6", 0x36),
+    ks("Digit7", "7", 0x37),
+    ks("Digit8", "8", 0x38),
+    ks("Digit9", "9", 0x39),
+    ks("F1", "F1", 0xffbe),
+    ks("F2", "F2", 0xffbf),
+    ks("F3", "F3", 0xffc0),
+    ks("F4", "F4", 0xffc1),
+    ks("F5", "F5", 0xffc2),
+    ks("F6", "F6", 0xffc3),
+    ks("F7", "F7", 0xffc4),
+    ks("F8", "F8", 0xffc5),
+    ks("F9", "F9", 0xffc6),
+    ks("F10", "F10", 0xffc7),
+    ks("F11", "F11", 0xffc8),
+    ks("F12", "F12", 0xffc9),
+    ks("F13", "F13", 0xffca),
+    ks("F14", "F14", 0xffcb),
+    ks("F15", "F15", 0xffcc),
+    ks("F16", "F16", 0xffcd),
+    ks("F17", "F17", 0xffce),
+    ks("F18", "F18", 0xffcf),
+    ks("F19", "F19", 0xffd0),
+    ks("F20", "F20", 0xffd1),
+    ks("F21", "F21", 0xffd2),
+    ks("F22", "F22", 0xffd3),
+    ks("F23", "F23", 0xffd4),
+    ks("F24", "F24", 0xffd5),
+    ks("Space", "space", 0x20),
+    ks("Enter", "Return", XK_RETURN),
+    ks("Tab", "Tab", XK_TAB),
+    ks("Backspace", "BackSpace", 0xff08),
+    ks("Delete", "Delete", 0xffff),
+    ks("Insert", "Insert", 0xff63),
+    ks("Home", "Home", 0xff50),
+    ks("End", "End", 0xff57),
+    ks("PageUp", "Page_Up", 0xff55),
+    ks("PageDown", "Page_Down", 0xff56),
+    ks("ArrowUp", "Up", 0xff52),
+    ks("ArrowDown", "Down", 0xff54),
+    ks("ArrowLeft", "Left", 0xff51),
+    ks("ArrowRight", "Right", 0xff53),
+    ks("Minus", "minus", 0x2d),
+    ks("Equal", "equal", 0x3d),
+    ks("BracketLeft", "bracketleft", 0x5b),
+    ks("BracketRight", "bracketright", 0x5d),
+    ks("Backslash", "backslash", 0x5c),
+    ks("Semicolon", "semicolon", 0x3b),
+    ks("Quote", "apostrophe", 0x27),
+    ks("Comma", "comma", 0x2c),
+    ks("Period", "period", 0x2e),
+    ks("Slash", "slash", 0x2f),
+    ks("Backquote", "grave", 0x60),
+];
+
+/// `leftsinglequotemark`, the keysym `global-hotkey` 0.8 grabs for Quote.
+pub const XK_LEFTSINGLEQUOTEMARK: u32 = 0x0ad0;
+
+/// The X11 names of the key with this `KeyboardEvent.code`.
+pub fn shortcut_keysym(code: &str) -> Option<&'static ShortcutKeysym> {
+    SHORTCUT_KEYSYMS.iter().find(|key| key.code == code)
+}
+
+/// The shortcut key a keysym names: a letter in either case.
+pub fn code_for_keysym(keysym: u32) -> Option<&'static str> {
+    let keysym = match keysym {
+        0x41..=0x5a => keysym + 0x20,
+        _ => keysym,
+    };
+    SHORTCUT_KEYSYMS
+        .iter()
+        .find(|key| key.keysym == keysym)
+        .map(|key| key.code)
+}
+
+/// The keysym the X11 grab looks a key up by, so the layout check agrees
+/// with it: `global-hotkey` 0.8 grabs a letter by its capital (any layout
+/// with the letter has it on the Shift level) and Quote by
+/// `leftsinglequotemark`, which few layouts have, so a Quote chord reads
+/// `layout` on X11.
+pub fn grab_keysym(code: &str) -> Option<u32> {
+    let key = shortcut_keysym(code)?;
+    Some(match key.keysym {
+        0x61..=0x7a => key.keysym - 0x20,
+        0x27 => XK_LEFTSINGLEQUOTEMARK,
+        keysym => keysym,
+    })
+}
+
+/// The first keycode whose keysyms (any group, any level) include
+/// `keysym`, as the grab looks it up; `None` when the layout has no key
+/// for it. The map is `GetKeyboardMapping`'s.
+pub fn keycode_for_keysym(
+    min_keycode: u8,
+    per_keycode: u8,
+    keysyms: &[u32],
+    keysym: u32,
+) -> Option<u8> {
+    if per_keycode == 0 || keysym == NO_SYMBOL {
+        return None;
+    }
+    keysyms
+        .chunks(usize::from(per_keycode))
+        .position(|syms| syms.contains(&keysym))
+        .and_then(|index| u8::try_from(index).ok())
+        .and_then(|index| min_keycode.checked_add(index))
+}
+
+/// The codes whose grab keysym no key of the map has: the shortcuts that
+/// read `layout` (a non-Latin layout, or Quote).
+pub fn codes_without_keycode<'a>(
+    codes: &[&'a str],
+    min_keycode: u8,
+    per_keycode: u8,
+    keysyms: &[u32],
+) -> Vec<&'a str> {
+    codes
+        .iter()
+        .copied()
+        .filter(|code| {
+            grab_keysym(code)
+                .and_then(|keysym| keycode_for_keysym(min_keycode, per_keycode, keysyms, keysym))
+                .is_none()
+        })
+        .collect()
+}
+
+/// How long a send triggered by a shortcut's release waits for its
+/// modifiers to come up, at most.
+pub const MODIFIERS_UP_TIMEOUT_MS: u64 = 1000;
+/// How often it looks.
+pub const MODIFIERS_UP_POLL_MS: u64 = 20;
+
+/// Whether a key that makes up a shortcut's modifiers is down: Shift,
+/// Control, Mod1 (Alt) or Mod4 (Super). `keys` is `QueryKeymap`'s bit
+/// set; `rows` are `GetModifierMapping`'s keycodes by row (Shift, Lock,
+/// Control, Mod1 … Mod5). Lock (CapsLock) and NumLock (Mod2) don't count.
+pub fn shortcut_modifiers_down(keys: &[u8; 32], rows: &[Vec<u8>]) -> bool {
+    [0, 2, 3, 6]
+        .iter()
+        .filter_map(|row| rows.get(*row))
+        .flatten()
+        .any(|&code| code != 0 && keys[usize::from(code / 8)] >> (code % 8) & 1 == 1)
+}
+
+#[cfg(not(target_os = "linux"))]
+mod live {
+    use powerup_core::platform::{PlatformError, PlatformResult};
+
+    /// The codes the X11 layout has no key for: no X display here.
+    pub fn missing_shortcut_keys<'a>(_codes: &[&'a str]) -> PlatformResult<Vec<&'a str>> {
+        Err(PlatformError::Unsupported(String::from(
+            "X11 key grabs work only on Linux",
+        )))
+    }
+
+    /// Waits for the shortcut modifiers to come up: nothing to wait for
+    /// here.
+    pub fn wait_modifiers_up() -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod live {
+    use std::time::{Duration, Instant};
+
+    use powerup_core::platform::{PlatformError, PlatformResult};
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    use x11rb::rust_connection::RustConnection;
+
+    use super::{
+        codes_without_keycode, shortcut_modifiers_down, MODIFIERS_UP_POLL_MS,
+        MODIFIERS_UP_TIMEOUT_MS,
+    };
+
+    fn failed(what: &str, error: impl std::fmt::Display) -> PlatformError {
+        PlatformError::Failed(format!("{what}: {error}"))
+    }
+
+    fn connect() -> PlatformResult<RustConnection> {
+        x11rb::connect(None)
+            .map(|(connection, _)| connection)
+            .map_err(|error| {
+                PlatformError::Unsupported(format!("shortcuts here need an X11 display ({error})"))
+            })
+    }
+
+    /// The codes the active X11 keyboard map has no key for, so their grab
+    /// can't be made: those shortcuts read `layout`. Read again on each
+    /// call, so a layout switch is seen at the next registration.
+    pub fn missing_shortcut_keys<'a>(codes: &[&'a str]) -> PlatformResult<Vec<&'a str>> {
+        let connection = connect()?;
+        let setup = connection.setup();
+        let (min, max) = (setup.min_keycode, setup.max_keycode);
+        let reply = connection
+            .get_keyboard_mapping(min, max.saturating_sub(min).saturating_add(1))
+            .map_err(|e| failed("keyboard map", e))?
+            .reply()
+            .map_err(|e| failed("keyboard map", e))?;
+        Ok(codes_without_keycode(
+            codes,
+            min,
+            reply.keysyms_per_keycode,
+            &reply.keysyms,
+        ))
+    }
+
+    fn modifier_rows(connection: &RustConnection) -> Option<Vec<Vec<u8>>> {
+        let reply = connection.get_modifier_mapping().ok()?.reply().ok()?;
+        let per = usize::from(reply.keycodes_per_modifier()).max(1);
+        Some(reply.keycodes.chunks(per).map(<[u8]>::to_vec).collect())
+    }
+
+    /// Waits, at most a second and looking every 20 ms, until Ctrl, Alt,
+    /// Shift and Super are all up, so text typed after a shortcut's
+    /// release isn't typed with them. True when they came up, or when
+    /// there is nothing to read (no X display: Wayland's portal path can't
+    /// see the keyboard); false on the timeout.
+    pub fn wait_modifiers_up() -> bool {
+        let Ok(connection) = connect() else {
+            return true;
+        };
+        let Some(rows) = modifier_rows(&connection) else {
+            return true;
+        };
+        let deadline = Instant::now() + Duration::from_millis(MODIFIERS_UP_TIMEOUT_MS);
+        loop {
+            let Some(keys) = connection
+                .query_keymap()
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply| reply.keys)
+            else {
+                return true;
+            };
+            if !shortcut_modifiers_down(&keys, &rows) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(MODIFIERS_UP_POLL_MS));
+        }
+    }
+}
+
+pub use live::{missing_shortcut_keys, wait_modifiers_up};
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use powerup_core::platform::drive::{key_plan, typing_plan};
+    use powerup_core::shortcuts::{shortcut_key_codes, ShortcutOs, SHORTCUT_KEYS};
+
+    #[test]
+    fn every_shortcut_key_has_its_keysym_in_the_cores_order() {
+        let codes: Vec<&str> = SHORTCUT_KEYSYMS.iter().map(|key| key.code).collect();
+        let core: Vec<&str> = SHORTCUT_KEYS.iter().map(|key| key.code).collect();
+        assert_eq!(codes, core);
+        assert_eq!(shortcut_key_codes(ShortcutOs::Linux).len(), 85);
+        let mut keysyms: Vec<u32> = SHORTCUT_KEYSYMS.iter().map(|key| key.keysym).collect();
+        keysyms.sort_unstable();
+        keysyms.dedup();
+        assert_eq!(keysyms.len(), 85, "each keysym once");
+    }
+
+    #[test]
+    fn a_code_and_its_keysym_go_both_ways() {
+        for key in SHORTCUT_KEYSYMS {
+            assert_eq!(code_for_keysym(key.keysym), Some(key.code), "{}", key.code);
+        }
+        assert_eq!(code_for_keysym(0x50), Some("KeyP"), "a capital letter");
+        assert_eq!(code_for_keysym(0x6c1), None, "Cyrillic а");
+        assert_eq!(shortcut_keysym("Escape"), None);
+        let sample: Vec<(&str, &str, u32)> = ["Space", "KeyP", "F24", "PageUp", "Backquote"]
+            .iter()
+            .filter_map(|code| shortcut_keysym(code))
+            .map(|key| (key.code, key.name, key.keysym))
+            .collect();
+        assert_eq!(
+            sample,
+            [
+                ("Space", "space", 0x20),
+                ("KeyP", "p", 0x70),
+                ("F24", "F24", 0xffd5),
+                ("PageUp", "Page_Up", 0xff55),
+                ("Backquote", "grave", 0x60),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_grab_looks_letters_up_by_their_capital_and_quote_by_its_mark() {
+        assert_eq!(grab_keysym("KeyP"), Some(0x50));
+        assert_eq!(grab_keysym("Digit1"), Some(0x31));
+        assert_eq!(grab_keysym("Quote"), Some(XK_LEFTSINGLEQUOTEMARK));
+        assert_eq!(grab_keysym("Space"), Some(0x20));
+        assert_eq!(grab_keysym("NumpadAdd"), None);
+    }
+
+    /// A map with two keysyms a keycode from 8: 33 p/P, 65 space, 10
+    /// 1/exclam, 48 apostrophe/quotedbl, and in the second group (the
+    /// third column) 34 Cyrillic х.
+    fn mapping() -> Vec<u32> {
+        let mut keysyms = vec![NO_SYMBOL; 4 * 248];
+        let mut set =
+            |code: usize, column: usize, keysym: u32| keysyms[(code - 8) * 4 + column] = keysym;
+        set(33, 0, 0x70);
+        set(33, 1, 0x50);
+        set(65, 0, 0x20);
+        set(10, 0, 0x31);
+        set(10, 1, 0x21);
+        set(48, 0, 0x27);
+        set(48, 1, 0x22);
+        set(34, 2, 0x6c8);
+        keysyms
+    }
+
+    #[test]
+    fn a_keysym_finds_its_keycode_in_any_group_or_level() {
+        let map = mapping();
+        assert_eq!(keycode_for_keysym(8, 4, &map, 0x50), Some(33));
+        assert_eq!(keycode_for_keysym(8, 4, &map, 0x6c8), Some(34));
+        assert_eq!(keycode_for_keysym(8, 4, &map, 0x71), None);
+        assert_eq!(keycode_for_keysym(8, 4, &map, NO_SYMBOL), None);
+        assert_eq!(keycode_for_keysym(8, 0, &map, 0x50), None);
+    }
+
+    #[test]
+    fn a_key_the_layout_lacks_reads_layout() {
+        let map = mapping();
+        assert_eq!(
+            codes_without_keycode(&["KeyP", "Space", "Digit1", "KeyQ", "Quote"], 8, 4, &map),
+            ["KeyQ", "Quote"]
+        );
+        // A Russian-only layout: no Latin capital anywhere.
+        let mut cyrillic = vec![NO_SYMBOL; 2 * 248];
+        cyrillic[(33 - 8) * 2] = 0x6da;
+        cyrillic[(33 - 8) * 2 + 1] = 0x6fa;
+        assert_eq!(codes_without_keycode(&["KeyP"], 8, 2, &cyrillic), ["KeyP"]);
+    }
+
+    #[test]
+    fn only_the_shortcut_modifiers_hold_a_send_back() {
+        // Rows: Shift 50, Lock 66, Control 37, Mod1 64, Mod2 77 (NumLock),
+        // Mod3 none, Mod4 133, Mod5 none.
+        let rows = vec![
+            vec![50, 0],
+            vec![66],
+            vec![37],
+            vec![64],
+            vec![77],
+            vec![],
+            vec![133],
+            vec![],
+        ];
+        let down = |codes: &[u8]| {
+            let mut keys = [0u8; 32];
+            for &code in codes {
+                keys[usize::from(code / 8)] |= 1 << (code % 8);
+            }
+            keys
+        };
+        assert!(!shortcut_modifiers_down(&down(&[]), &rows));
+        assert!(
+            !shortcut_modifiers_down(&down(&[66, 77, 65]), &rows),
+            "locks and Space"
+        );
+        for code in [50, 37, 64, 133] {
+            assert!(shortcut_modifiers_down(&down(&[code]), &rows), "{code}");
+        }
+        assert!(
+            !shortcut_modifiers_down(&down(&[0]), &rows),
+            "keycode 0 is no key"
+        );
+    }
 
     /// A tiny US-like map: keycode 38 is a/A, 24 q/Q, 36 Return, 50 Shift,
     /// 64 Alt; 200–202 are empty.

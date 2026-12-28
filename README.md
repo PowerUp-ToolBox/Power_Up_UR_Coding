@@ -83,7 +83,10 @@ default mapping table is in **[Buttons & controls](docs/controls.md)**.
 
 No controller handy? The same loop runs from the keyboard: **⌘D** dictates
 into the prompt box (click the mic button for the same thing), **⇧⌘D** talks
-straight to Claude, **⌘↩** sends.
+straight to Claude, **⌘↩** sends. To drive it from any app, record your own
+shortcuts on the **Shortcuts** chip (say ⌃⌥P, held to talk) and give each an
+action like any button; see
+**[Your own keyboard shortcuts](docs/controls.md#your-own-keyboard-shortcuts)**.
 
 ## Documentation
 
@@ -92,7 +95,7 @@ straight to Claude, **⌘↩** sends.
 | [Getting started](docs/getting-started.md) | Requirements, building, first run, permissions |
 | [Getting started on Windows](docs/getting-started-windows.md) · [on Linux](docs/getting-started-linux.md) | Installing a release, dictation, pairing, udev, the first hands-free loop |
 | [Windows and Linux](docs/windows-linux.md) | What works on each system and desktop, keyboard shortcuts, building it |
-| [Buttons & controls](docs/controls.md) | Full default mapping, dictate→review→send, cycle model/effort/permission, interrupting |
+| [Buttons & controls](docs/controls.md) | Full default mapping, dictate→review→send, your own keyboard shortcuts, cycle model/effort/permission, interrupting |
 | [Devices](docs/devices.md) | The three slots, adding a controller with a profile file or a script, the plugin list, testing a device |
 | [Voice & speech](docs/voice.md) | Multilingual read-back, getting a better voice, spoken-length limit |
 | [Harnesses](docs/harnesses.md) | Driving agents beyond Claude Code (opencode & other ACP agents), controller-button tool approval |

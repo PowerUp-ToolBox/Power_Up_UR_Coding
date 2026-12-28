@@ -49,6 +49,14 @@ impl KeyState {
     pub fn step(&self, profile_id: &str, event: &KeyEvent) -> KeyStep {
         let known = built_in_profile(profile_id)
             .is_some_and(|profile| profile.controls.iter().any(|c| c.id == event.key));
+        self.step_known(known, event)
+    }
+
+    /// [`KeyState::step`] for a profile whose controls come from config (the
+    /// Shortcuts device, DESIGN v2.74 C): `known` says whether the event's
+    /// key is one of its controls now. A shortcut's event comes with
+    /// `has_command_modifier: false`, since the chord is the whole point.
+    pub fn step_known(&self, known: bool, event: &KeyEvent) -> KeyStep {
         let held = self.held.iter().any(|key| key == &event.key);
         let mut state = self.clone();
         let phase = if !known {
@@ -111,6 +119,30 @@ mod tests {
             ]
         );
         assert!(state.held.is_empty());
+    }
+
+    #[test]
+    fn a_known_key_steps_like_a_built_in_one() {
+        let down = KeyState::default().step_known(true, &key("shortcut-1", true));
+        assert_eq!(
+            down.phase,
+            Some(("shortcut-1".to_owned(), ControlPhase::Began))
+        );
+        assert_eq!(
+            down.state.step_known(true, &key("shortcut-1", true)).phase,
+            None
+        );
+        let up = down.state.step_known(true, &key("shortcut-1", false));
+        assert_eq!(
+            up.phase,
+            Some(("shortcut-1".to_owned(), ControlPhase::Ended))
+        );
+        assert_eq!(
+            KeyState::default()
+                .step_known(false, &key("shortcut-1", true))
+                .phase,
+            None
+        );
     }
 
     #[test]

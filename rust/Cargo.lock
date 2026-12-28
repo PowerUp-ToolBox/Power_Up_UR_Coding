@@ -2626,6 +2626,7 @@ dependencies = [
 name = "powerup-platform-windows"
 version = "0.1.0"
 dependencies = [
+ "global-hotkey",
  "powerup-core",
  "serde_json",
  "windows-sys 0.61.2",

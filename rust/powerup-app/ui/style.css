@@ -566,6 +566,55 @@ button.chip-choose:hover { background: var(--pu-warn-bg); border-color: var(--pu
 .pairing summary { cursor: pointer; font-weight: 500; }
 .pairing ol { margin: 8px 0; padding-left: 20px; line-height: 1.6; color: var(--pu-text); }
 
+/* MARK: The Shortcuts device (ADR 0020, DESIGN v2.74 E): the recorder's
+   bar, the empty box that holds it, and a chord drawn as keycaps. */
+.shortcut-bar { display: flex; flex-direction: column; gap: 6px; }
+.shortcut-bar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.shortcut-preview { font-size: 15px; font-weight: 600; color: var(--pu-accent-text); }
+.shortcut-alert { font-size: 13px; line-height: 1.45; color: var(--pu-warn-text); }
+.shortcut-note { font-size: 12px; line-height: 1.45; color: var(--pu-text-2); }
+/* Recording: the button reads "Press your shortcut…", ringed, so the
+   state isn't colour alone. */
+button.recording { background: var(--pu-accent-wash); color: var(--pu-text-strong); border-color: var(--pu-accent-text); }
+button.recording:hover { background: var(--pu-accent-wash); }
+.shortcut-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px dashed var(--pu-control-border);
+}
+.shortcut-empty-text { font-size: 14px; line-height: 1.5; color: var(--pu-text); }
+.keycaps { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+.keycap {
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--pu-key-mapped);
+  border: 1px solid var(--pu-key-border);
+  border-bottom-width: 2px;
+  color: var(--pu-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+.list-row.unmapped .keycap { background: var(--pu-hover); border-style: dashed; }
+.shortcut-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.shortcut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.shortcut-row .keycap { font-size: 13px; }
+.shortcut-row button { margin-left: auto; }
+.shortcut-name { width: 100%; }
+.shortcut-status { font-size: 12px; line-height: 1.5; color: var(--pu-text-2); }
+.shortcut-status[data-claim=on], .shortcut-status[data-claim=desktop] { color: var(--pu-positive); }
+.shortcut-status[data-claim=taken], .shortcut-status[data-claim=failed], .shortcut-status[data-claim=declined],
+.shortcut-status[data-claim=layout], .shortcut-status[data-claim=unsupported] { color: var(--pu-warn-text); }
+.shortcut-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+button.link.destructive { color: var(--pu-listening); }
+button.shortcut-remove { align-self: flex-start; }
+
 /* MARK: The Selected button card (DESIGN v2.72 C.6) */
 .control-name { font-size: 20px; font-weight: 600; line-height: 1.25; margin-top: -6px; overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; gap: 6px; }
@@ -891,6 +940,8 @@ input.mono { font-family: var(--pu-mono); font-size: 12px; color: var(--pu-text-
   input.switch:checked::after { background: HighlightText; }
   input.switch:disabled { border-color: GrayText; }
   input.switch:disabled::after { background: GrayText; }
+  button.recording { outline: 2px solid Highlight; }
+  .keycap { forced-color-adjust: none; border-color: ButtonText; background: Canvas; color: CanvasText; }
   .device-chip.selected, .list-row[aria-pressed=true], button.footer-entry[aria-current=page] {
     outline: 2px solid Highlight;
     outline-offset: 1px;

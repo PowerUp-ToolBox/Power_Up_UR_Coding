@@ -101,13 +101,18 @@ installed the button is off, and `bluetoothctl` (then `scan on`, `pair`,
    whole conversation is saved per project
    ([Configuration](configuration.md#transcript-history)).
 3. No controller? **Ctrl+Shift+D** starts and stops the same loop from the
-   keyboard.
+   keyboard while PowerUp's window is in front. To talk from any app, pick
+   the **Shortcuts** chip, record a shortcut such as Ctrl+Alt+P and give
+   it Talk to Claude: hold it, speak, let go
+   ([Your own keyboard shortcuts](controls.md#your-own-keyboard-shortcuts);
+   on Wayland your desktop asks you to confirm it).
 
 ## Next steps
 
 - [Buttons and controls](controls.md).
 - [Windows and Linux](windows-linux.md): typing into other apps on X11
-  and Wayland, the F13–F24 keys, the media keys, and cmux.
+  and Wayland, the F13–F24 keys, the media keys, your own shortcuts, and
+  cmux.
 - [Remote Control](remote-control.md#windows-and-linux): drive a Claude
   Code session you run yourself in a terminal or in cmux. What your
   desktop allows is in the

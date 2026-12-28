@@ -12,7 +12,7 @@
           {
             "id": "devices",
             "title": "Devices",
-            "intro": "PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys and media keys work beside the controller."
+            "intro": "PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys, media keys and your own shortcuts work beside the controller."
           },
           {
             "id": "voice",

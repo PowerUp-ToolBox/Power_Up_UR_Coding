@@ -1,0 +1,358 @@
+{
+  "description": "The Shortcuts bar above the list (ADR 0020, DESIGN v2.74 E): Record Shortcut, or what to press while recording; disabled with twelve recorded (not while recording) or where shortcuts can't work, with why as its tooltip; the help line in the OS's words; the empty state with a per-OS example; a refusal as an alert while recording; the last caution once recording ends; the hint after a few seconds with no key; and macOS's secure keyboard entry notice.",
+  "function": "ViewLogic.shortcutBar(platform:count:recording:refusal:caution:waited:available:secureInput:) (Tauri: shortcutBar) — input {platform, count, recording, refusal, caution, waited, available, secureInput}; expected {button, buttonDisabled, buttonHelp, help, empty, alert, note, hint, notice}",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testShortcutBarTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.74).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "nothing recorded on macOS",
+      "input": {
+        "platform": "macos",
+        "count": 0,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": "No shortcuts yet. Record one, like ⌃⌥P, then choose what it does.",
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "The empty state names a free example; ⌃⌥Space is the Input Sources shortcut on many Macs."
+    },
+    {
+      "name": "nothing recorded on Windows",
+      "input": {
+        "platform": "windows",
+        "count": 0,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs Ctrl, Alt or Win. Works in any app once it has an action.",
+        "empty": "No shortcuts yet. Record one, like Ctrl+Alt+F9, then choose what it does.",
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "Ctrl+Alt with a letter is AltGr on Windows, so the example is an F-key."
+    },
+    {
+      "name": "nothing recorded on Linux",
+      "input": {
+        "platform": "linux",
+        "count": 0,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs Ctrl, Alt or Super. Works in any app once it has an action.",
+        "empty": "No shortcuts yet. Record one, like Ctrl+Alt+P, then choose what it does.",
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "Linux keeps AltGr apart from Ctrl+Alt."
+    },
+    {
+      "name": "some recorded",
+      "input": {
+        "platform": "macos",
+        "count": 3,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "With shortcuts the list shows; no empty state."
+    },
+    {
+      "name": "recording",
+      "input": {
+        "platform": "macos",
+        "count": 0,
+        "recording": true,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Press your shortcut… (Esc cancels)",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "The button says what to do and how to stop; the empty state hides while recording."
+    },
+    {
+      "name": "a refusal while recording",
+      "input": {
+        "platform": "macos",
+        "count": 1,
+        "recording": true,
+        "refusal": "⌘Q belongs to macOS. Pick another.",
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Press your shortcut… (Esc cancels)",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": "⌘Q belongs to macOS. Pick another.",
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "A refusal keeps recording on for another try and is announced."
+    },
+    {
+      "name": "a caution after recording",
+      "input": {
+        "platform": "macos",
+        "count": 1,
+        "recording": false,
+        "refusal": null,
+        "caution": "Many apps use ⌘J. While PowerUp holds it, they won't get it.",
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": "Many apps use ⌘J. While PowerUp holds it, they won't get it.",
+        "hint": null,
+        "notice": null
+      },
+      "reason": "The caution shows under the bar once recorded."
+    },
+    {
+      "name": "a caution is not shown while recording",
+      "input": {
+        "platform": "macos",
+        "count": 1,
+        "recording": true,
+        "refusal": null,
+        "caution": "Many apps use ⌘J. While PowerUp holds it, they won't get it.",
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Press your shortcut… (Esc cancels)",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "Recording again clears the last caution from view."
+    },
+    {
+      "name": "nothing arrived",
+      "input": {
+        "platform": "macos",
+        "count": 1,
+        "recording": true,
+        "refusal": null,
+        "caution": null,
+        "waited": true,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Press your shortcut… (Esc cancels)",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": "Nothing arrived? Another app or the system may already use that shortcut.",
+        "notice": null
+      },
+      "reason": "A chord another app or the OS holds never reaches the window."
+    },
+    {
+      "name": "a refusal hides the hint",
+      "input": {
+        "platform": "macos",
+        "count": 1,
+        "recording": true,
+        "refusal": "⌘Q belongs to macOS. Pick another.",
+        "caution": null,
+        "waited": true,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Press your shortcut… (Esc cancels)",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": "⌘Q belongs to macOS. Pick another.",
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "A key did arrive."
+    },
+    {
+      "name": "twelve recorded",
+      "input": {
+        "platform": "linux",
+        "count": 12,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": true,
+        "buttonHelp": "PowerUp holds up to 12 shortcuts. Remove one to record another.",
+        "help": "Needs Ctrl, Alt or Super. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "Twelve at most."
+    },
+    {
+      "name": "re-recording at twelve",
+      "input": {
+        "platform": "macos",
+        "count": 12,
+        "recording": true,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Press your shortcut… (Esc cancels)",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "Record Again works with twelve."
+    },
+    {
+      "name": "unavailable",
+      "input": {
+        "platform": "linux",
+        "count": 0,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": false,
+        "secureInput": false
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": true,
+        "buttonHelp": "This desktop doesn’t let apps use shortcuts from the background.",
+        "help": "Needs Ctrl, Alt or Super. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": null
+      },
+      "reason": "Wayland without the portal: the notice above says why; no empty state."
+    },
+    {
+      "name": "secure input",
+      "input": {
+        "platform": "macos",
+        "count": 1,
+        "recording": false,
+        "refusal": null,
+        "caution": null,
+        "waited": false,
+        "available": true,
+        "secureInput": true
+      },
+      "expected": {
+        "button": "Record Shortcut",
+        "buttonDisabled": false,
+        "buttonHelp": null,
+        "help": "Needs ⌃, ⌥ or ⌘. Works in any app once it has an action.",
+        "empty": null,
+        "alert": null,
+        "note": null,
+        "hint": null,
+        "notice": "Secure keyboard entry is on in another app, so macOS may hold your shortcuts back until it ends."
+      },
+      "reason": "macOS holds hot keys back while a password field or a terminal's secure entry is on."
+    }
+  ]
+}

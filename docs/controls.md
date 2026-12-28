@@ -96,7 +96,8 @@ The main window is built around a **picture** of the device: a drawing of
 the controller, keypad or media keys with every control on it, labelled ✕,
 L2, F13 and so on. The
 **device chips** at the top of the window (DualSense, Xbox, Other gamepad,
-Keys, Media Keys, and any device of your own) pick which picture is shown;
+Keys, Media Keys, Shortcuts, and any device of your own) pick which picture
+is shown;
 they never change which controller is in use. The chip of the controller
 in use says "In use" and carries its battery. Click a control (or Tab to it
 and press Space) and the **Selected button** card beside the picture shows
@@ -121,7 +122,9 @@ on, and stay grey otherwise.
   way the editor used to look. It works well with the keyboard alone and
   with VoiceOver or Narrator. **Show picture** switches back.
 - A device without a picture always uses the list. That covers devices
-  that registered over the protocol and profile files.
+  that registered over the protocol, profile files and
+  [Shortcuts](#your-own-keyboard-shortcuts), whose list shows each
+  shortcut's keys.
 - With the pedal and macro keys or the media keys turned off, the Keys or
   Media Keys picture says so above it, with a **Turn On** button.
 
@@ -147,7 +150,10 @@ control does before you rely on it. While it's on:
   The control that would own the recording is ringed (macOS adds a
   **Would record** badge in the list).
 - Pedals and macro keys (F13–F24) light the Keys picture; on macOS the
-  media keys light the Media Keys picture.
+  media keys light the Media Keys picture. Your recorded shortcuts light
+  their row on the Shortcuts list, the ones with no action too (test mode
+  holds every shortcut while it's on, and it only runs while PowerUp's
+  window is in front).
 
 It can't be turned on while you're recording ("Finish the recording
 first."). It turns off by itself when you open a Settings drawer, switch
@@ -172,8 +178,10 @@ newest first, each as *control · action → what happened*:
 - `L1 Bumper · Send prompt box → the prompt box is empty` when there was
   nothing to send
 
-A hold's line appears when its recording ends. The mic button, the
-keyboard shortcuts and test mode add no lines. An error that no press
+A hold's line appears when its recording ends. A recorded shortcut's line
+names it by its name, else its keys (`⌃⌥P · Talk → sent …`). The mic
+button, PowerUp's own window shortcuts (⌘D, ⇧⌘D, ⌘↩ and so on) and test
+mode add no lines. An error that no press
 caused (a refused send from the prompt box, a Claude turn that ended with
 an error, a microphone that failed) is a line of its own, in amber, such
 as `Claude Code · No Claude session is running. …`; in Remote Control
@@ -317,7 +325,8 @@ With two paired (say one on the desk and one on the couch), pick one in the
 
 Your keyboard, the mouse and the on-screen mic button are not devices in a
 slot: they keep working whatever the Controller slot holds, even when it is
-empty.
+empty. That includes the [shortcuts you record](#your-own-keyboard-shortcuts):
+a hold on one isn't ended by a controller leaving.
 
 **Two voice holds cancel both.** On the controller in use, pressing a
 second voice button while you hold the first (L2 while holding R2, or the
@@ -444,6 +453,78 @@ chip:
 - Holding a media key to talk depends on the keyboard or headset telling
   Windows the key is still down; if a hold ends at once, give the key a
   tap action instead.
+
+## Your own keyboard shortcuts
+
+Without a pedal you can still drive Claude Code from the keyboard you
+have, from any app, holds included. Pick the **Shortcuts** chip at the top
+of the main window:
+
+1. Click **Record Shortcut** and press the combination, say ⌃⌥P on a Mac
+   or Ctrl+Alt+F9 on Windows. While you hold the modifiers the button
+   shows them; Escape cancels.
+2. The shortcut appears in the list with its keys. Pick **What it does**
+   for it in the Selected button card, as for any button. Talk to Claude
+   works as a hold: press to start recording, let go to send.
+3. Give it a **Name** if you like ("Walkie"). **Record Again** changes its
+   keys and keeps its name and action; **Remove Shortcut** gives the keys
+   back to other apps.
+
+Rules that keep your typing safe:
+
+- **A shortcut needs ⌃, ⌥ or ⌘** (Ctrl, Alt or Win on Windows, Ctrl, Alt
+  or Super on Linux). Shift alone isn't enough, so plain typing is never
+  caught.
+- PowerUp refuses, and says why, a combination that would break
+  something: Escape, its own window shortcuts (⌘D, ⇧⌘D, ⌘N, ⌘↩, ⌘,), your
+  system's (⌘Q, ⌘Tab, Alt+Tab, the shortcuts on in System Settings ›
+  Keyboard › Keyboard Shortcuts …), every app's Copy, Paste, Cut, Undo,
+  Redo and Select All, and ⌃C and ⌃D (a terminal's stop and end). On a
+  Mac ⌥ alone (or ⌥⇧) can't be used; on Windows F12 can't, nor Ctrl+Alt
+  with a letter, digit or punctuation key, which is AltGr there.
+- A risky but useful combination is allowed with a note under the bar
+  (⌘ alone with a letter, a ⌃ key on a Mac, a Win or Super chord,
+  Ctrl+Alt+Space on Windows, ⌃⌥ with VoiceOver on).
+- Up to 12 shortcuts.
+- **A key is named by the letter it types.** On a German keyboard ⌘ with
+  the key marked Z is ⌘Z (Undo, so refused), wherever that key sits. A key
+  whose character PowerUp doesn't know (ß, é) can't be part of a
+  shortcut.
+
+**A shortcut works in any app once it has an action.** Only then is it
+taken from other apps; one left at *Nothing* reaches the app in front as
+usual. Each one's line in the Selected button card says whether it is on
+("On: works in any app.") or why not ("Couldn't claim ⌃⌥P: another app
+uses it."). While you record, every shortcut is let go so the new keys
+reach PowerUp, and the line is hidden until you're done.
+
+**Holds end when you walk away.** Locking the screen, the computer going
+to sleep or switching users ends a held shortcut, so a Talk hold never
+keeps the microphone on.
+
+**One switch for all of them:** Settings → Devices → **Keyboard
+Shortcuts**. Off, PowerUp holds none, other apps get those keys, and the
+chip reads Off. **Show Shortcuts** there opens the chip.
+
+Per system:
+
+- **macOS** needs no permission: PowerUp registers each shortcut with
+  macOS and only ever hears those. If another app has Secure Keyboard
+  Entry on (Terminal's menu, or a password field), macOS may hold your
+  shortcuts back until it ends; the bar says so.
+- **Windows:** a Win shortcut that Windows keeps reads "Windows keeps it,
+  or another app uses it". An Alt or Win shortcut doesn't open the menu
+  bar or the Start menu when you let go.
+- **Linux on X11** works like Windows. A shortcut whose key your keyboard
+  layout doesn't have says so.
+- **Linux on Wayland** (GNOME 48 or later, KDE Plasma, Hyprland) goes
+  through the desktop's Global Shortcuts dialog: your desktop asks you to
+  confirm the list, and the keys you recorded are only a suggestion, so
+  the line says which keys the desktop chose ("On: your desktop set it to
+  …"). There every recorded shortcut is bound, and one with no action is
+  ignored. Recording, removing or recording again asks again; renaming
+  doesn't. If you declined, **Ask Again** shows the dialog again. A desktop
+  with neither X11 nor that dialog says "Unavailable here".
 
 ## Your own devices
 

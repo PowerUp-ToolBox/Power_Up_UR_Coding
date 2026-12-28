@@ -1,0 +1,243 @@
+{
+  "description": "The Shortcuts device's labels (ADR 0020, DESIGN v2.74 A.4): a chord as each OS writes it and its canonical text. macOS writes glyphs in Apple's order ⌃⌥⇧⌘ with no separator and its key glyphs (↩ ⇥ ⌫ ⌦ ↖ ↘ ⇞ ⇟ ↑ ↓ ← →); Windows writes Ctrl+Alt+Shift+Win+<key> and Linux Ctrl+Alt+Shift+Super+<key>, with Page Up, Page Down, Up, Down, Left and Right as words. The canonical text is the modifier names present in the order ctrl, alt, shift, meta, then the KeyboardEvent.code, joined by +, and it parses back to the same chord.",
+  "function": "shortcuts::chord_label, chord_text, parse_chord_text (Swift: CoreBridge.shortcutLabel, shortcutChordText, shortcutParseChord) — input {modifiers, key}; expected {macos, windows, linux, text}",
+  "verifiedBy": "rust/powerup-core/tests/shortcuts.rs shortcut_label_cases and Tests/PowerUpTests/ShortcutFixtureTests.swift testShortcutLabelTable (through the bridge).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "Ctrl+Alt+Space",
+      "input": {
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Space"
+      },
+      "expected": {
+        "macos": "⌃⌥Space",
+        "windows": "Ctrl+Alt+Space",
+        "linux": "Ctrl+Alt+Space",
+        "text": "ctrl+alt+Space"
+      },
+      "reason": "The done-when chord: macOS glyphs with no separator, Windows and Linux words joined by +."
+    },
+    {
+      "name": "every modifier and the longest key",
+      "input": {
+        "modifiers": [
+          "ctrl",
+          "alt",
+          "shift",
+          "meta"
+        ],
+        "key": "PageDown"
+      },
+      "expected": {
+        "macos": "⌃⌥⇧⌘⇟",
+        "windows": "Ctrl+Alt+Shift+Win+Page Down",
+        "linux": "Ctrl+Alt+Shift+Super+Page Down",
+        "text": "ctrl+alt+shift+meta+PageDown"
+      },
+      "reason": "Apple's order ⌃⌥⇧⌘; meta is Win on Windows and Super on Linux."
+    },
+    {
+      "name": "modifiers given out of order",
+      "input": {
+        "modifiers": [
+          "meta",
+          "shift"
+        ],
+        "key": "KeyK"
+      },
+      "expected": {
+        "macos": "⇧⌘K",
+        "windows": "Shift+Win+K",
+        "linux": "Shift+Super+K",
+        "text": "shift+meta+KeyK"
+      },
+      "reason": "Labels and the canonical text always use the canonical order, whatever order the modifiers came in."
+    },
+    {
+      "name": "Enter",
+      "input": {
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "Enter"
+      },
+      "expected": {
+        "macos": "⌃↩",
+        "windows": "Ctrl+Enter",
+        "linux": "Ctrl+Enter",
+        "text": "ctrl+Enter"
+      },
+      "reason": "Enter is ↩ on macOS."
+    },
+    {
+      "name": "an arrow",
+      "input": {
+        "modifiers": [
+          "alt"
+        ],
+        "key": "ArrowLeft"
+      },
+      "expected": {
+        "macos": "⌥←",
+        "windows": "Alt+Left",
+        "linux": "Alt+Left",
+        "text": "alt+ArrowLeft"
+      },
+      "reason": "Arrows are glyphs on macOS and words elsewhere."
+    },
+    {
+      "name": "Backspace",
+      "input": {
+        "modifiers": [
+          "ctrl",
+          "meta"
+        ],
+        "key": "Backspace"
+      },
+      "expected": {
+        "macos": "⌃⌘⌫",
+        "windows": "Ctrl+Win+Backspace",
+        "linux": "Ctrl+Super+Backspace",
+        "text": "ctrl+meta+Backspace"
+      },
+      "reason": "Backspace is ⌫ on macOS."
+    },
+    {
+      "name": "forward delete",
+      "input": {
+        "modifiers": [
+          "meta"
+        ],
+        "key": "Delete"
+      },
+      "expected": {
+        "macos": "⌘⌦",
+        "windows": "Win+Delete",
+        "linux": "Super+Delete",
+        "text": "meta+Delete"
+      },
+      "reason": "Delete is ⌦ on macOS."
+    },
+    {
+      "name": "Tab",
+      "input": {
+        "modifiers": [
+          "ctrl",
+          "shift"
+        ],
+        "key": "Tab"
+      },
+      "expected": {
+        "macos": "⌃⇧⇥",
+        "windows": "Ctrl+Shift+Tab",
+        "linux": "Ctrl+Shift+Tab",
+        "text": "ctrl+shift+Tab"
+      },
+      "reason": "Tab is ⇥ on macOS."
+    },
+    {
+      "name": "Home and Page Up",
+      "input": {
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Home"
+      },
+      "expected": {
+        "macos": "⌃⌥↖",
+        "windows": "Ctrl+Alt+Home",
+        "linux": "Ctrl+Alt+Home",
+        "text": "ctrl+alt+Home"
+      },
+      "reason": "Home is ↖ on macOS."
+    },
+    {
+      "name": "Page Up",
+      "input": {
+        "modifiers": [
+          "alt",
+          "shift"
+        ],
+        "key": "PageUp"
+      },
+      "expected": {
+        "macos": "⌥⇧⇞",
+        "windows": "Alt+Shift+Page Up",
+        "linux": "Alt+Shift+Page Up",
+        "text": "alt+shift+PageUp"
+      },
+      "reason": "Page Up is ⇞ on macOS and two words elsewhere."
+    },
+    {
+      "name": "punctuation",
+      "input": {
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "Slash"
+      },
+      "expected": {
+        "macos": "⌃/",
+        "windows": "Ctrl+/",
+        "linux": "Ctrl+/",
+        "text": "ctrl+Slash"
+      },
+      "reason": "Punctuation shows its US character; the code names the key."
+    },
+    {
+      "name": "a digit",
+      "input": {
+        "modifiers": [
+          "alt",
+          "meta"
+        ],
+        "key": "Digit1"
+      },
+      "expected": {
+        "macos": "⌥⌘1",
+        "windows": "Alt+Win+1",
+        "linux": "Alt+Super+1",
+        "text": "alt+meta+Digit1"
+      },
+      "reason": "Digits show the digit."
+    },
+    {
+      "name": "a backslash",
+      "input": {
+        "modifiers": [
+          "ctrl",
+          "alt"
+        ],
+        "key": "Backslash"
+      },
+      "expected": {
+        "macos": "⌃⌥\\",
+        "windows": "Ctrl+Alt+\\",
+        "linux": "Ctrl+Alt+\\",
+        "text": "ctrl+alt+Backslash"
+      },
+      "reason": "The backslash is its character."
+    },
+    {
+      "name": "F24, which macOS doesn't have",
+      "input": {
+        "modifiers": [
+          "ctrl"
+        ],
+        "key": "F24"
+      },
+      "expected": {
+        "macos": "⌃F24",
+        "windows": "Ctrl+F24",
+        "linux": "Ctrl+F24",
+        "text": "ctrl+F24"
+      },
+      "reason": "A label exists for every key in the table; whether macOS can use it is the check's business."
+    }
+  ]
+}

@@ -423,6 +423,19 @@ final class ViewLogicTests: XCTestCase {
                        "another key profile's id is not this one's")
     }
 
+    /// A shortcut's hold id is `shortcuts/<control>` (DESIGN v2.74 C).
+    func testAShortcutMatchesItsHoldID() {
+        XCTAssertTrue(ViewLogic.isTestHeld(profileID: DeviceProfile.shortcutsID, control: "shortcut-1",
+                                           activeProfileID: DeviceProfile.dualSenseID,
+                                           down: ["shortcuts/shortcut-1"]))
+        XCTAssertFalse(ViewLogic.isTestHeld(profileID: DeviceProfile.shortcutsID, control: "shortcut-2",
+                                            activeProfileID: DeviceProfile.dualSenseID,
+                                            down: ["shortcuts/shortcut-1"]))
+        XCTAssertFalse(ViewLogic.isTestHeld(profileID: DeviceProfile.shortcutsID, control: "shortcut-1",
+                                            activeProfileID: DeviceProfile.dualSenseID, down: ["shortcut-1"]),
+                       "a raw id is a pad control, never a shortcut")
+    }
+
     func testAPadControlLightsOnlyOnTheSlotsProfile() {
         let down = ["keyboard/f13", "r2"]
         XCTAssertTrue(ViewLogic.isTestHeld(profileID: DeviceProfile.dualSenseID, control: "r2",
@@ -490,7 +503,8 @@ final class ViewLogicTests: XCTestCase {
     }
 
     func testProfileTabTitlesMatchTheEditorsTabs() {
-        XCTAssertEqual(ViewLogic.profileTabs.map(\.title), ["DualSense", "Xbox", "Other gamepad", "Keys", "Media Keys"])
+        XCTAssertEqual(ViewLogic.profileTabs.map(\.title), ["DualSense", "Xbox", "Other gamepad", "Keys", "Media Keys", "Shortcuts"],
+                       "Shortcuts sits after Media Keys; the F13–F24 chip keeps its name (DESIGN v2.74).")
         XCTAssertEqual(ViewLogic.profileTabTitle(id: DeviceProfile.keyboardID, displayName: "Keyboard Keys"), "Keys")
         XCTAssertEqual(ViewLogic.profileTabTitle(id: "fake-pedal", displayName: "Fake Pedal"), "Fake Pedal",
                        "A registered device's chip uses its own name.")

@@ -159,6 +159,18 @@ pub const BUILT_IN_PROFILE_IDS: [&str; 5] = [
     MEDIA_KEYS_PROFILE_ID,
 ];
 
+/// The ids no profile file and no registered device may use: the built-in
+/// profiles' and the Shortcuts device's, whose controls come from config
+/// (ADR 0020, DESIGN v2.74 A.6).
+pub const RESERVED_PROFILE_IDS: [&str; 6] = [
+    DUALSENSE_PROFILE_ID,
+    XBOX_PROFILE_ID,
+    GENERIC_GAMEPAD_PROFILE_ID,
+    KEYBOARD_PROFILE_ID,
+    MEDIA_KEYS_PROFILE_ID,
+    crate::shortcuts::SHORTCUTS_PROFILE_ID,
+];
+
 const fn control_ids<const N: usize>(table: &[(&'static str, &str, &str); N]) -> [&'static str; N] {
     let mut ids = [""; N];
     let mut index = 0;

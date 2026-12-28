@@ -10969,6 +10969,7 @@ titles are Title Case in code and drawn uppercase by style.
 | Registered Devices | `REGISTERED_DEVICES_NOTE`; `NO_REGISTERED_DEVICE`; each device with Remove | the same rows with "May start the microphone" |
 | Pedals and Macro Keys | Use F13–F24 keys toggle; the Linux note; the taken-keys note; the help note (I) | Use F13–F20 keys toggle; Input Monitoring state; Allow Input Monitoring…; Check Again; the help (I) |
 | Media Keys | Use media keys toggle; the Linux note; the taken-keys note; the help note (I) | Use the media keys toggle; Grant Access; the help (I) |
+| Keyboard Shortcuts (**added by v2.74 E.5**) | the Keyboard Shortcuts switch and its line; Show Shortcuts | the same rows |
 
 *Voice*
 
@@ -11103,7 +11104,9 @@ docs change of the same stack.
   registered devices: in use → `live` "In use"; connected → `idle`
   "Connected, not in use"; else `off` "Not connected". The keys profiles
   (they work beside the slot): unavailable → `off` "Unavailable here";
-  off → `off` "Off"; else `live` "On". `battery` is the whole
+  off → `off` "Off"; else `live` "On" (**amended by v2.74 E.1**: the
+  Shortcuts chip reads `off` "Not set up" after Off while none of its
+  shortcuts has an action). `battery` is the whole
   `batteryGauge` output on the in-use non-keys chip, else null. `name` is
   "<label>, <status>[, battery <words> | , wired]".
 - `profile-off.json`: `profileOff({profileId, off, unavailable})` →
@@ -11490,3 +11493,417 @@ Windows and Linux, which draw F13–F24).
    selected key `Highlight`).
 4. The Create and Options labels moved beside their pills (A.7), off the
    approved art's positions: the maintainer signs off on the move.
+
+# v2.74 addendum — Keyboard shortcuts as a device (ADR 0020, #301)
+
+Issue #301; no spec step. **The change:** the ordinary keyboard becomes a
+device, chip **Shortcuts** (profile id `shortcuts`), beside Keys
+(F13–F24, profile `keyboard`, not renamed) and Media Keys, outside the
+Controller slot. Its controls are shortcuts the person records; each
+needs ⌃, ⌥ or ⌘ (Ctrl, Alt or Win/Super), is global, and delivers press
+and release, so holds work. The core owns every rule (`powerup_core::
+shortcuts`); the shells only capture. #301 ships it in one branch: the
+contract, the core, the config keys, the bridge, the IPC types and the
+shared view rules (A–C, E–G), then capture on each OS and both editors
+(D, E). D and H say what each OS built and what tests it.
+
+**It supersedes** (inline marks at each place): CONTEXT.md's Device
+entry ("The host computer's own keyboard … is not a device"); the v2.72
+J `device-chips.json` keys-profile states (Shortcuts adds "Not set up")
+and the v2.72 G Devices table (a Keyboard Shortcuts group follows Media
+Keys). There is no picture, so v2.73 is untouched: Shortcuts is not a
+built-in profile, and a profile with no picture gets the list (HK-434).
+
+**A. Model and config.**
+
+1. `SHORTCUTS_PROFILE_ID = "shortcuts"`, hold owner prefix
+   `SHORTCUT_HOLD_PREFIX = "shortcuts/"` (a held shortcut's hold id is
+   `shortcuts/<control>`), `MAX_SHORTCUTS = 12`, `MAX_SHORTCUT_NAME = 40`
+   (characters, after trimming), `MAX_SHORTCUT_ID = 64` (bytes).
+2. `Modifiers { ctrl, alt, shift, meta }` (meta is ⌘, Win or Super);
+   `Chord { modifiers, key }`, `key` a W3C `KeyboardEvent.code` from the
+   core's key table (85 keys: `KeyA`–`KeyZ`, `Digit0`–`Digit9`, `F1`–`F24`,
+   `Space`, `Enter`, `Tab`, `Backspace`, `Delete`, `Insert`, `Home`,
+   `End`, `PageUp`, `PageDown`, the four arrows and 11 punctuation keys;
+   F21–F24 and Insert are PC only, so a Mac has 80). A chord's canonical
+   text is its modifier names in the order ctrl, alt, shift, meta, then
+   the key, joined by `+` (`ctrl+alt+Space`); `parse_chord_text` reads it
+   back. Labels: macOS glyphs ⌃⌥⇧⌘ with no separator then the key's
+   glyph or name (`⌃⌥Space`, `⌘↩`, `⌃⌥⇧⌘⇟`); Windows `Ctrl+Alt+Shift+Win+Page
+   Down`; Linux the same with `Super`.
+3. `KeyboardShortcut { id, name: Option<String>, chord, generation: u32 }`.
+   The id is `shortcut-<n>`, never reused: `next_shortcut_id` returns an
+   n at least `keyboardShortcutsNextID` and above every n in the list and
+   every n among `deviceMappings.shortcuts`' keys, and the counter after
+   it. `generation` starts at 1 and goes up by one (saturating) on each
+   re-record to a new chord. The Wayland portal's id is
+   `portal_shortcut_id` = `<id>-g<generation>`.
+4. config.json, after `keyboardKeysEnabled`:
+   - `keyboardShortcuts`: an array of `{generation?, id, key, modifiers,
+     name?}` (keys sorted, `generation` left out when 1, `name` when none,
+     `modifiers` in canonical order), written only when not empty.
+   - `keyboardShortcutsEnabled`: default true, written only when false.
+   - `keyboardShortcutsNextID`: default 1, written only when above 1.
+
+   Read item by item: an item that isn't an object, whose id isn't a
+   non-empty string of at most 64 bytes, whose key isn't in the table,
+   whose modifiers aren't an array of known names with ctrl, alt or meta
+   among them, whose name is neither a string nor null, or whose id or
+   chord was already read, is dropped alone; items past the twelfth are
+   dropped. A name is trimmed and cut at 40 characters (by grapheme); a
+   blank one is none. A generation or counter that isn't an integer from
+   1 to `u32::MAX` reads as 1. No OS's refusals apply when reading, so a
+   file another OS wrote is never rewritten lossily. Pinned by
+   `config/round-trip.json` ("keyboard shortcuts …" cases).
+5. `RESERVED_PROFILE_IDS` = the five built-in ids plus `shortcuts`: no
+   profile file and no registered device may use one (the existing
+   "reserved" errors; `profile-load.json` "every reserved id is
+   refused", `client-message.json` "registerDevice with the Shortcuts
+   id"). `docs/profile-schema.json` lists it.
+6. `shortcuts_profile(list, os)` is the editor's profile: id `shortcuts`,
+   display name "Shortcuts", one `key` control per shortcut in list order,
+   named by `display_name` (the name, else the label), symbol `command`.
+
+**B. Which chords may be recorded.** `check_shortcut(chord, existing,
+except_id, host) -> Result<Option<caution>, ShortcutRefusal>`, with
+`ShortcutHost { os, system_chords: Option<Vec<Chord>>, voice_over }`. The
+first hit wins, in this order:
+
+| Refusal (`kind`) | When | Words |
+|---|---|---|
+| `escape` | the key is Escape | "Escape cancels recording, so it can't be part of a shortcut." |
+| `unknownKey` | not in the table | "PowerUp can't use that key in a shortcut. Try a letter, a number, Space or an F-key." |
+| `notOnThisOs` | a PC-only key on macOS | "This key can't be used on this computer." |
+| `noModifier` | no modifier | "A shortcut needs {⌃, ⌥ or ⌘ / Ctrl, Alt or Win / Ctrl, Alt or Super}, so plain typing never sets it off." |
+| `shiftOnly` | Shift alone | "Shift alone isn't enough: add {the same words}." |
+| `macOptionOnly` | macOS {⌥} or {⌥⇧} | "macOS doesn't let apps use ⌥ alone or ⌥⇧ for a shortcut. Add ⌃ or ⌘." |
+| `windowsF12` | Windows, the key F12 | "Windows keeps F12 for debuggers, so it can't be part of a shortcut." |
+| `altGr` | Windows, ctrl+alt without meta on a letter, digit or punctuation key | "{label} is also AltGr+{key} on Windows, which types characters like @ and € on many keyboards. Add Win, or pick another." |
+| `duplicate` | the same chord is recorded (other than `except_id`) | "{label} is already recorded as “{name}”." / "{label} is already recorded." |
+| `powerUpShortcut` | PowerUp's window shortcuts (⌘D/Ctrl+D Dictate, ⇧⌘D/Ctrl+Shift+D Talk, ⌘N/Ctrl+N New Session, ⌘↩/Ctrl+Enter Send, ⌘,/Ctrl+, Settings) | "{label} is PowerUp's own shortcut ({what}). Pick another." |
+| `systemShortcut` | macOS: in `system_chords` when given (the symbolic hot keys on in System Settings), else in the fallback list, or in the always list; Windows and Linux: their reserved lists | from the live list: "{label} is a macOS shortcut that's on in System Settings › Keyboard › Keyboard Shortcuts. Turn it off there, or pick another."; otherwise "{label} belongs to {macOS / Windows / your desktop}. Pick another." |
+| `everydayShortcut` | Copy, Paste, Cut, Undo, Redo, Select All in each OS's keys | "{label} is {what} in every app. Pick another." |
+| `terminalShortcut` | ⌃C / Ctrl+C ("stops what's running") and ⌃D / Ctrl+D ("ends the session"), when not refused earlier | "{label} {what} in a terminal and in Claude Code. Pick another." |
+| `tooMany` | `add_shortcut` with 12 recorded (checked first) | "PowerUp holds up to 12 shortcuts. Remove one to record another." |
+
+The tables are the core's (`shortcuts.rs`): macOS always (⌘Q ⌘W ⌘H ⌥⌘H
+⌘M ⌘Tab ⇧⌘Tab ⌘\` ⌃⌘Q ⇧⌘Q ⌃⌘Space ⌃⌘F ⇧⌘/), the macOS symbolic fallback
+(⌘Space ⌥⌘Space ⌃Space ⌃⌥Space ⇧⌘3/4/5 ⌃⇧⌘3/4 ⌃↑↓←→ ⌃1–⌃9 ⌃F1–⌃F8 ⌥⌘D
+⌘F5 ⌥⌘F5 …), Windows (Alt+Tab, Alt+Shift+Tab, Ctrl+Alt+Tab, Alt+F4,
+Alt+Space, Ctrl+Alt+Delete and the Win shortcuts Windows keeps) and Linux
+(Alt+Tab, Alt+F2, Alt+F4, Alt+Space, Ctrl+Alt+Delete, Ctrl+Alt+Backspace,
+Ctrl+Alt+F1–F12, Ctrl+Alt+T, Ctrl+Alt+L, Super+L, Super+Space, Super+Tab
+…). `device/shortcut-check.json` pins every refusal kind and its words.
+
+Cautions (an allowed chord; first match): Windows Ctrl+Alt+Space "{label}
+is also AltGr+Space on Windows. While PowerUp holds it, AltGr+Space won't
+type."; the primary modifier alone ({⌘}/{⌘⇧} on macOS, {Ctrl}/{Ctrl⇧}
+elsewhere) "Many apps use {label}. While PowerUp holds it, they won't get
+it."; macOS {⌃}/{⌃⇧} "Terminals and Claude Code use ⌃ keys like {label}.
+While PowerUp holds it, they won't get it."; a Windows Win chord "Windows
+keeps many Win shortcuts. If it keeps this one, PowerUp says so."; a
+Linux Super chord "Your desktop uses many Super shortcuts. If it keeps
+this one, PowerUp says so."; macOS ⌃⌥ with VoiceOver on "VoiceOver is on
+and uses ⌃⌥ with other keys, so {label} may not reach PowerUp while it
+runs."
+
+`usable_here(shortcut, os)`: the key exists on `os` and the chord is not
+`macOptionOnly`, `windowsF12` or `altGr` there. The reserved lists are
+not applied to a stored shortcut.
+
+**C. List edits, mapping and holds.**
+
+1. `add_shortcut(config, chord, host)`: TooMany first, then the check; a
+   new shortcut gets the next id, no name, generation 1, and no action:
+   any stale `deviceMappings.shortcuts.<id>` is removed. Returns
+   `ShortcutChange { config, id, caution }`.
+2. `rerecord_shortcut(config, id, chord, host)`: checked with `except_id
+   = id`; an unknown id or the same chord leaves the config unchanged (no
+   generation bump); otherwise the chord changes and the generation goes
+   up. The id, name and mapping stay.
+3. `rename_shortcut(config, id, name)`: trimmed, cut at 40, blank or
+   null clears. `remove_shortcut(config, id)`: drops the item and its
+   mapping entry, and the `shortcuts` mapping key when it ends empty.
+   The counter keeps going, so the id is never reused.
+4. A shortcut's action is `deviceMappings.shortcuts.<id>` (default None,
+   ADR 0006). Its events go through `KeyState::step_known(known, event)`
+   (`step` delegates), with `has_command_modifier: false`: a repeat and
+   a second down do nothing, an id that isn't recorded never begins. The
+   hold rule, `TestModeState` and the activity feed are unchanged; the
+   feed names the control by `display_name`.
+5. Which are claimed (`claimed_shortcut_ids(config, os, ClaimInput {
+   portal, recording, test_mode })`, ids in list order): the switch off →
+   none; the Wayland portal → every usable shortcut, recording or not
+   (presses are ignored while recording or unmapped); recording → none;
+   test mode → every usable shortcut; otherwise each usable one with an
+   action. **A shortcut is taken from other apps only while it has an
+   action**, except on Wayland (ADR 0020 Decision 3).
+   `device/shortcut-claimed.json` pins it.
+6. No core Platform trait: Keys and Media Keys have none either. The
+   shared types (`Chord`, `ShortcutClaim`, `portal_shortcut_id`) are what
+   the platform crates use.
+
+**D. Capture (each OS).** A chord another app holds may never reach the
+recorder (E.3, the bar's `waited`); a failed claim is reported per
+shortcut (G). A **forced release** (an `Ended` for every held shortcut,
+Keys key and media key, then a fresh key state) runs whenever a release
+may never come.
+
+1. **macOS** (`ShortcutService.swift`, `AppState`). Carbon
+   `RegisterEventHotKey` with `kEventHotKeyExclusive` on the application
+   event target, press and release from `kEventHotKeyPressed`/`Released`;
+   no Input Monitoring or Accessibility. `eventHotKeyExistsErr` is
+   `taken`, another error `failed`. The registrar is a seam
+   (`HotKeyRegistering`): `CarbonHotKeys` does nothing until its first
+   `register`, and its `stop()` (called by `ShortcutService.stop()` at
+   quit) unregisters every hot key and removes the event handler, which
+   holds an unretained pointer back to it. The check's `system_chords`
+   come from `CopySymbolicHotKeys()`, `voice_over` from `NSWorkspace`, and
+   secure input (`IsSecureEventInputEnabled()`) is polled while the
+   editor shows. **Keys by character:** a letter, digit or punctuation key
+   is named by the character the current ASCII-capable layout types on
+   it (`UCKeyTranslate`), as macOS's own shortcuts and Windows and X11
+   (E.3) are, and the symbolic hot keys are read the same way: on a German
+   QWERTZ Mac the key at the US Y place records ⌘Z and is refused as
+   Undo, and on AZERTY ⌘ with the key at US A is ⌘Q. A key whose
+   character the table hasn't (ß, é) is `unknownKey`. A chord is
+   registered on the key that types its character now, and every hot key
+   moves when the layout changes (`kTISNotifySelectedKeyboardInputSource
+   Changed`); with no key that types it the claim is `layout`. Keys that
+   type no character (F-keys, Space, arrows) go by place. The forced
+   release runs on `NSWorkspace.willSleep`, `screensDidSleep`,
+   `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`
+   (a lock with the display on fires none of the others). AppState's
+   side effects `.shortcuts` (holding the claimed shortcuts) and
+   `.sleepObserver` (those observers and the layout's, on the injectable
+   `AppState.SleepCenters`) are off in tests unless a test passes fakes.
+   Remote typing after a send that a shortcut's release set off waits
+   (at most 1 s, every 20 ms) until ⌃⌥⇧⌘ are up
+   (`CGEventSource.flagsState`).
+2. **Windows** (`powerup-platform-windows::shortcuts`, the Tauri shell).
+   `tauri-plugin-global-shortcut` / `global-hotkey` (`RegisterHotKey`; the
+   release comes from its `GetAsyncKeyState` poll). "already registered"
+   is `taken`, another error `failed`. An Alt chord without Ctrl, or any
+   Win chord, taps the injector's unassigned key 0xE8 on the press
+   (`needs_menu_mask`, `mask_menu_key`), so the menu bar or the Start
+   menu doesn't open on release. `SessionWatch`, a hidden window, runs
+   the forced release on `WM_WTSSESSION_CHANGE` (lock, disconnect,
+   sign-out) and `WM_POWERBROADCAST` suspend.
+3. **X11** (the shell, `powerup-platform-linux::xkeys`).
+   `global-hotkey`'s `XGrabKey`; a chord whose key has no keycode in the
+   current keyboard map (`missing_shortcut_keys`, global-hotkey's own
+   lookup) is `layout` and isn't grabbed.
+4. **Wayland** (`powerup-platform-linux::portal`). The GlobalShortcuts
+   portal, its session owned by one `ShortcutsWorker` thread that binds
+   the newest wanted list from a slot (a pending `BindShortcuts` is
+   closed with `Request.Close` first; `Session.Close` runs there, never
+   on the main thread). The recorded chord is only `preferred_trigger`
+   (`xdg_trigger`: `CTRL+ALT+space`); once bound, the desktop's
+   `trigger_description` is the claim `desktop` and the label. Each bind
+   closes the session and asks the person again, so **only a change of
+   portal id, control or preferred trigger rebinds** (`same_binding`): a
+   rename changes only the description and binds nothing, and the new
+   name goes with the next bind that does. Response 1 is `declined`
+   (Ask Again binds again), 2 or a failed call `failed`;
+   `Session.Closed` from the desktop releases every held shortcut and
+   fails every claim. The rules are a pure state machine
+   (`ShortcutsSession`) tested on every OS.
+5. **Linux, both paths:** logind's `PrepareForSleep(true)`, the session's
+   `Lock` and its `LockedHint` becoming true run the forced release
+   (`logind::listen_pauses`, only PowerUp's own session's lock counts).
+6. **The Tauri shell** (`main.rs`) registers each claimed shortcut off
+   the portal path under the wanted id `shortcuts/<id>@<chord text>`
+   (`shortcuts/shortcut-1@ctrl+alt+Space`), so a re-record is a new
+   wanted id and re-registers through the existing diff. Remote typing
+   waits (at most 1 s, every 20 ms) until Ctrl, Alt, Shift and Win/Super
+   are up before **every** remote job but Refresh, not only after a
+   shortcut's release as on macOS: with nothing held it returns at once
+   (on X11 it opens one X connection per job for `XQueryKeymap`). The
+   macOS Tauri dev build registers no `shortcuts/` id (`takes()`), so it
+   never holds chords beside the Swift app, and reads Unavailable here.
+
+**E. The editor and Settings.**
+
+1. Chip: `PROFILE_TABS` / `ViewLogic.profileTabs` gain `shortcuts:
+   "Shortcuts"` after Media Keys. `deviceChips` takes `notSetUp`
+   (Shortcuts only, absent is false): unavailable → `off` "Unavailable
+   here"; off (the switch) → `off` "Off"; not set up (none has an
+   action) → `off` "Not set up"; else `live` "On"; never a battery.
+   `isTestHeld` treats `shortcuts` as a keys profile.
+2. `profileOff` for `shortcuts`: unavailable → "This desktop doesn’t let
+   apps use shortcuts from the background, so they can’t be used here."
+   (no setting, no button); off → "Your shortcuts are off, so other apps
+   get those keys." with `keyboardShortcutsEnabled` and "Turn On".
+3. The editor is the list: each row shows the chord as keycaps and the
+   name. Above it the bar (`shortcutBar`, `view/shortcut-bar.json`):
+   "Record Shortcut", or "Press your shortcut… (Esc cancels)" while
+   recording; disabled with 12 recorded (not while recording) with the
+   TooMany words as its help, or where shortcuts can't work with "This
+   desktop doesn’t let apps use shortcuts from the background."; the help
+   "Needs {⌃, ⌥ or ⌘ / Ctrl, Alt or Win / Ctrl, Alt or Super}. Works in
+   any app once it has an action."; the empty state "No shortcuts yet.
+   Record one, like {⌃⌥P / Ctrl+Alt+F9 / Ctrl+Alt+P}, then choose what it
+   does." (available, none recorded, not recording); a refusal as an
+   alert while recording; the last caution as a note once recording
+   ends; after 3 s of recording with no key (`waited`, cleared by any key
+   or refusal) "Nothing arrived? Another app or the system may already
+   use that shortcut."; and with macOS secure input on "Secure keyboard
+   entry is on in another app, so macOS may hold your shortcuts back
+   until it ends."
+4. The Selected button card (`shortcutCard`, `view/shortcut-card.json`):
+   titled by the name, else the chord; a "Shortcut" row with "Record
+   Again"; a "Name" field whose placeholder is the chord; the claim's
+   status line (G), none while recording (every claim is let go then,
+   or on Wayland its presses ignored, so no line would be true); "Remove
+   Shortcut", after the action's help and above Test buttons in both
+   apps; and after removing "Removed {label}." While recording again,
+   the refusal and the "Nothing arrived?" hint show (on macOS on the bar,
+   in the Tauri app on the card under Record Again).
+5. Settings → Devices gains a **Keyboard Shortcuts** group after Media
+   Keys (`shortcutsRow`, `view/shortcuts-row.json`): the switch titled
+   "Keyboard Shortcuts"; its text "None recorded yet." / "{n} recorded,
+   {m} on." / "{n} recorded, all off." (switch off) / the unavailable
+   words (switch disabled); and "Show Shortcuts", which closes the
+   drawer and picks the chip. The Devices intro reads "PowerUp uses one
+   controller, one microphone and one speaker at a time. Pedals, macro
+   keys, media keys and your own shortcuts work beside the controller."
+6. Recording: the recorder ignores autorepeat. While recording, a fresh
+   non-modifier key down is a new chord, even with the last chord's
+   modifiers still held (⌃C refused, C up, then ⌃J records ⌃J). Once
+   recording ends it swallows key events until every key of the last
+   chord that is actually down is up, so the Space of ⌃⌥Space never
+   clicks the focused button. A modifier on its own updates the preview
+   and leaves the 3 s quiet timer running, since a chord another app
+   holds still lets its modifiers through. Escape cancels. A refusal
+   keeps recording on. Both apps end recording when the window loses
+   focus (forgetting every key seen down, as their key-ups go
+   elsewhere), when a drawer opens, on the Record button again and on
+   another chip; the Tauri app also ends it on a click anywhere else.
+   The Tauri rule is `recorderKeys()` in view.js, the Mac's
+   `ShortcutRecorder`.
+
+**F. Bridge and IPC.**
+
+1. FFI (`powerup-core-ffi/src/shortcuts.rs`): `CoreChord { modifiers,
+   key }`, `CoreKeyboardShortcut { id, name, modifiers, key, generation }`
+   (in `CoreAppConfig` with `keyboard_shortcuts_enabled` and
+   `keyboard_shortcuts_next_id`), `CoreShortcutHost { os, system_chords,
+   voice_over }`, `CoreShortcutCheck { refusal, text, caution }`,
+   `CoreShortcutOutcome { config, id, caution, refusal, text }` (on a
+   refusal `config` is the one given). Exports `shortcut_label`,
+   `shortcut_chord_text`, `shortcut_parse_chord`, `shortcut_check`,
+   `shortcut_add`, `shortcut_rerecord`, `shortcut_rename`,
+   `shortcut_remove`, `shortcuts_profile`, `shortcut_usable`,
+   `shortcut_display_name`, `shortcut_portal_id`, `shortcut_claimed_ids`,
+   `shortcut_config_claim`, `shortcut_key_step`, `shortcut_key_codes`.
+   An unknown `os` or modifier name is a `CoreBridgeError`. Swift:
+   `CoreBridgeShortcuts.swift` (`CoreBridge.Chord`, `ShortcutHost`, the
+   wrappers) and `RecordedShortcut` in `Models.swift` (SwiftUI already
+   has a `KeyboardShortcut`); `DeviceProfile.shortcutsID`.
+2. IPC (`rust/powerup-app/src/ipc.rs`): `UiCommand::SetShortcutRecording
+   { on, id? }`, `AddShortcut { modifiers, key }`, `RerecordShortcut { id,
+   modifiers, key }`, `RenameShortcut { id, name? }`, `RemoveShortcut { id
+   }`, `AskShortcutsAgain`; `UiEvent::ShortcutRecorded { id, caution }`,
+   `ShortcutRefused { text }`; `Setting::KeyboardShortcutsEnabled`;
+   `UiSettingValues.keyboardShortcutsEnabled`; `UiSettings.shortcuts:
+   UiShortcuts { available, enabled, recording (the id, "" for a new one,
+   null), max, items: [UiShortcut { id, name, label, displayName,
+   modifiers, key, claim, trigger, mapped }] }`.
+3. The runtime edits the config through the core and saves: a recorded
+   chord ends recording and emits `shortcutRecorded` then
+   `settingsChanged`; a refusal emits `shortcutRefused` and keeps
+   recording on. `set_shortcut_claims` takes the shell's reports
+   (`settingsChanged` only when they change); `AskShortcutsAgain` turns
+   a declined claim back into asked for. An item's claim is the config's
+   (`config_claim`: `off`, `unsupported`, `notMapped`), else the shell's
+   report, else `pending`. `shortcuts_available` is false on a Linux
+   session whose keys path is Unavailable and on the macOS Tauri dev
+   build (the Swift app holds the chords there, D.6);
+   `shortcuts_portal` is the portal path. The labels, refusals and
+   usability follow `ShortcutOs::current()` unless `set_shortcut_os`
+   sets another (a test reading Settings as Windows or Linux would).
+
+**G. Status words** (`shortcutStatus({claim, label, trigger, platform,
+winChord})` → `{text, button}`, `view/shortcut-status.json`; the card
+shows it, a row's tooltip too). `label` is the chord's label, or the
+desktop's trigger once bound.
+
+| Claim | Words |
+|---|---|
+| `notMapped` | "Give it an action to turn it on. Until then other apps keep {label}." |
+| `off` | "Shortcuts are off. Turn them on to use {label}." |
+| `pending` | "Turning it on…" |
+| `asking` | "Waiting for your desktop to confirm…" |
+| `on` | "On: works in any app." |
+| `taken` | "Couldn't claim {label}: another app uses it."; a Win chord on Windows: "Couldn't claim {label}: Windows keeps it, or another app uses it." |
+| `failed` | "Couldn't claim {label}: {macOS / Windows / your desktop} refused it." |
+| `desktop` | "On: your desktop set it to {trigger}." |
+| `unassigned` | "Your desktop hasn't given it a key yet. Set one in your desktop's keyboard settings." |
+| `declined` | "Your desktop didn't allow this shortcut. Ask Again shows its dialog again." with the button "Ask Again" |
+| `unsupported` | "PowerUp can't use this shortcut on this computer. Record it again to pick another." |
+| `layout` | "Your keyboard layout has no key for {label}, so it can't be claimed. Switch to a Latin layout, or record another." |
+
+Any other claim word has no line (null).
+
+**H. Verification.**
+
+- Core: `shortcuts.rs` unit tests (the key table, labels per OS, the
+  modifier rule, the live macOS list replacing the fallback, ids never
+  reused, an orphan mapping dropped, re-record and generation, names by
+  grapheme, claims); `tests/shortcuts.rs` plays `device/shortcut-labels`,
+  `shortcut-check`, `shortcut-list` and `shortcut-claimed`; `tests/config.rs`
+  plays the round-trip cases; `keys.rs`
+  `a_known_key_steps_like_a_built_in_one`.
+- ffi: `a_shortcut_is_recorded_named_and_removed_through_the_bridge`,
+  `labels_and_unknown_names_cross_the_bridge`,
+  `a_shortcut_key_steps_once_per_hold`.
+- Swift: `ShortcutFixtureTests` (the four device tables through the
+  bridge, the profile, the key step, the config keys);
+  `ViewFixtureTests` (the four new view tables, the edited chips,
+  profile-off and settings tables, and every view table is played);
+  `ViewLogicTests.testAShortcutMatchesItsHoldID`.
+- App: `tests/shortcuts.rs` (record, refuse, re-record, rename, remove,
+  the switch, reported claims, Ask Again, in a temp store; the wanted id
+  `a_wanted_id_carries_its_control_and_chord`,
+  `each_system_reads_its_own_labels_claims_and_refusals`, holds and Push to Talk,
+  the feed, test mode, the releases, `sleep_or_a_lock_lets_every_held_
+  shortcut_go`, a hidden window ending recording); `tests/devices.rs`
+  `a_held_shortcut_outlives_the_pad_leaving`; main.rs's own tests
+  (`a_recorded_shortcut_is_its_chord_as_a_hot_key`,
+  `a_refused_shortcut_is_taken_or_failed`, `only_x11_checks_the_layout`);
+  node `view-fixtures.test.js`, `view.test.js` (`chordFromEvent`,
+  `recorderKeys`: the swallowed keys, a fresh key a new chord, the timer
+  left running on a modifier) and `markup.test.js` (capture-phase
+  listeners, the keycaps a named image, no claim line while recording,
+  Remove Shortcut above Test buttons).
+- macOS: `ShortcutServiceTests` (registrations follow the claims, taken
+  and failed, the registrar stopped, the recorder and a fresh key with
+  the refused chord's modifier held, the symbolic hot keys, QWERTZ and
+  AZERTY by character, a chord moving with the layout and `layout`);
+  `AppStateShortcutTests` (Push to Talk, the feed, test mode, remove,
+  sleep, `testAScreenLockReleasesAHeldShortcut` through
+  `SleepCenters`, the remote modifier wait); `KeyboardCommandTests` (the
+  key routes); `HermeticStorageTests` (no `CarbonHotKeys()` in tests);
+  `DeviceFirstSnapshotTests` (the Shortcuts chip, recording, the
+  drawer).
+- Windows: `shortcuts.rs` unit tests (the virtual keys, the hot key
+  round trip, `alt_without_ctrl_or_any_win_chord_needs_the_menu_mask`,
+  the wait, the session watch's codes); `tests/shortcuts_window.rs` on
+  CI only (a claimed chord's press and release, the mask, the session
+  watch).
+- Linux: `portal.rs` (`xdg_trigger`, the portal id, the session state
+  machine including `a_rename_alone_keeps_the_session_and_asks_nothing`);
+  `xkeys.rs` (keysyms, `a_key_the_layout_lacks_reads_layout`, the
+  modifier wait); `logind.rs` (sleep, lock and `LockedHint`, only our
+  session); `tests/xtest.rs` under Xvfb on CI.
+- Ledger: HK-452 (the core's rules), HK-453 (macOS), HK-454 (the Tauri
+  runtime and shell), HK-455 (Windows), HK-456 (Linux).
+
+**I. Left for the maintainer.** Hand checks of the layouts: on a German
+QWERTZ and a French AZERTY Mac, ⌘ with the key that types z is refused
+as Undo and one that types y records ⌘Y; switching layout while a
+shortcut is on moves it. Issue #301's done-when names ⌃⌥Space: on
+a Mac where "Select next source in Input menu" is on, PowerUp refuses it
+and says how to free it; the hand check uses ⌃⌥P, or ⌃⌥Space with that
+shortcut off. A picture for the Shortcuts device is an open point; v1 is
+the list.

@@ -199,3 +199,29 @@ test('PowerUp\'s own folder pickers don\'t end test mode, and the chords wait fo
   assert.match(scripts['app.js'], /if \(!ownDialogOpen\(\)\) recheck\(\);/);
   assert.match(scripts['app.js'], /\(shortcut === 'newSession' \|\| shortcut === 'sendDraft'\) && settingsOpen\(\)/);
 });
+
+test('the shortcut recorder takes the window’s keys first, and the runtime’s answers reach it (#301)', () => {
+  const app = scripts['app.js'];
+  assert.match(app, /window\.addEventListener\('keydown', \(event\) => recorderKeyDown\(event\), true\)/, 'capture phase on the window');
+  assert.match(app, /window\.addEventListener\('keyup', \(event\) => recorderKeyUp\(event\), true\)/);
+  assert.ok(app.indexOf("recorderKeyDown(event), true") < app.indexOf('const shortcut = shortcutFor(event)'),
+    'before the window’s own chords');
+  for (const type of ['shortcutRecorded', 'shortcutRefused']) assert.match(app, new RegExp(`payload\\?\\.type === '${type}'`));
+  const editor = scripts['editor.js'];
+  assert.match(editor, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*const step = keys\.down\(event, current\.platform\);\s*if \(step\.type === 'ignore'\) return true;/,
+    'autorepeat and a sent chord’s keys are swallowed (recorderKeys)');
+  // A modifier on its own leaves the "Nothing arrived?" timer running: a
+  // chord another app holds still lets its modifiers reach the window.
+  const preview = editor.match(/if \(step\.type === 'preview'\) \{[^}]*\}/);
+  assert.ok(preview, 'a preview branch');
+  assert.doesNotMatch(preview[0], /stopWaiting|startWaiting/, 'the timer keeps running');
+  assert.match(editor, /keys\.start\(\);\s*startWaiting\(\);/, 'recording forgets keys no longer down');
+  assert.match(scripts['app.js'], /stopTestMode\(\);\s*recorderBlurred\(\);/, 'losing focus forgets every key');
+  assert.match(editor, /box\.setAttribute\('role', 'img'\);\s*box\.setAttribute\('aria-label'/, 'the keycaps are a named image');
+  assert.match(editor, /const status = recording === null \? shortcutStatus\(/, 'no claim line while recording');
+  assert.ok(editor.indexOf("'link destructive shortcut-remove'") < editor.indexOf('card.append(testStrip())'),
+    'Remove Shortcut sits above Test buttons, as on macOS');
+  assert.match(editor, /alert\.setAttribute\('role', 'alert'\)/, 'a refusal is announced');
+  assert.match(scripts['settings.js'], /stopTestMode\(\);\s*cancelRecording\(\);/, 'a drawer ends recording');
+  assert.match(css, /\.keycap \{/);
+});

@@ -298,7 +298,8 @@
           "xbox",
           "generic-gamepad",
           "keyboard",
-          "media-keys"
+          "media-keys",
+          "shortcuts"
         ]
       },
       "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$",

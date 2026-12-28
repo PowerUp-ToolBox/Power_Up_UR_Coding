@@ -13,7 +13,9 @@ import XCTest
 /// monitor, terminate observer or cmux probe is started, so a test needs no
 /// hardware, prompts nobody and binds nothing. Remote mode delivers into
 /// `injector` (a `RecordingInjector`) unless a test passes its own `remote`,
-/// so nothing is ever typed into a real terminal.
+/// so nothing is ever typed into a real terminal. Shortcuts are held by a
+/// `FakeHotKeys` registrar (the `.shortcuts` side effect is on, since the
+/// registrar is fake), so no test ever registers a real global hot key.
 ///
 /// Usage (from a `@MainActor` XCTestCase):
 ///
@@ -82,6 +84,7 @@ final class AppStateTestEnvironment {
                       controller: ControllerService? = nil,
                       keySource: KeySourceService? = nil,
                       mediaKeySource: KeySourceService? = nil,
+                      shortcuts: ShortcutService? = nil,
                       profileLibrary: ProfileLibrary? = nil,
                       speech: SpeechService? = nil,
                       tts: TTSService? = nil,
@@ -92,7 +95,8 @@ final class AppStateTestEnvironment {
                       listener: RemoteListener? = nil,
                       audioDevices: AudioDeviceStore? = nil,
                       transcriptStore: TranscriptStore? = nil,
-                      clock: (any RemoteTurnClock)? = nil) -> AppState {
+                      clock: (any RemoteTurnClock)? = nil,
+                      sleepCenters: AppState.SleepCenters? = nil) -> AppState {
         let app = AppState(configStore: configStore ?? makeConfigStore(),
                  controller: controller,
                  keySource: keySource ?? KeySourceService(tap: FakeKeyTap(), access: FakeInputMonitoringAccess(granted: false)),
@@ -100,6 +104,7 @@ final class AppStateTestEnvironment {
                      profileID: DeviceProfile.mediaKeysID, tap: FakeKeyTap(),
                      access: FakeInputMonitoringAccess(granted: false),
                      controlForKeyCode: KeySourceService.mediaControl(forKeyType:)),
+                 shortcuts: shortcuts ?? Self.makeShortcutService(),
                  // Never the real ~/Library/Application Support/PowerUp/Profiles.
                  profileLibrary: profileLibrary
                      ?? ProfileLibrary(directory: directory.appendingPathComponent("Profiles", isDirectory: true)),
@@ -113,12 +118,26 @@ final class AppStateTestEnvironment {
                  audioDevices: audioDevices,
                  transcriptStore: transcriptStore,
                  clock: clock ?? ManualRemoteTurnClock(),
-                 sideEffects: [])
+                 // The sleep and lock observers only on centres the test
+                 // posts to, never this Mac's.
+                 sleepCenters: sleepCenters,
+                 sideEffects: sleepCenters == nil ? [.shortcuts] : [.shortcuts, .sleepObserver])
         // No window in a test: never fall back to firing the real app
         // menu's Settings… item (DESIGN v2.72 F.6). A test that counts
         // reopens injects its own.
         app.reopenMainWindow = {}
+        // Remote typing never waits on the keys really held on this Mac.
+        app.modifierKeysHeld = { false }
         return app
+    }
+
+    /// A shortcut service on a fake registrar that reads nothing from this
+    /// Mac: a US layout (every key by its place), no system shortcuts (the
+    /// core's fallback list applies), no VoiceOver, no secure input.
+    static func makeShortcutService(registrar: FakeHotKeys? = nil) -> ShortcutService {
+        ShortcutService(registrar: registrar ?? FakeHotKeys(), layout: { .positional }, systemHotKeys: { _ in nil },
+                        voiceOver: { false },
+                        secureInputCheck: { false })
     }
 
     /// Parks the storage overrides in `TestSandbox.quarantine` (never back on

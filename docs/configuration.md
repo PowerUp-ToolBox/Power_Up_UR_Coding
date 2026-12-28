@@ -70,6 +70,23 @@ works the same way: it is `false` by default and written only when it is
 `true`. Their mappings live under `deviceMappings["media-keys"]`, and every
 key starts at `none`.
 
+`keyboardShortcuts` holds the shortcuts you recorded on the **Shortcuts**
+device, in the order you recorded them, at most 12. Each is
+`{"id": "shortcut-1", "modifiers": ["ctrl", "alt"], "key": "KeyP"}`, with
+`"name"` when you named it and `"generation"` once you recorded it again.
+`modifiers` are `ctrl`, `alt`, `shift` and `meta` (⌘, Win or Super), and
+`key` is the key's web `KeyboardEvent.code` name (`KeyP`, `Digit5`, `F9`, `Space`,
+`ArrowUp`). Each one needs ctrl, alt or meta. Their actions live under
+`deviceMappings.shortcuts`, by id, and start at `none`. An item PowerUp
+can't read is dropped alone, and the list is written only when it isn't
+empty. `keyboardShortcutsEnabled` is the Shortcuts switch: `true` by
+default and written only when it is `false`; while it is off PowerUp
+holds none of them. `keyboardShortcutsNextID` is the number the next
+shortcut's id starts from, so a removed shortcut's id (and its action)
+never comes back; it is written only when it is above 1. Record and edit
+shortcuts in the main window rather than by hand: PowerUp checks each one
+against your system's shortcuts when you record it.
+
 `trustedDeviceProfiles` lists the ids of the
 [registered devices](profiles.md#registered-devices) you let start the
 microphone (Settings → Devices → Registered Devices). It is sorted, holds no

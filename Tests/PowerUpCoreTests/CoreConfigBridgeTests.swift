@@ -39,6 +39,7 @@ final class CoreConfigBridgeTests: XCTestCase {
             audioInputUid: nil, audioOutputUid: nil, claudeConfigDir: "/k", controllerDeviceId: nil, controllerProfiles: [:],
             hapticsEnabled: fresh.hapticsEnabled, lightEnabled: fresh.lightEnabled,
             keyboardKeysEnabled: fresh.keyboardKeysEnabled, mediaKeysEnabled: fresh.mediaKeysEnabled,
+            keyboardShortcuts: [], keyboardShortcutsEnabled: true, keyboardShortcutsNextId: 1,
             effort: fresh.effort, modelCycle: fresh.modelCycle, harnessKind: fresh.harnessKind,
             acpAgent: fresh.acpAgent, acpCustomCommand: fresh.acpCustomCommand,
             controlMode: fresh.controlMode, remoteTargetKind: fresh.remoteTargetKind,

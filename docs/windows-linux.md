@@ -108,6 +108,14 @@ bar, and Settings as drawers opened from the bottom of the window.
   and KDE on X11 often do): Settings → Devices names them, and you free
   them in the desktop's keyboard shortcut settings. Wayland doesn't let an
   app take only the keys you mapped, so media keys aren't available there.
+- Your own keyboard shortcuts (the Shortcuts chip; Settings → Devices →
+  Keyboard Shortcuts turns them all off). Record one, such as
+  Ctrl+Alt+F9, and give it an action: it then works in any app, holds
+  included, so Ctrl+Alt+F9 can be Talk to Claude. A shortcut needs Ctrl,
+  Alt or Win (Super on Linux). On Windows, Ctrl+Alt with a letter, digit
+  or punctuation key is refused because it is AltGr there, and F12 can't
+  be used. Locking the screen or sleeping ends a held one. See
+  [Your own keyboard shortcuts](controls.md#your-own-keyboard-shortcuts).
 - Your own profile files (docs/profiles.md): drop them in
   `%APPDATA%\PowerUp\Profiles\` on Windows or
   `~/.config/PowerUp/Profiles/` on Linux (`$XDG_CONFIG_HOME/PowerUp/Profiles/`
@@ -183,6 +191,11 @@ same).
 | No session variables at all | No: use cmux | No | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
 <!-- probe-matrix:end -->
 
+Your own keyboard shortcuts work wherever the F13–F24 keys column says
+yes: through key grabs on X11, and on Wayland through the same Global
+Shortcuts portal, where the desktop binds every recorded shortcut and
+shows which keys it chose.
+
 Wayland can't match X11 by design: it has no way for an app to type into
 other windows without the desktop's say (ADR 0009).
 
@@ -194,9 +207,13 @@ is installed. Settings → Where Input Goes marks each kind the same way.
 
 - **GNOME and KDE.** PowerUp types through the Remote Desktop portal. Your
   desktop asks you to allow it the first time, and PowerUp keeps the
-  permission for later runs where the desktop allows. The F13–F24 keys go
-  through the Global Shortcuts portal, which shows its own dialog to
-  confirm them.
+  permission for later runs where the desktop allows. The F13–F24 keys
+  and your recorded shortcuts go through the Global Shortcuts portal,
+  which shows its own dialog to confirm them. A recorded shortcut's keys
+  are only a suggestion there: the desktop may pick others, and the
+  shortcut's line names them. Recording, removing or recording one again
+  shows the dialog again; renaming one doesn't. If you declined, Ask
+  Again on the shortcut shows it again.
 - **Sway and other wlroots desktops.** Settings → Where Input Goes says
   typing is unsupported here, and offers **Use cmux** in one click.
 - **The virtual keyboard (uinput).** A fallback for desktops without the
@@ -230,8 +247,9 @@ mode does on the other systems. It can type any character: one your layout
 lacks goes through a spare key for a moment. Try it with
 `powerup-linux-dev type --app gnome-terminal "hello"`, or leave out
 `--app` to type into whichever window has the focus after three seconds.
-The F13–F24 keys (Settings → Devices) are grabbed from the X server
-while they are on. The virtual keyboard's
+The F13–F24 keys (Settings → Devices) and each recorded shortcut with an
+action are grabbed from the X server while they are on. A shortcut whose
+key your keyboard layout has no key for isn't grabbed, and says so. The virtual keyboard's
 rule is `packaging/linux/71-powerup-uinput.rules`; install it the same way,
 then log out and back in.
 

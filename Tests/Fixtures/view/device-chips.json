@@ -1,6 +1,6 @@
 {
-  "description": "The header's device chips (DESIGN v2.72 A): one per shown profile, in the editor's order, labelled as the profile tabs were; which one is selected (the pick, else the profile the slot's controller uses, else the DualSense, else the first); the dot (live, idle or off) and its state in words; the battery, the whole battery gauge, on the in-use controller's chip only; and the accessible name, which says the state so the dot is not colour alone. The keys profiles work beside the slot, so they are live while on, off while their switch is off, and off with \"Unavailable here\" on a desktop that cannot deliver them. A chip only picks the picture; it never changes the Controller slot.",
-  "function": "ViewLogic.deviceChips(_:picked:battery:) (Tauri: deviceChips) — input {profiles: [{id, displayName, inUse, connected, off, unavailable}], picked, battery: {level, charging, wired} or null}; expected [{id, label, selected, dot, status, battery, name}], battery the battery gauge's {percent, fraction, tint, help, charging} or null",
+  "description": "The header's device chips (DESIGN v2.72 A): one per shown profile, in the editor's order, labelled as the profile tabs were; which one is selected (the pick, else the profile the slot's controller uses, else the DualSense, else the first); the dot (live, idle or off) and its state in words; the battery, the whole battery gauge, on the in-use controller's chip only; and the accessible name, which says the state so the dot is not colour alone. The keys profiles work beside the slot, so they are live while on, off while their switch is off, and off with \"Unavailable here\" on a desktop that cannot deliver them. The Shortcuts device (DESIGN v2.74) is a keys profile too, also off with \"Not set up\" while none of its shortcuts has an action (input notSetUp, absent is false). A chip only picks the picture; it never changes the Controller slot.",
+  "function": "ViewLogic.deviceChips(_:picked:battery:) (Tauri: deviceChips) — input {profiles: [{id, displayName, inUse, connected, off, unavailable, notSetUp?}], picked, battery: {level, charging, wired} or null}; expected [{id, label, selected, dot, status, battery, name}], battery the battery gauge's {percent, fraction, tint, help, charging} or null",
   "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testDeviceChipsTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.72).",
   "capturedAgainst": "PowerUp at the v2.72 stack, 2026-12-24",
   "cases": [
@@ -1060,6 +1060,194 @@
       },
       "expected": [],
       "reason": "No shown profiles is no chips."
+    },
+    {
+      "name": "Shortcuts with one held",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "shortcuts",
+            "displayName": "Shortcuts",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false,
+            "notSetUp": false
+          }
+        ],
+        "picked": "shortcuts",
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "live",
+          "status": "In use",
+          "battery": null,
+          "name": "DualSense, In use"
+        },
+        {
+          "id": "shortcuts",
+          "label": "Shortcuts",
+          "selected": true,
+          "dot": "live",
+          "status": "On",
+          "battery": null,
+          "name": "Shortcuts, On"
+        }
+      ],
+      "reason": "The Shortcuts device works beside the slot, so it is live while one has an action."
+    },
+    {
+      "name": "Shortcuts with none set up",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "shortcuts",
+            "displayName": "Shortcuts",
+            "inUse": false,
+            "connected": false,
+            "off": false,
+            "unavailable": false,
+            "notSetUp": true
+          }
+        ],
+        "picked": "shortcuts",
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "live",
+          "status": "In use",
+          "battery": null,
+          "name": "DualSense, In use"
+        },
+        {
+          "id": "shortcuts",
+          "label": "Shortcuts",
+          "selected": true,
+          "dot": "off",
+          "status": "Not set up",
+          "battery": null,
+          "name": "Shortcuts, Not set up"
+        }
+      ],
+      "reason": "Recorded or not, none has an action yet, so none is held."
+    },
+    {
+      "name": "Shortcuts switched off",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "shortcuts",
+            "displayName": "Shortcuts",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": false,
+            "notSetUp": true
+          }
+        ],
+        "picked": "shortcuts",
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "live",
+          "status": "In use",
+          "battery": null,
+          "name": "DualSense, In use"
+        },
+        {
+          "id": "shortcuts",
+          "label": "Shortcuts",
+          "selected": true,
+          "dot": "off",
+          "status": "Off",
+          "battery": null,
+          "name": "Shortcuts, Off"
+        }
+      ],
+      "reason": "The switch off wins over not set up."
+    },
+    {
+      "name": "Shortcuts unavailable",
+      "input": {
+        "profiles": [
+          {
+            "id": "dualsense",
+            "displayName": "DualSense",
+            "inUse": true,
+            "connected": true,
+            "off": false,
+            "unavailable": false
+          },
+          {
+            "id": "shortcuts",
+            "displayName": "Shortcuts",
+            "inUse": false,
+            "connected": false,
+            "off": true,
+            "unavailable": true,
+            "notSetUp": false
+          }
+        ],
+        "picked": "shortcuts",
+        "battery": null
+      },
+      "expected": [
+        {
+          "id": "dualsense",
+          "label": "DualSense",
+          "selected": false,
+          "dot": "live",
+          "status": "In use",
+          "battery": null,
+          "name": "DualSense, In use"
+        },
+        {
+          "id": "shortcuts",
+          "label": "Shortcuts",
+          "selected": true,
+          "dot": "off",
+          "status": "Unavailable here",
+          "battery": null,
+          "name": "Shortcuts, Unavailable here"
+        }
+      ],
+      "reason": "A desktop that can't deliver them wins over everything."
     }
   ]
 }

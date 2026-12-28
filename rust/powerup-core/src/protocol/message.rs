@@ -9,7 +9,7 @@
 
 use crate::intent::{ControlPhase, Intent};
 use crate::json::{self, JsonNumber, JsonValue};
-use crate::profile::BUILT_IN_PROFILE_IDS;
+use crate::profile::RESERVED_PROFILE_IDS;
 use crate::profile_file::{parse_profile_file, ProfileFile};
 use crate::status::AppStatus;
 use crate::text::trim;
@@ -246,7 +246,7 @@ fn register_device(profile: Option<&JsonValue>) -> Result<ClientMessage, ClientM
     };
     let text = json::write_verbatim(profile).map_err(|_| malformed("It isn't valid JSON."))?;
     let file = parse_profile_file(&text).map_err(|reason| malformed(&reason))?;
-    if BUILT_IN_PROFILE_IDS.contains(&file.profile.id.as_str()) {
+    if RESERVED_PROFILE_IDS.contains(&file.profile.id.as_str()) {
         return Err(malformed(&format!(
             "Its id \"{}\" belongs to a built-in profile.",
             file.profile.id

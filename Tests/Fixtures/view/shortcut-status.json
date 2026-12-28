@@ -1,0 +1,275 @@
+{
+  "description": "A Shortcuts shortcut's status line, on its Selected button card and as its list row's tooltip (ADR 0020, DESIGN v2.74 G): one line per claim, the chord's label (the desktop's trigger once Wayland bound it) in it where it says which keys, the OS's name where it says who refused, and Ask Again after the desktop's dialog was declined. A Win chord taken on Windows may be Windows' own. Null for a claim it doesn't know.",
+  "function": "ViewLogic.shortcutStatus(claim:label:trigger:platform:winChord:) (Tauri: shortcutStatus) — input {claim, label, trigger, platform, winChord}; expected {text, button} or null",
+  "verifiedBy": "Tests/PowerUpTests/ViewFixtureTests.swift testShortcutStatusTable and rust/powerup-app/ui-tests/view-fixtures.test.js (the Tauri app's view.js): the view rules stay per OS (DESIGN v2.11 C), and this table keeps the two windows saying the same thing (DESIGN v2.74).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "no action yet",
+      "input": {
+        "claim": "notMapped",
+        "label": "⌃⌥P",
+        "trigger": null,
+        "platform": "macos",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Give it an action to turn it on. Until then other apps keep ⌃⌥P.",
+        "button": null
+      },
+      "reason": "Recording is not claiming: an unmapped shortcut is left to other apps."
+    },
+    {
+      "name": "the switch is off",
+      "input": {
+        "claim": "off",
+        "label": "Ctrl+Alt+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Shortcuts are off. Turn them on to use Ctrl+Alt+P.",
+        "button": null
+      },
+      "reason": "The Shortcuts switch off claims nothing."
+    },
+    {
+      "name": "asked for",
+      "input": {
+        "claim": "pending",
+        "label": "Ctrl+Alt+F9",
+        "trigger": null,
+        "platform": "windows",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Turning it on…",
+        "button": null
+      },
+      "reason": "Asked for, no answer yet."
+    },
+    {
+      "name": "the desktop's dialog is open",
+      "input": {
+        "claim": "asking",
+        "label": "Ctrl+Alt+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Waiting for your desktop to confirm…",
+        "button": null
+      },
+      "reason": "Wayland: the portal's dialog is the consent."
+    },
+    {
+      "name": "held",
+      "input": {
+        "claim": "on",
+        "label": "⌃⌥P",
+        "trigger": null,
+        "platform": "macos",
+        "winChord": false
+      },
+      "expected": {
+        "text": "On: works in any app.",
+        "button": null
+      },
+      "reason": "Held as a global hot key."
+    },
+    {
+      "name": "taken on macOS",
+      "input": {
+        "claim": "taken",
+        "label": "⌃⌥P",
+        "trigger": null,
+        "platform": "macos",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Couldn't claim ⌃⌥P: another app uses it.",
+        "button": null
+      },
+      "reason": "Another app registered it exclusively."
+    },
+    {
+      "name": "taken on Windows",
+      "input": {
+        "claim": "taken",
+        "label": "Ctrl+Alt+F9",
+        "trigger": null,
+        "platform": "windows",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Couldn't claim Ctrl+Alt+F9: another app uses it.",
+        "button": null
+      },
+      "reason": "RegisterHotKey said it is already registered."
+    },
+    {
+      "name": "a Win chord taken on Windows",
+      "input": {
+        "claim": "taken",
+        "label": "Win+Alt+P",
+        "trigger": null,
+        "platform": "windows",
+        "winChord": true
+      },
+      "expected": {
+        "text": "Couldn't claim Win+Alt+P: Windows keeps it, or another app uses it.",
+        "button": null
+      },
+      "reason": "Windows' own Win chords fail as already registered too."
+    },
+    {
+      "name": "a Super chord taken on Linux",
+      "input": {
+        "claim": "taken",
+        "label": "Super+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": true
+      },
+      "expected": {
+        "text": "Couldn't claim Super+P: another app uses it.",
+        "button": null
+      },
+      "reason": "Only Windows reads its own Win chords as taken."
+    },
+    {
+      "name": "refused on macOS",
+      "input": {
+        "claim": "failed",
+        "label": "⌃⌥P",
+        "trigger": null,
+        "platform": "macos",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Couldn't claim ⌃⌥P: macOS refused it.",
+        "button": null
+      },
+      "reason": "Any other registration error."
+    },
+    {
+      "name": "refused on Windows",
+      "input": {
+        "claim": "failed",
+        "label": "Ctrl+Alt+F9",
+        "trigger": null,
+        "platform": "windows",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Couldn't claim Ctrl+Alt+F9: Windows refused it.",
+        "button": null
+      },
+      "reason": "Any other registration error."
+    },
+    {
+      "name": "refused on Linux",
+      "input": {
+        "claim": "failed",
+        "label": "Ctrl+Alt+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Couldn't claim Ctrl+Alt+P: your desktop refused it.",
+        "button": null
+      },
+      "reason": "X11 or the portal failed."
+    },
+    {
+      "name": "the desktop chose a trigger",
+      "input": {
+        "claim": "desktop",
+        "label": "Ctrl+Alt+P",
+        "trigger": "Ctrl+Alt+O",
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "On: your desktop set it to Ctrl+Alt+O.",
+        "button": null
+      },
+      "reason": "The desktop has the final say on Wayland; its trigger is shown."
+    },
+    {
+      "name": "bound with no trigger",
+      "input": {
+        "claim": "unassigned",
+        "label": "Ctrl+Alt+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Your desktop hasn't given it a key yet. Set one in your desktop's keyboard settings.",
+        "button": null
+      },
+      "reason": "The desktop may bind none."
+    },
+    {
+      "name": "declined",
+      "input": {
+        "claim": "declined",
+        "label": "Ctrl+Alt+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Your desktop didn't allow this shortcut. Ask Again shows its dialog again.",
+        "button": "Ask Again"
+      },
+      "reason": "Response code 1: the person said no; Ask Again binds again."
+    },
+    {
+      "name": "not usable here",
+      "input": {
+        "claim": "unsupported",
+        "label": "⌥P",
+        "trigger": null,
+        "platform": "macos",
+        "winChord": false
+      },
+      "expected": {
+        "text": "PowerUp can't use this shortcut on this computer. Record it again to pick another.",
+        "button": null
+      },
+      "reason": "A file another OS wrote may hold a chord this OS can't register."
+    },
+    {
+      "name": "no key in this layout",
+      "input": {
+        "claim": "layout",
+        "label": "Ctrl+Alt+P",
+        "trigger": null,
+        "platform": "linux",
+        "winChord": false
+      },
+      "expected": {
+        "text": "Your keyboard layout has no key for Ctrl+Alt+P, so it can't be claimed. Switch to a Latin layout, or record another.",
+        "button": null
+      },
+      "reason": "X11 finds no keycode for the keysym."
+    },
+    {
+      "name": "an unknown claim",
+      "input": {
+        "claim": "later",
+        "label": "⌃⌥P",
+        "trigger": null,
+        "platform": "macos",
+        "winChord": false
+      },
+      "expected": null,
+      "reason": "A claim word this build doesn't know has no line."
+    }
+  ]
+}

@@ -5,6 +5,9 @@
 //! (#166, v2.32), hooks and sockets (#167, v2.33), processes (#168, v2.34),
 //! capture, recognition and models (#169, v2.35) and speaking (#170,
 //! v2.36). Several are portable, so their tests run on every OS.
+//! [`shortcuts`] is what the Tauri shell needs around the Shortcuts device's
+//! hot keys (#301, DESIGN v2.74 D): the chord to virtual-key mapping, the
+//! menu mask, the wait for the modifiers and the session watch.
 //! [`devices`] already lists what the machine has, for the developer
 //! harness (`powerup-dev`).
 
@@ -16,6 +19,7 @@ pub mod hooks;
 pub mod injector;
 pub mod models;
 pub mod processes;
+pub mod shortcuts;
 pub mod sockets;
 pub mod speech;
 pub mod tts;

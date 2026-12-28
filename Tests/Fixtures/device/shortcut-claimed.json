@@ -1,0 +1,554 @@
+{
+  "description": "Which Shortcuts are held as hot keys now, and the claim the config alone decides (ADR 0020, DESIGN v2.74 D.1, G). None while the switch is off (claim off). On the Wayland portal every usable shortcut, recording or not. Elsewhere none while recording, every usable one in test mode, and otherwise each usable one with an action (one with none is notMapped, except on the portal). A stored shortcut this OS can't use (macOS ⌥ alone, Windows F12 or AltGr, a key the OS doesn't have) is never claimed (unsupported). A null claim means the platform adapter's report applies.",
+  "function": "shortcuts::claimed_shortcut_ids and shortcuts::config_claim (Swift: CoreBridge.shortcutClaimedIDs, shortcutConfigClaim) — input {os, config: a config.json object, portal, recording, testMode}; expected {claimed: ids in list order, claims: {id: claim word or null}}",
+  "verifiedBy": "rust/powerup-core/tests/shortcuts.rs shortcut_claimed_cases and Tests/PowerUpTests/ShortcutFixtureTests.swift testShortcutClaimedTable (through the bridge).",
+  "capturedAgainst": "PowerUp at the #301 stack (mgmt-301-keyboard-shortcuts), 2026-12-24",
+  "cases": [
+    {
+      "name": "only a shortcut with an action is claimed",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [
+          "shortcut-2"
+        ],
+        "claims": {
+          "shortcut-1": "notMapped",
+          "shortcut-2": null
+        }
+      },
+      "reason": "Recording is not claiming: a shortcut left at None leaves the combination to other apps."
+    },
+    {
+      "name": "nothing while recording",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": true,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "notMapped",
+          "shortcut-2": null
+        }
+      },
+      "reason": "The recorder must see the keys, so every hot key is let go."
+    },
+    {
+      "name": "every usable one in test mode",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": true
+      },
+      "expected": {
+        "claimed": [
+          "shortcut-1",
+          "shortcut-2"
+        ],
+        "claims": {
+          "shortcut-1": "notMapped",
+          "shortcut-2": null
+        }
+      },
+      "reason": "Test mode only runs while PowerUp's window is key, so an unmapped shortcut can light then."
+    },
+    {
+      "name": "recording wins over test mode",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": true,
+        "testMode": true
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "notMapped",
+          "shortcut-2": null
+        }
+      },
+      "reason": "Recording turns test mode off; if both are reported, recording decides."
+    },
+    {
+      "name": "every usable one on the Wayland portal",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": true,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [
+          "shortcut-1",
+          "shortcut-2"
+        ],
+        "claims": {
+          "shortcut-1": null,
+          "shortcut-2": null
+        }
+      },
+      "reason": "Each bind asks the person, so the portal binds every recorded shortcut and ignores presses of unmapped ones."
+    },
+    {
+      "name": "the portal keeps them while recording",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": true,
+        "recording": true,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [
+          "shortcut-1",
+          "shortcut-2"
+        ],
+        "claims": {
+          "shortcut-1": null,
+          "shortcut-2": null
+        }
+      },
+      "reason": "Rebinding would show the dialog again; presses are ignored while recording instead."
+    },
+    {
+      "name": "nothing with the switch off",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          },
+          "keyboardShortcutsEnabled": false
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "off",
+          "shortcut-2": "off"
+        }
+      },
+      "reason": "The Shortcuts switch off claims nothing, on every OS."
+    },
+    {
+      "name": "nothing on the portal with the switch off",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            },
+            {
+              "id": "shortcut-2",
+              "key": "KeyO",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "keyboardShortcutsNextID": 3,
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-2": {
+                "pushToTalk": {}
+              }
+            }
+          },
+          "keyboardShortcutsEnabled": false
+        },
+        "portal": true,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "off",
+          "shortcut-2": "off"
+        }
+      },
+      "reason": "Off closes the portal session too."
+    },
+    {
+      "name": "a stored ⌥ chord on macOS",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "alt"
+              ]
+            }
+          ],
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "unsupported"
+        }
+      },
+      "reason": "A file another OS wrote keeps the shortcut, but macOS can't register ⌥ alone."
+    },
+    {
+      "name": "the same chord on Linux",
+      "input": {
+        "os": "linux",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyP",
+              "modifiers": [
+                "alt"
+              ]
+            }
+          ],
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [
+          "shortcut-1"
+        ],
+        "claims": {
+          "shortcut-1": null
+        }
+      },
+      "reason": "Linux can use Alt alone."
+    },
+    {
+      "name": "a stored F12 chord on Windows",
+      "input": {
+        "os": "windows",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "F12",
+              "modifiers": [
+                "ctrl"
+              ]
+            }
+          ],
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "unsupported"
+        }
+      },
+      "reason": "Windows keeps F12 for the debugger."
+    },
+    {
+      "name": "a stored AltGr chord on Windows",
+      "input": {
+        "os": "windows",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "KeyQ",
+              "modifiers": [
+                "ctrl",
+                "alt"
+              ]
+            }
+          ],
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "unsupported"
+        }
+      },
+      "reason": "Ctrl+Alt+Q would swallow AltGr+Q."
+    },
+    {
+      "name": "a stored F21 on macOS",
+      "input": {
+        "os": "macos",
+        "config": {
+          "keyboardShortcuts": [
+            {
+              "id": "shortcut-1",
+              "key": "F21",
+              "modifiers": [
+                "ctrl"
+              ]
+            }
+          ],
+          "deviceMappings": {
+            "shortcuts": {
+              "shortcut-1": {
+                "pushToTalk": {}
+              }
+            }
+          }
+        },
+        "portal": false,
+        "recording": false,
+        "testMode": false
+      },
+      "expected": {
+        "claimed": [],
+        "claims": {
+          "shortcut-1": "unsupported"
+        }
+      },
+      "reason": "macOS has no F21."
+    }
+  ]
+}

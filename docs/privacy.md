@@ -50,6 +50,21 @@ Here is exactly where your data goes:
   sent to protocol clients or anywhere else, and it is gone when PowerUp
   quits.
 
+## Keyboard shortcuts
+
+- PowerUp only ever hears the **shortcuts you recorded**: each one is
+  registered with the system (Carbon hot keys on macOS, system hotkeys on
+  Windows and X11, the Global Shortcuts portal on Wayland), which tells
+  PowerUp when that combination goes down and up and nothing else. No
+  other key you type reaches it, and on macOS this needs no Input
+  Monitoring or Accessibility.
+- **Recording happens only inside PowerUp's window**, while the Record
+  button says "Press your shortcut…". The keys you press then are read to
+  make the shortcut and nothing else.
+- Shortcuts and their presses are **never logged**. config.json keeps
+  each shortcut's keys, its name and its action; the Activity feed (in
+  memory only) names a press by the shortcut's name or keys.
+
 ## Pedal and macro keys
 
 - With **Pedals and Macro Keys** turned on, PowerUp listens for key presses

@@ -617,7 +617,7 @@ enum ViewLogic {
     /// slot, so the Xbox tab doesn't light when the DualSense is pressed.
     static func isTestHeld(profileID: String, control: String, activeProfileID: String?,
                            down: [String]) -> Bool {
-        if profileID == DeviceProfile.keyboardID || profileID == DeviceProfile.mediaKeysID {
+        if [DeviceProfile.keyboardID, DeviceProfile.mediaKeysID, DeviceProfile.shortcutsID].contains(profileID) {
             return down.contains("\(profileID)/\(control)")
         }
         return profileID == activeProfileID && down.contains(control)
@@ -645,7 +645,7 @@ enum ViewLogic {
     /// window is the button editor) and no General one.
     static let settingsSections = [
         SettingsSectionText(id: "devices", title: "Devices",
-                            intro: "PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys and media keys work beside the controller."),
+                            intro: "PowerUp uses one controller, one microphone and one speaker at a time. Pedals, macro keys, media keys and your own shortcuts work beside the controller."),
         SettingsSectionText(id: "voice", title: "Voice",
                             intro: "How PowerUp hears you and how it reads replies back."),
         SettingsSectionText(id: "input", title: "Where Input Goes",
@@ -670,7 +670,7 @@ enum ViewLogic {
     static let profileTabs: [(id: String, title: String)] = [
         (DeviceProfile.dualSenseID, "DualSense"), (DeviceProfile.xboxID, "Xbox"),
         (DeviceProfile.genericGamepadID, "Other gamepad"), (DeviceProfile.keyboardID, "Keys"),
-        (DeviceProfile.mediaKeysID, "Media Keys"),
+        (DeviceProfile.mediaKeysID, "Media Keys"), (DeviceProfile.shortcutsID, "Shortcuts"),
     ]
 
     /// A profile's tab or chip name: the built-in's tab name, else its own.
@@ -754,6 +754,9 @@ enum ViewLogic {
         let connected: Bool
         let off: Bool
         let unavailable: Bool
+        /// Shortcuts only: none of its shortcuts has an action yet
+        /// (DESIGN v2.74 E).
+        var notSetUp: Bool = false
     }
 
     /// One header device chip.
@@ -778,7 +781,7 @@ enum ViewLogic {
     /// keys profiles work beside the slot, so they are live while on.
     static func deviceChips(_ profiles: [DeviceChipInput], picked: String?,
                             battery: BatteryReading?) -> [DeviceChip] {
-        let keys = [DeviceProfile.keyboardID, DeviceProfile.mediaKeysID]
+        let keys = [DeviceProfile.keyboardID, DeviceProfile.mediaKeysID, DeviceProfile.shortcutsID]
         let shown = profiles.first { $0.id == picked } ?? profiles.first { $0.inUse }
             ?? profiles.first { $0.id == DeviceProfile.dualSenseID } ?? profiles.first
         return profiles.map { profile in
@@ -790,6 +793,8 @@ enum ViewLogic {
                     state = ("off", "Unavailable here")
                 } else if profile.off {
                     state = ("off", "Off")
+                } else if profile.notSetUp {
+                    state = ("off", "Not set up")
                 } else {
                     state = ("live", "On")
                 }
@@ -843,6 +848,14 @@ enum ViewLogic {
                 return ProfileOff(text: "Media keys are off, so these keys work as usual.",
                                   setting: "mediaKeysEnabled", button: "Turn On")
             }
+        case DeviceProfile.shortcutsID:
+            if unavailable {
+                return ProfileOff(text: shortcutsUnavailableNotice, setting: nil, button: nil)
+            }
+            if off {
+                return ProfileOff(text: "Your shortcuts are off, so other apps get those keys.",
+                                  setting: "keyboardShortcutsEnabled", button: "Turn On")
+            }
         default:
             break
         }
@@ -892,5 +905,157 @@ enum ViewLogic {
     /// says it) and for a kind it doesn't know.
     static func actionHelp(kind: String, controlMode: String) -> String? {
         (controlMode == "remote" ? remoteActionHelp : builtInActionHelp)[kind]
+    }
+
+    // MARK: - The Shortcuts device (ADR 0020, DESIGN v2.74 E and G)
+
+    private static let shortcutsUnavailable = "This desktop doesn’t let apps use shortcuts from the background."
+    private static let shortcutsUnavailableNotice =
+        "This desktop doesn’t let apps use shortcuts from the background, so they can’t be used here."
+
+    /// The modifiers a shortcut needs, in each OS's words (an unknown
+    /// platform reads as Linux, as the core does).
+    private static func shortcutCommandWords(_ platform: String) -> String {
+        switch platform {
+        case "macos": return "⌃, ⌥ or ⌘"
+        case "windows": return "Ctrl, Alt or Win"
+        default: return "Ctrl, Alt or Super"
+        }
+    }
+
+    /// The empty state's example: one with no refusal and no caution on its
+    /// OS (⌃⌥Space is the Input Sources shortcut on many Macs; Ctrl+Alt with
+    /// a letter is AltGr on Windows).
+    private static func shortcutExample(_ platform: String) -> String {
+        switch platform {
+        case "macos": return "⌃⌥P"
+        case "windows": return "Ctrl+Alt+F9"
+        default: return "Ctrl+Alt+P"
+        }
+    }
+
+    /// At most this many shortcuts (the core's `MAX_SHORTCUTS`).
+    static let maxShortcuts = 12
+
+    /// A shortcut's status line and its button.
+    struct ShortcutStatus: Equatable {
+        let text: String
+        let button: String?
+    }
+
+    /// A shortcut's status line, on its card and as its row's tooltip
+    /// (Tauri: `shortcutStatus`, pinned by view/shortcut-status.json).
+    /// `label` is the chord's label, or the desktop's trigger once Wayland
+    /// bound it; `winChord` says the chord holds Win. Nil for a claim it
+    /// doesn't know.
+    static func shortcutStatus(claim: String, label: String, trigger: String?, platform: String,
+                               winChord: Bool) -> ShortcutStatus? {
+        let line = { (text: String) in ShortcutStatus(text: text, button: nil) }
+        switch claim {
+        case "notMapped": return line("Give it an action to turn it on. Until then other apps keep \(label).")
+        case "off": return line("Shortcuts are off. Turn them on to use \(label).")
+        case "pending": return line("Turning it on…")
+        case "asking": return line("Waiting for your desktop to confirm…")
+        case "on": return line("On: works in any app.")
+        case "taken":
+            return line(platform == "windows" && winChord
+                ? "Couldn't claim \(label): Windows keeps it, or another app uses it."
+                : "Couldn't claim \(label): another app uses it.")
+        case "failed":
+            let owner = platform == "macos" ? "macOS" : platform == "windows" ? "Windows" : "your desktop"
+            return line("Couldn't claim \(label): \(owner) refused it.")
+        case "desktop": return line("On: your desktop set it to \(trigger ?? label).")
+        case "unassigned":
+            return line("Your desktop hasn't given it a key yet. Set one in your desktop's keyboard settings.")
+        case "declined":
+            return ShortcutStatus(text: "Your desktop didn't allow this shortcut. Ask Again shows its dialog again.",
+                                  button: "Ask Again")
+        case "unsupported":
+            return line("PowerUp can't use this shortcut on this computer. Record it again to pick another.")
+        case "layout":
+            return line("Your keyboard layout has no key for \(label), so it can't be claimed. Switch to a Latin layout, or record another.")
+        default: return nil
+        }
+    }
+
+    /// The Shortcuts bar above the list.
+    struct ShortcutBar: Equatable {
+        let button: String
+        let buttonDisabled: Bool
+        let buttonHelp: String?
+        let help: String
+        let empty: String?
+        let alert: String?
+        let note: String?
+        let hint: String?
+        let notice: String?
+    }
+
+    /// The Shortcuts bar (Tauri: `shortcutBar`, pinned by
+    /// view/shortcut-bar.json): Record Shortcut and its state, the help
+    /// line, the empty state, a refusal while recording, the last caution,
+    /// the "nothing arrived" hint after a few seconds with no key, and the
+    /// secure keyboard entry notice.
+    static func shortcutBar(platform: String, count: Int, recording: Bool, refusal: String?, caution: String?,
+                            waited: Bool, available: Bool, secureInput: Bool) -> ShortcutBar {
+        let full = !recording && count >= maxShortcuts
+        let buttonHelp: String? = !available ? shortcutsUnavailable
+            : full ? "PowerUp holds up to \(maxShortcuts) shortcuts. Remove one to record another." : nil
+        return ShortcutBar(
+            button: recording ? "Press your shortcut… (Esc cancels)" : "Record Shortcut",
+            buttonDisabled: !available || full,
+            buttonHelp: buttonHelp,
+            help: "Needs \(shortcutCommandWords(platform)). Works in any app once it has an action.",
+            empty: available && count == 0 && !recording
+                ? "No shortcuts yet. Record one, like \(shortcutExample(platform)), then choose what it does." : nil,
+            alert: recording ? refusal : nil,
+            note: recording ? nil : caution,
+            hint: recording && waited && refusal == nil
+                ? "Nothing arrived? Another app or the system may already use that shortcut." : nil,
+            notice: secureInput
+                ? "Secure keyboard entry is on in another app, so macOS may hold your shortcuts back until it ends." : nil)
+    }
+
+    /// The Selected button card's Shortcut fields.
+    struct ShortcutCard: Equatable {
+        let title: String
+        let row: String
+        let rerecord: String
+        let nameLabel: String
+        let placeholder: String
+        let remove: String
+        let removed: String
+    }
+
+    /// The Selected button card's Shortcut fields (Tauri: `shortcutCard`,
+    /// pinned by view/shortcut-card.json): titled by the name, else the
+    /// chord.
+    static func shortcutCard(label: String, name: String?) -> ShortcutCard {
+        ShortcutCard(title: name ?? label, row: "Shortcut", rerecord: "Record Again", nameLabel: "Name",
+                     placeholder: label, remove: "Remove Shortcut", removed: "Removed \(label).")
+    }
+
+    /// Settings → Devices' Keyboard Shortcuts row.
+    struct ShortcutsRow: Equatable {
+        let title: String
+        let text: String
+        let button: String
+        let disabled: Bool
+    }
+
+    /// Settings → Devices' Keyboard Shortcuts row (Tauri: `shortcutsRow`,
+    /// pinned by view/shortcuts-row.json).
+    static func shortcutsRow(recorded: Int, on: Int, enabled: Bool, available: Bool) -> ShortcutsRow {
+        let text: String
+        if !available {
+            text = shortcutsUnavailable
+        } else if recorded == 0 {
+            text = "None recorded yet."
+        } else if !enabled {
+            text = "\(recorded) recorded, all off."
+        } else {
+            text = "\(recorded) recorded, \(on) on."
+        }
+        return ShortcutsRow(title: "Keyboard Shortcuts", text: text, button: "Show Shortcuts", disabled: !available)
     }
 }

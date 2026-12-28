@@ -61,6 +61,32 @@ A rebuilt app that isn't stably signed loses the permission; see
 `scripts/setup-signing.sh`. To reset the permission and be asked again:
 `tccutil reset ListenEvent com.powerup.claudepad`.
 
+**Recording a shortcut, nothing happens ("Nothing arrived?").** Another
+app or the system already holds that combination, so it never reaches
+PowerUp's window. Free it in that app or in System Settings › Keyboard ›
+Keyboard Shortcuts (Windows: the app's own settings; Linux: your desktop's
+keyboard settings), or record another. The same goes for a shortcut whose
+line says "Couldn't claim …: another app uses it."
+
+**A recorded shortcut does nothing.** Check four things:
+
+1. It has an action: a shortcut left at *Nothing* isn't taken from other
+   apps ("Give it an action to turn it on.").
+2. Settings → Devices → **Keyboard Shortcuts** is on.
+3. Its line in the Selected button card says "On". "Couldn't claim …"
+   means another app (or Windows) keeps it: record another.
+4. On a Mac, no app has Secure Keyboard Entry on (Terminal › Secure
+   Keyboard Entry, iTerm2 while it asks for a password, a password
+   field): while it is, macOS may hold your shortcuts back, and the bar
+   says so.
+
+On Wayland the desktop has the final say: if you declined its dialog,
+press **Ask Again** on the shortcut; if it chose other keys, the line
+names them; "Your desktop hasn't given it a key yet" means setting one in
+your desktop's keyboard settings. "Your keyboard layout has no key for …"
+(X11 and macOS) means the current layout can't type that key: switch to a
+Latin layout, or record another.
+
 **My profile file doesn't show up.** Open **Settings → Plugins** and press
 **Rescan**. A file that didn't load is listed by name with the reason, such
 as invalid JSON, a missing field or an id that is already taken. See

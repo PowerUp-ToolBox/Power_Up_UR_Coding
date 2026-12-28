@@ -24,6 +24,7 @@ mod picture;
 mod profile_file;
 mod protocol;
 mod session;
+mod shortcuts;
 mod speech;
 mod text_safety;
 mod transcript;

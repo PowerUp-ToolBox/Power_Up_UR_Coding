@@ -110,6 +110,36 @@ pub enum UiCommand {
     /// view's serialized `http:`/`https:` address, for the system's
     /// default browser. The runtime checks it again.
     OpenLink { url: String },
+    /// The Shortcuts device (ADR 0020, DESIGN v2.74 E): Record Shortcut or
+    /// Record Again started (`id` the shortcut recorded again, none for a
+    /// new one) or ended. While on, no shortcut is held, so the window
+    /// hears the chord.
+    SetShortcutRecording {
+        on: bool,
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// The chord the window heard while recording a new shortcut: the
+    /// modifier names (`ctrl`, `alt`, `shift`, `meta`) and the key's
+    /// `KeyboardEvent.code`. The core checks it; a refusal keeps recording on.
+    AddShortcut { modifiers: Vec<String>, key: String },
+    /// Record Again: a new chord for the shortcut `id`, keeping its id,
+    /// name and action.
+    RerecordShortcut {
+        id: String,
+        modifiers: Vec<String>,
+        key: String,
+    },
+    /// The card's Name field; blank or null clears it.
+    RenameShortcut {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Remove Shortcut: the shortcut and its action.
+    RemoveShortcut { id: String },
+    /// Ask Again after the desktop's dialog was declined (Wayland).
+    AskShortcutsAgain,
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -289,6 +319,9 @@ pub enum Setting {
     /// The media-keys profile (DESIGN v2.62): off by default; while on, a
     /// media key given an action is taken from every other app.
     MediaKeysEnabled(bool),
+    /// The Shortcuts switch (DESIGN v2.74 A): on by default; off holds no
+    /// shortcut, so other apps get those keys.
+    KeyboardShortcutsEnabled(bool),
     ControlMode(String),
     RemoteTargetKind(String),
     RemoteAutoSubmit(bool),
@@ -494,6 +527,46 @@ pub struct UiSettings {
     /// Settings → Where Input Goes: which target kinds work here, and cmux
     /// as last checked (DESIGN v2.56).
     pub remote: UiRemote,
+    /// The Shortcuts device (ADR 0020, DESIGN v2.74).
+    pub shortcuts: UiShortcuts,
+}
+
+/// The Shortcuts device's state for the editor and Settings → Devices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiShortcuts {
+    /// Shortcuts can work here: not a Wayland desktop without the
+    /// GlobalShortcuts portal.
+    pub available: bool,
+    /// The Shortcuts switch (`keyboardShortcutsEnabled`).
+    pub enabled: bool,
+    /// Recording now: the id recorded again, or `""` for a new one.
+    pub recording: Option<String>,
+    /// At most this many (the core's `MAX_SHORTCUTS`).
+    pub max: usize,
+    /// In recording order.
+    pub items: Vec<UiShortcut>,
+}
+
+/// One recorded shortcut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiShortcut {
+    pub id: String,
+    pub name: Option<String>,
+    /// The chord as this OS labels it (`Ctrl+Alt+P`).
+    pub label: String,
+    /// The name, else the label.
+    pub display_name: String,
+    pub modifiers: Vec<String>,
+    pub key: String,
+    /// Its claim word (`notMapped`, `off`, `pending`, `on`, `taken` …;
+    /// DESIGN v2.74 G); `pending` while held with no report yet.
+    pub claim: String,
+    /// The trigger the desktop chose (Wayland), when it said.
+    pub trigger: Option<String>,
+    /// It has an action other than None.
+    pub mapped: bool,
 }
 
 /// One row of Settings → Devices → Registered Devices.
@@ -621,6 +694,7 @@ pub struct UiSettingValues {
     pub light_enabled: bool,
     pub keyboard_keys_enabled: bool,
     pub media_keys_enabled: bool,
+    pub keyboard_shortcuts_enabled: bool,
     pub control_mode: String,
     pub remote_target_kind: String,
     pub remote_auto_submit: bool,
@@ -768,6 +842,16 @@ pub enum UiEvent {
     /// The activity feed after a new entry (DESIGN v2.57), newest first.
     Activity {
         entries: Vec<UiActivity>,
+    },
+    /// A shortcut was recorded (or recorded again): the editor picks it
+    /// and shows the caution, if any, under the bar.
+    ShortcutRecorded {
+        id: String,
+        caution: Option<String>,
+    },
+    /// The chord was refused; recording stays on and the bar announces it.
+    ShortcutRefused {
+        text: String,
     },
 }
 

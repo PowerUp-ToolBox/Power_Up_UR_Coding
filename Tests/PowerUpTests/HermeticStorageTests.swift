@@ -185,6 +185,8 @@ final class HermeticStorageTests: XCTestCase {
             ("settingsURLOverride = nil", "park the override with TestSandbox instead of reverting to the real file"),
             ("RemoteControlService()", "the production remote service types into the real terminal (cmux or the "
                 + "frontmost app); pass RemoteControlService(injector: RecordingInjector())"),
+            ("CarbonHotKeys()", "it registers real global hot keys on this Mac; pass a FakeHotKeys registrar "
+                + "(AppStateTestEnvironment.makeShortcutService)"),
         ]
         // HookInstaller entry points whose settings path defaults to the real
         // file: in a test they must name `settingsURL:` explicitly.

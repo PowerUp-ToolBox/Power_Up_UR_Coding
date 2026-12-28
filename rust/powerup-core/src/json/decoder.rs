@@ -595,6 +595,15 @@ impl Decoded {
         (float.is_finite() && (float != 0.0 || is_true_zero(token))).then_some(float)
     }
 
+    /// An array's elements, each to be read on its own (a list whose items
+    /// are dropped one by one, as `keyboardShortcuts` is read).
+    pub(crate) fn as_array(&self) -> Option<&[Decoded]> {
+        match self {
+            Decoded::Array(items) => Some(items),
+            _ => None,
+        }
+    }
+
     /// Swift's `[String]` decode: every element a string, or nothing.
     pub(crate) fn as_string_array(&self) -> Option<Vec<String>> {
         match self {
