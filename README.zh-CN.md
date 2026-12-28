@@ -24,8 +24,8 @@ Tauri 应用。
 | Windows 10 和 11 | Releases 页面上的 `PowerUp-<version>-windows-x64.zip` | [Windows 入门指南](docs/getting-started-windows.md) |
 | Linux（X11 和 Wayland） | Releases 页面上的 `.deb` 或 `.AppImage` | [Linux 入门指南](docs/getting-started-linux.md) |
 
-Windows 和 Linux 上已有对话、听写、语音朗读和手柄，远程控制也能输入到其他应用；
-钩子回读（hook read-back）目前只支持 macOS。所有差异见[对照表](docs/parity.md)。
+Windows 和 Linux 上已有对话、听写、语音朗读和手柄，远程控制也能输入到其他应用，
+并通过 Claude Code 的钩子回读它的状态（hook read-back）。所有差异见[对照表](docs/parity.md)。
 
 ## 更大的愿景
 

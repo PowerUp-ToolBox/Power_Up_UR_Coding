@@ -3,10 +3,13 @@
 //! only through the typed IPC of [`ipc`]; [`runtime`] carries out the
 //! core's session effects over the host OS's platform adapters; [`store`]
 //! keeps the config and transcripts in the macOS app's formats; [`remote`]
-//! delivers remote mode's text and keys (DESIGN v2.56).
+//! delivers remote mode's text and keys (DESIGN v2.56); [`readback`] is
+//! the hook relay and the listener that reads Claude Code's status back
+//! on Windows and Linux (DESIGN v2.58).
 
 pub mod devices;
 pub mod ipc;
+pub mod readback;
 pub mod remote;
 pub mod runtime;
 pub mod store;

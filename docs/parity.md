@@ -4,7 +4,7 @@ Every screen, card and menu item of the macOS app, matched with the
 Windows/Linux (Tauri) app. This table is spec #103's acceptance checklist:
 before a release, run the **Check** column by hand on Windows and on Linux.
 The macOS app is the reference; [DESIGN.md](../DESIGN.md) v2.37 and the
-later Tauri addenda say how each piece is built.
+later Tauri addenda (through v2.58) say how each piece is built.
 
 Status:
 - **Done**: works the same way.
@@ -17,7 +17,7 @@ Status:
 | macOS | Windows/Linux | Status | Check |
 |---|---|---|---|
 | Mode chip (Built-in / ACP agent / Remote target) | Header, first chip | Done | Shows "Built-in" with Claude Code; in remote mode "Remote · cmux ws 3", "Remote · WindowsTerminal" or "Remote · frontmost" |
-| Focus chip (remote read-back focus) | — | Not yet (hook read-back, not planned yet: DESIGN v2.56 G) | |
+| Focus chip (remote read-back focus) | Header chip after the mode chip | Done (DESIGN v2.58) | With the hooks installed and Cycle Session Focus mapped, focus a session: the chip names its folder |
 | Controller chip: name, dot, battery | Header chip (name, tooltip); battery in the status data | Differs: no battery gauge drawn yet | Pad name appears when it connects |
 | Status pill | Header pill | Done | Ready → Listening → Claude is working → Speaking |
 | Model, effort, permission chips | Header chips | Done | Effort "max" reads "ultra"; bypass is red |
@@ -30,7 +30,7 @@ Status:
 | Empty-transcript card | Empty hint | Done | "Click the mic (or press Ctrl+D)…" |
 | No-project card | Project bar with Choose… and a path box | Done | Choose… opens the folder dialog |
 | Sidebar: Controls card (the button layout) | Settings → Buttons | Differs: no sidebar | |
-| Sidebar: Activity card (the last 20 presses, where each went, hook statuses) | Activity panel above the prompt box (collapsed) | Differs: no hook statuses (no listener in this app yet, DESIGN v2.56 G); an unmapped F13–F24 key says "has no job yet", because this app takes all twelve keys (a Mac's tap only listens, so it adds no line) | Press D-Pad Up: "D-Pad Up · Send prompt → sent … to Claude Code"; press the PS button: "has no job yet"; in remote mode a press names the target ("cmux ws 3") |
+| Sidebar: Activity card (the last 20 presses, where each went, hook statuses) | Activity panel above the prompt box (collapsed) | Differs: an unmapped F13–F24 key says "has no job yet", because this app takes all twelve keys (a Mac's tap only listens, so it adds no line) | Press D-Pad Up: "D-Pad Up · Send prompt → sent … to Claude Code"; press the PS button: "has no job yet"; in remote mode a press names the target ("cmux ws 3"); with the hooks installed a remote Stop adds "Claude Code · <folder> → finished" |
 | Sidebar: Keyboard hints card | [Windows/Linux guide](windows-linux.md#keyboard-shortcuts) | Differs: in the docs, not on screen | |
 | Sidebar: Pairing hint card | Settings → Devices (no controller) and Buttons | Differs: in Settings | Steps name this system's Bluetooth settings |
 | Devices → Pair a new controller (always shown) | Same row | Done (Linux: off with a `bluetoothctl` hint when no Bluetooth panel is installed) | Open Bluetooth Settings opens Bluetooth & devices (Windows) or the desktop's Bluetooth panel (Linux) |
@@ -79,7 +79,7 @@ Status:
 | Prompt box: Send Prompt Box with an empty box presses Enter in the target (remote mode) | Same | Done | Remote mode: dictate with L2, then L1 with the box empty: "Sent the remote input (Enter)." and the words are sent there |
 | Dictate to Prompt Box types into the target without Enter (remote mode) | Same | Done | Remote mode: hold L2, speak: the words appear in the terminal, not sent, and "Dictated into the remote session…" |
 | Remote → Accessibility prompt | Linux: Remote → On This Desktop (what this desktop allows, Use cmux, the uinput consent) | Differs: per desktop (the probe matrix in the [guide](windows-linux.md)) | On Sway: the unsupported message and Use cmux; on GNOME Wayland: the portal prompt, then typing |
-| Remote → Read-back (hooks, listener) | A note: replies aren't spoken and the light doesn't follow a remote turn | Not yet (hook read-back, not planned yet: DESIGN v2.56 G) | |
+| Remote → Read-back (hooks, listener) | Remote → Read-back: listener dot, Port, hooks line, Install Claude Code Hooks, Remove Hooks | Differs: no token row and no Copy curl Test; protocol clients get a welcome, the status and the session, but nothing after that and their intents aren't acted on (DESIGN v2.58) | Install, start a new Claude Code session in the project folder, send a prompt: the bar goes amber, then the reply is spoken; Remove takes out only PowerUp's entries |
 
 ## Text and input (CJK, IME)
 

@@ -11,7 +11,7 @@ import {
   meterFraction, pairingLine, METER_CAPTION,
   pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS, canAcceptInput,
   actionName, TEST_MODE_BANNER, TEST_MODE_SEND_HELP, testPressLine, testPressInput, isTestHeld,
-  remoteTargetRows, remoteWorkspaceRows,
+  remoteTargetRows, remoteWorkspaceRows, readBackRows,
 } from './view.js';
 
 const TABS = [
@@ -605,6 +605,38 @@ function feedback(values) {
   ];
 }
 
+/** Settings → Remote → Read-back (DESIGN v2.58): the listener, its port,
+ * Claude Code's hooks and the buttons that are the only way PowerUp
+ * edits Claude Code's settings file. */
+function readBackSection(settings) {
+  const view = readBackRows(settings);
+  if (!view.supported) return section('Read-back', note(view.note));
+  const listener = element('div', 'settings-inline');
+  const dot = element('span', view.listening ? 'dot good' : 'dot bad');
+  dot.setAttribute('aria-hidden', 'true');
+  listener.append(dot, element('span', view.listenerProblem ? 'settings-problem' : '', view.listener));
+  const port = element('input');
+  port.type = 'number';
+  port.min = '1024';
+  port.max = '65535';
+  port.value = String(view.port);
+  port.dataset.key = 'listenerPort';
+  port.addEventListener('change', () => change('listenerPort', port.value));
+  const hooks = element('div', 'settings-inline');
+  hooks.append(element('span', view.hooksProblem ? 'settings-problem' : '', view.hooks));
+  const remove = button('Remove Hooks', () => send({ type: 'removeHooks' }));
+  remove.disabled = !view.canRemove;
+  hooks.append(button('Install Claude Code Hooks', () => send({ type: 'installHooks' }), 'primary'), remove);
+  return section('Read-back',
+    listener,
+    row('Port', port, '1024–65535. Hooks already installed follow a new port; Claude Code’s settings file is left alone.'),
+    hooks,
+    view.error ? note(view.error, 'settings-problem') : null,
+    view.notice ? note(view.notice) : null,
+    note(view.note),
+    view.command ? note(`Each hook runs: ${view.command}`) : null);
+}
+
 /** Linux: what this desktop allows, the switch to cmux, and the uinput
  * consent (DESIGN v2.46). */
 function linuxSection(settings) {
@@ -654,8 +686,7 @@ function remote(settings) {
       ], values.controlMode)),
       note('Remote Control types your words and button presses into a Claude Code session you run yourself, in cmux or a terminal window. Whatever is in front gets the keys, so keep that session focused.')),
     section('Target', ...target),
-    section('Read-back',
-      note('Spoken replies and the working light for a remote session need Claude Code’s hooks, which this app doesn’t install yet. Read the replies in the session itself.')),
+    readBackSection(settings),
   ].filter(Boolean);
 }
 

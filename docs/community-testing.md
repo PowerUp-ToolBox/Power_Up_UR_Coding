@@ -243,3 +243,35 @@ a throwaway workspace and close it afterwards.
       "WindowsTerminal" or "frontmost"); a press that can't be delivered
       adds a "Remote Control · …" line in amber, naming the target the
       press went to even if the target changed meanwhile.
+
+### Hook read-back checks
+
+Read-back edits your Claude Code settings file, so look at it before and
+after (DESIGN v2.58). Test with a Claude Code session in a folder you
+don't mind changing, set as PowerUp's project folder.
+
+- [ ] Windows: extract the zip first. Settings → Remote → Read-back: the
+      dot is green, "Listener running on 127.0.0.1:48738".
+- [ ] **Install Claude Code Hooks**: the line says "Hooks installed", and
+      `%USERPROFILE%\.claude\settings.json` (Linux: `~/.claude/settings.json`)
+      has PowerUp's five `hook-relay` entries beside anything that was
+      there. A `settings.json.powerup-backup-1` holds the old file.
+- [ ] Start a new Claude Code session in the project folder, in Remote
+      Control mode, with a pad connected. Send a prompt: the light bar
+      goes amber and the pill says Claude is working. When Claude replies,
+      the reply is spoken, the bar goes back, and the Activity panel says
+      "Claude Code · <folder> → finished".
+- [ ] Windows: do that once in Windows Terminal with Git Bash and once with
+      `cmd` as the shell, if you can choose it. Say which shell your
+      Claude Code ran the hook with, if you know.
+- [ ] Windows: put PowerUp in a folder with spaces and parentheses (for
+      example `PowerUp (1)`), install again, and check a turn still lights
+      the bar.
+- [ ] A session in another folder doesn't light the bar and isn't spoken.
+- [ ] Change **Port** to another number: the dot comes back green on the
+      new port, the line still says "Hooks installed", and
+      `settings.json` is unchanged (no new backup).
+- [ ] Linux, AppImage: move the AppImage. Settings says "out of date".
+      Install again: it says "Hooks installed", and the old path is gone
+      from `settings.json`.
+- [ ] **Remove Hooks**: only PowerUp's entries leave `settings.json`.

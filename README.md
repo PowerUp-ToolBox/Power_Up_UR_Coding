@@ -26,8 +26,8 @@ the same Rust core.
 | Linux (X11 and Wayland) | The `.deb` or `.AppImage` on the Releases page | [Getting started on Linux](docs/getting-started-linux.md) |
 
 Windows and Linux have the conversation, dictation, spoken replies and
-controllers, and Remote Control types into other apps; hook read-back is
-macOS only for now. The
+controllers, and Remote Control types into other apps and reads Claude
+Code's status back through its hooks. The
 [parity table](docs/parity.md) lists every difference.
 
 ## The bigger picture

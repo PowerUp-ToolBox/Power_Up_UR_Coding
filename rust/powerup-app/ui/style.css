@@ -391,3 +391,7 @@ button.danger { color: var(--danger); }
 .pairing ol { margin: 8px 0; padding-left: 20px; line-height: 1.6; color: var(--text); }
 
 .settings-problem { color: var(--amber); }
+/* Settings → Remote → Read-back's listener dot (DESIGN v2.58). */
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.good { background: var(--success); }
+.dot.bad { background: var(--danger); }

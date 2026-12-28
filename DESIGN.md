@@ -7342,7 +7342,10 @@ mode), as macOS `canCompose`: remote mode needs no folder, and the pad's
 Send Prompt Box with text in the box sends it rather than falling through
 to `nothingToSend`'s Enter.
 
-**G. Not in this step.** Hook read-back: the protocol listener in the
+**G. Not in this step.** (Superseded by v2.58, #266, ADR 0014: hook
+read-back, the listener, the `hook-relay` entry point, Install Hooks and
+the focus chip are built there; the WebSocket intent and registration
+policy stays deferred.) Hook read-back: the protocol listener in the
 Tauri app, a `hook-relay` entry point, Install Hooks (writing Claude's
 settings file on Windows and Linux), the WebSocket intent and registration
 policy, and the focus chip. It needs an ADR and the maintainer's decision
@@ -7656,3 +7659,316 @@ Prompt text in it is kept as sent. `docs/privacy.md` says so.
 
 The Windows and Linux hand checks are in `docs/community-testing.md`
 ("Activity panel checks").
+
+# v2.58 addendum — Hook read-back in the Tauri app (#266)
+
+Issue #266, ADR 0014; no spec step. It builds on v2.33 (`WindowsHookHost`,
+`hook_relay`, `LoopbackSockets`), v2.14 (the hooks merge), v2.15 (the
+listener policy), v2.56 (remote mode in the Tauri app; this replaces its
+G) and v2.57 (the activity feed's hook entries). It answers v2.56 I.7:
+read-back became its own ticket, #266, and the maintainer approved it
+there. It adds one private app module (`powerup_app::readback`), two IPC
+commands, one Setting key, one status field and one Settings field. No
+core, ffi or Swift API changes. One dependency feature is new: windows-sys
+`Win32_Security_Cryptography`. **The change:** in remote mode the Windows
+and Linux app now hears Claude Code's hooks. The status pill, the light
+bar, spoken replies, the activity feed and the focus chip follow a remote
+session, as on macOS with the hooks installed.
+
+**A. The platform crate (`powerup-platform-windows`).** This is portable
+code, used on Linux too, as `StdProcesses` already is.
+
+- `WindowsHookHost` gains `pub command_record: PathBuf`. `Default` puts it
+  beside the relay configuration as `hook-command.txt`
+  (`COMMAND_RECORD_NAME`). `powerup-dev` uses its own record,
+  `hook-command-dev.txt`, so the harness never takes the app's command
+  for a moved copy of itself. They still share `hook-relay.json`.
+  - `registration()` strips a verbatim prefix from the program first
+    (`strip_verbatim`: `\\?\C:\…` is `C:\…`, `\\?\UNC\srv\share` is
+    `\\srv\share`). Neither shell runs `"//?/C:/…"`. It then sets
+    `Registration.legacy` to the recorded command when that differs from
+    the current one. So a moved program reads OutOfDate, Install replaces
+    its entries, and Remove takes out both.
+  - Off Windows, a program path with `\` is refused with a "Move PowerUp"
+    sentence. Inside a POSIX double-quoted string a backslash escapes, and
+    `relay_command` would turn it into `/`.
+- `pub fn refresh_config(&mut self, port: u16, token: &str) -> PlatformResult<bool>`
+  rewrites the relay configuration only when the settings already
+  register this program (`is_registered`, the legacy spelling included)
+  and the bytes differ. It reads `settings.json` and never writes it, and
+  it takes no backup. It is macOS `syncListener`'s "rewrite the script,
+  never settings.json". It returns true when it wrote.
+- `install` writes the configuration, merges, then writes the record.
+  `uninstall` removes the entries, the configuration and the record.
+- Every write goes through a temporary file and a rename:
+  - On unix the temporary file is created 0600, so the relay
+    configuration and the record are private. A settings write copies
+    the original file's mode onto it before the rename. A new settings
+    file stays 0600.
+  - A symlinked settings file (stow, chezmoi) is written through to its
+    target, so the link stays a link. The backup is taken beside the link.
+  - A refused edit is a sentence: "<path> was left as it is: it isn't a
+    JSON object PowerUp can read. Fix the file, then try again." (and the
+    same for `hooks` and an event that isn't a list).
+- `hook_relay::new_token() -> Option<String>` gives an uppercase v4 UUID
+  (`UUID().uuidString`'s spelling). The bytes come from
+  `BCryptGenRandom(BCRYPT_USE_SYSTEM_PREFERRED_RNG)` on Windows and 16
+  bytes of `/dev/urandom` on unix. It is `None` when the source fails.
+  `powerup-dev`'s hash-based `harness_token` is gone; it uses this.
+- `hook_relay::relay`: on unix the detached copy gets `process_group(0)`,
+  so a hook runner that kills the hook's group can't kill the post.
+
+**B. The entry point (`rust/powerup-app/src/readback.rs`, `main.rs`).**
+
+- `pub enum RelayCall { Hand { config: PathBuf }, Post { config: PathBuf } }`.
+- `pub fn relay_call(args: &[OsString]) -> Option<RelayCall>`:
+  - `args` are the arguments after the program name;
+  - the shape is `hook-relay [--post] [--config PATH]`; the configuration
+    defaults to `hook_relay::default_config_path()`;
+  - anything else is `None`, and the window starts.
+- `pub fn run_relay(call)`: Hand runs `hook_relay::relay(&program, &config)`
+  with `relay_program(..)` for the program; Post runs
+  `post_from_stdin(&config)`. Every failure is silent, and the exit is
+  always 0. A Stop hook that exits 2 would keep Claude from stopping.
+- `pub fn relay_program(appimage: Option<OsString>, appdir: Option<OsString>, current_exe: Option<PathBuf>) -> Option<PathBuf>`:
+  - `$APPIMAGE` only when `$APPDIR` is also an absolute path and
+    `current_exe` is under it, so the process really runs inside its own
+    mount. Inside an AppImage `current_exe` is a transient `/tmp/.mount_*`
+    path. `$APPIMAGE` alone isn't enough: every child of any
+    AppImage-packaged program inherits it, a terminal included.
+  - Otherwise `current_exe` without a verbatim prefix. The registration
+    and the detached copy both use this program.
+- `main()`'s first statement dispatches a `RelayCall` and returns: no
+  store, no Tauri builder, no window. On Windows release builds the GUI
+  subsystem means no console window.
+- `pub fn read_back_supported(os: &str) -> bool`: `windows` and `linux`
+  only.
+
+**C. The listener (`readback.rs`).**
+
+- `pub struct ReadBack { pub hooks: WindowsHookHost, listener: Listener, sockets: Box<dyn SocketHost + Send>, key: Option<(u16, String)>, status: ListenerStatus, pending: Vec<ReadBackEvent> }`.
+- `pub enum ReadBackEvent { Status(ListenerStatus), Hook(HookPost), Welcome(ConnectionId) }`.
+- `ReadBack::new(hooks, sockets)`; `status()`; `port()`.
+- `sync(port, token) -> bool` calls `Listener::start` only when (port,
+  token) changed since the last start, and is true when it started. The
+  core's start is itself a no-op on the same pair while ready (HK-289).
+- `restart(port, token)` stops, then starts, as macOS `restartListener`.
+  `stop()` forgets the key.
+- `poll()`: `sockets.poll()`, then `drive::listener_step`, then
+  `carry_out_listener_effects`. Of the effects left for the app:
+  - `Publish` becomes `Status` when it changed;
+  - `DeliverHook` for the current generation becomes `Hook`; others are
+    dropped;
+  - `Welcome { connection }` becomes `Welcome`, which the runtime answers
+    at once, in the same poll, with `ReadBack::welcome(connection, &snapshot)`;
+  - `DeliverIntent`, `DeliverRegistration`, `DeliverControl` and
+    `DeviceGone` are dropped (ADR 0014 point 5);
+  - the plugin token is never set.
+  Events from `sync`, `restart` and `stop` wait in `pending` for the next
+  `poll`.
+- The welcome snapshot is macOS `protocolSnapshot`'s:
+  `[ServerMessage::Status(app_status), ServerMessage::Session(..)]`, with
+  `tokens: 0` and the config's control mode. **Differs from macOS:**
+  nothing is broadcast after the welcome (no status, session or
+  transcript messages), and intents aren't acted on.
+- `pub fn placed_path(path: &str) -> Option<PlacedPath>` (macOS
+  `PlacedPath.place`, HK-398):
+  - `None` for a blank path;
+  - `standardized` is the lexically normalized path (`.` dropped, `..`
+    taken back), symlinks left as they are; `name` is its last
+    component, or the root itself;
+  - `components` come from `std::fs::canonicalize` without the verbatim
+    prefix. For a folder that is gone, the deepest folder above it that
+    exists is resolved and the rest appended as written, as
+    `resolvingSymlinksInPath` resolves what exists;
+  - the root is one component: `/` on unix, the drive and the root
+    together on Windows (`C:\`);
+  - on Windows `canonicalize` gives the on-disk case and an upper-case
+    drive letter, so `c:\work` and `C:\Work` place alike where they exist.
+  The project folder is already canonical (`AdoptProject` uses
+  `placed_folder`, which now strips the prefix with the same
+  `strip_verbatim`), and both sides are placed by `placed_path`, so the
+  components compare alike.
+- `pub fn label_cwd(cwd: &str, os: &str) -> String`: on Windows each `\`
+  becomes `/`. The core's labels (`last_path_component`, used by
+  `activity::hook_entry` and `session::remote::focus_label`) split on `/`
+  only. Without this, `C:\work\app` would label the feed line, the focus
+  chip and the focus order with the whole path. Membership uses
+  `cwd_place`, not this.
+
+**D. The runtime (`runtime.rs`).**
+
+- New fields `read_back: Option<ReadBack>`, `hooks_error: Option<String>`
+  and `hooks_notice: Option<String>`.
+- `pub fn set_read_back(&mut self, read_back: ReadBack)`. `main.rs` calls
+  it before launch, under `cfg(any(windows, target_os = "linux"))`, with
+  `WindowsHookHost { program: relay_program(..), ..Default::default() }`
+  and `LoopbackSockets::new()`. That is the only place the real-path host
+  is built. Tests call it with sandboxed paths and mock sockets. Without
+  one there is no listener and no Install. `read_back()` reads it back.
+- `pub fn sanitized_port(port: i64) -> u16`: outside 1024...65535 it is
+  `DEFAULT_LISTENER_PORT` (macOS `AppState.sanitizedPort`).
+- `sync_listener(out)` (macOS `syncListener`):
+  - an empty token does nothing;
+  - `read_back.sync(sanitized_port(listener_port), token)`, and when it
+    started, `hooks.refresh_config` (its error is ignored, as macOS
+    ignores `try?`).
+  - It runs from `launch()` and after `UpdateSettings` changes
+    `listenerPort`. Install calls `restart`. `shutdown()` stops the
+    listener.
+- `poll()` drains `read_back.poll()` before the driver's poll. A changed
+  `Status` sends `SettingsChanged`; a `Hook` goes to the session; a
+  `Welcome` is answered.
+- `pub fn hook_post(&mut self, hook: HookPost) -> Vec<UiEvent>` (macOS
+  `wireListener`'s `onEvent`), the same path the listener takes:
+  - builds `HookEvent { kind, text, session_id, cwd: label_cwd(cwd), cwd_place: placed_path(cwd) }`
+    and the project from `config.project_dir` through `placed_path`;
+  - calls `session.hook_event(&ctx, &event, project.as_ref())`;
+  - when the effects are non-empty, records
+    `activity::hook_entry(kind, text, label_cwd(cwd))`. PostToolUse makes
+    none, the core says;
+  - `carry_out(effects)`, then `finish`.
+  - So in remote mode UserPromptSubmit and PostToolUse light the bar and
+    show "thinking". Stop clears them, adds an Assistant transcript entry
+    (`UiEvent::Entry`, labelled `[name] ` from another folder), speaks the
+    reply and keeps it for Replay. Notification is a System entry plus
+    "Claude needs your attention" spoken. SessionEnd releases the turn.
+    Built-in mode and other folders are ignored by the core.
+- `UiCommand::InstallHooks`:
+  - with no read-back: `READ_BACK_UNSUPPORTED`, "Read-back runs on
+    Windows and Linux.";
+  - with an empty token: `NO_LISTENER_TOKEN`, "PowerUp has no listener
+    token yet — reopen Settings and try again.";
+  - else `hooks.install(port, token)`, then `restart`, then
+    `HOOKS_INSTALLED` ("Claude Code hooks installed — replies from any
+    terminal session will be read back.") as the notice and as a System
+    transcript entry, as macOS appends it;
+  - an error goes to `hooks_error` as the host's friendly text.
+- `UiCommand::RemoveHooks`: `hooks.uninstall()`, then `HOOKS_REMOVED`
+  ("Claude Code hooks removed.") the same way.
+- Both send `SettingsChanged`. A success clears `hooks_error`; an error
+  clears the notice. A port change clears the notice. The notice is a
+  Settings line, so the confirmation survives a window that stops drawing
+  bubbles.
+- `Setting::ListenerPort(i64)` is stored raw, as macOS does.
+- `UiStatus.remote_focus: Option<String>` comes from
+  `session.remote_focus_label()`, only in remote mode.
+- `status()` and `show_light()` share a private `app_status()`.
+
+**E. IPC and UI.**
+
+- `UiRemote.read_back: UiReadBack`, camelCase: `supported`, `listening`,
+  `problem` (`ListenerProblem::message`, or `NO_LISTENER_TOKEN` for an
+  empty token), `port`, `hooks` (`notInstalled` | `installed` |
+  `outOfDate` | `unknown`, from `hooks.state(port, token)` read when
+  Settings is built, never per poll), `settingsPath`, `hookCommand`,
+  `error` (the last failure, or why this program can't be registered) and
+  `notice`.
+- New commands `installHooks` and `removeHooks`; new setting
+  `listenerPort`; new status field `remoteFocus`.
+- `settings.js` Remote → Read-back replaces the v2.56 note:
+  - a dot and "Listener running on 127.0.0.1:PORT", or the problem;
+  - a Port field (1024–65535);
+  - the hooks line (macOS `hookStatusLabel`'s words), **Install Claude
+    Code Hooks**, and **Remove Hooks** (disabled while not installed);
+  - the error or the notice;
+  - "Installing adds PowerUp to <settingsPath> (a backup is made first).
+    Start a new Claude Code session afterwards.", and the hook command;
+  - when unsupported, only "Read-back runs on Windows and Linux.".
+  - Everything is drawn with textContent, and no `ui/*.js` file holds a
+    URL (`no_socket.rs` forbids `http://`, `https://` and `innerHTML`), so
+    there is no curl example. The token isn't shown (macOS shows it with
+    Copy and Copy curl Test).
+- `view.js`: pure `readBackRows(settings)`, `hookStatusLabel(hooks)` and
+  `focusChip(status)`. `headerChips` puts the focus chip after the mode
+  chip, as macOS's `TopInfoBar` does, so `app.js` draws it with the other
+  chips, textContent only. `fromSnapshot` carries `remoteFocus` inside
+  `status`. `settingValue('listenerPort', raw)` is a whole number.
+
+**F. Tests.** All hermetic:
+
+- every settings, relay configuration and record path is under a fresh
+  temporary folder, and each host asserts it is not `real_settings_path()`;
+- listeners use the core's `MockSockets` behind a test-only
+  `SharedSockets(Arc<Mutex<MockSockets>>)` that implements
+  `SocketHost + Send` (the test keeps one handle to push events and read
+  calls), or `LoopbackSockets` on a free port that is never
+  `DEFAULT_LISTENER_PORT`;
+- no real claude, cmux or running PowerUp is touched, and no remote
+  worker is set, so remote jobs only queue;
+- the app binary runs only as `hook-relay` against a fake TCP listener,
+  with `APPIMAGE` and `APPDIR` removed and `HOME`, `USERPROFILE`,
+  `LOCALAPPDATA`, `APPDATA`, `XDG_DATA_HOME` and `XDG_CONFIG_HOME` in the
+  sandbox.
+
+The tests:
+
+- `powerup-platform-windows` `tests/hooks.rs`:
+  `refreshing_the_port_rewrites_only_the_relay_config`,
+  `a_moved_program_is_out_of_date_and_install_replaces_its_entry`,
+  `remove_takes_out_the_recorded_command_too`,
+  `the_relay_config_and_record_are_private_and_settings_keep_their_mode`
+  (unix), `a_symlinked_settings_file_stays_a_symlink` (unix) and
+  `a_backslash_in_the_program_path_is_refused` (not Windows). Units:
+  `new_token_is_a_random_v4_uuid` and `the_verbatim_prefix_is_stripped`.
+- `readback.rs` units: `relay_call_reads_hook_relay_post_and_config`,
+  `anything_else_starts_the_window`,
+  `the_appimage_is_the_program_only_inside_its_own_mount` (an inherited
+  `APPIMAGE`, relative and empty values),
+  `read_back_runs_on_windows_and_linux_only`,
+  `placed_path_names_and_resolves` (a symlink on unix, a missing folder),
+  `the_root_is_one_component` and
+  `windows_folders_are_labelled_by_their_last_name`.
+- `tests/readback.rs`: the listener on the configured port, 80 binding
+  the default and an empty token binding nothing; a failed bind shown in
+  Settings; a UserPromptSubmit then a Stop in remote mode driving
+  "thinking" and the amber light on a mock pad, the 204, the Assistant
+  entry, the spoken reply, "speaking", then "idle"; built-in mode and
+  another folder ignored; a Notification as a System entry and the spoken
+  cue; Stop as an activity line and PostToolUse as none; a wrong token
+  answered 403 and never delivered; a protocol client welcomed with the
+  status and the session, and its intent run nowhere; Install and Remove
+  through the sandboxed host (backup, foreign hooks kept, the notice and
+  the entry, StopListening before Listen, `installed`, then
+  `notInstalled`); a refused settings file left alone with the sentence;
+  a port change rebinding and rewriting only the relay configuration;
+  the same port binding nothing; an empty token refusing Install; no
+  read-back offering nothing; shutdown stopping the listener; the focus
+  chip after Cycle Session Focus; a real post through `LoopbackSockets`;
+  `the_app_binary_relays_a_hook_to_a_fake_listener` (exit code exactly 0
+  within 2 s, the request line, the token header and the body, nothing
+  written in the sandbox's home); and `no_test_builds_the_real_hooks_host`,
+  which scans `tests/*.rs`, `readback.rs`, `runtime.rs` and `lib.rs` for
+  `WindowsHookHost::default` or `Default::default()` inside a
+  `WindowsHookHost { … }` literal.
+- `store.rs`: `a_token_is_minted_once_and_kept` (0600 on unix).
+  `load_config` stays pure; `Store::load_config_minting()` mints and saves
+  at once, as macOS `ConfigStore.init` does (HK-168), and `main.rs` calls
+  it.
+- `ipc.rs`: `read_back_commands_and_shapes`.
+- node (`view.test.js`): the focus chip, and `readBackRows` for each
+  hooks state, a listener problem, a stopped listener, an error hiding the
+  notice and unsupported.
+- CI already runs `cargo test -p powerup-app` and clippy `-D warnings` on
+  macos-15, windows-2025 and ubuntu-24.04, and `cargo test` for the
+  platform crate on all three. Nothing new is needed.
+- Ledger: HK-437, and the Evidence of HK-113, HK-168, HK-245, HK-289 and
+  HK-398.
+
+**G. Left for the maintainer.**
+
+1. Windows 11: extract the zip, Install Hooks, then one Claude turn in
+   Windows Terminal with Git Bash, and one with `cmd` if it can be forced.
+   The bar goes amber, then idle, and the reply is spoken. Remove Hooks.
+   Repeat from a folder with spaces and parentheses (`PowerUp (1)`,
+   `Program Files (x86)`): `cmd /c` without `/s` strips the outer quotes
+   when `(` appears between them. Node's `shell: true` uses `/d /s /c` and
+   is safe, but the runner is unverified (v2.33 H).
+2. Ubuntu, the deb and the AppImage: the same. Move the AppImage and check
+   that Settings says out of date, then Install again. Without libfuse2 an
+   AppImage can't start, so its hook can't either.
+3. Whether a GUI-subsystem `powerup.exe` gets the hook's stdin under both
+   shells.
+
+The Windows and Linux hand checks are in `docs/community-testing.md`
+("Hook read-back checks").

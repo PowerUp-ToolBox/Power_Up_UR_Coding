@@ -27,6 +27,13 @@ misbehaving. See Versioning rules below.
   **Settings → Remote** (default `48738`) — the same listener that receives
   Claude Code hook posts on `POST /event`.
 - The server binds **127.0.0.1 only**. Nothing off-machine can connect.
+- **Windows and Linux.** The Windows and Linux app runs the same listener,
+  with the same policy, and its hook relay (`powerup hook-relay`) posts to
+  `POST /event` the way the Mac's hook script does. A `/ws` client there
+  gets the `welcome` and the snapshot below, but nothing after that: no
+  live `status`, `session` or `transcript` messages, and its intents,
+  `registerDevice` and `control` messages aren't acted on yet (DESIGN
+  v2.58, ADR 0014).
 - Messages are **single JSON objects as WebSocket text frames**, at most
   **1 MB**, **no fragmentation** (a non-final data frame closes the
   connection). Encoded messages never contain raw newlines.
@@ -215,8 +222,8 @@ so it is treated as an attack surface even though it never leaves the machine:
 - **The hook endpoint** (`POST /event`, with the token in
   `X-PowerUp-Token`; a wrong or missing token is 403, and any request but
   this one and `/ws` is 404) answers `204 No Content` *before* it hands the hook to the
-  app, so Claude Code's hook script (curl with a 1-second limit) is never
-  held up. It parses defensively, accepts bare-LF line endings (a real hook
+  app, so Claude Code's hook script (curl with a 1-second limit) or the
+  Windows and Linux relay (also a 1-second limit) is never held up. It parses defensively, accepts bare-LF line endings (a real hook
   script sent them), answers `Expect: 100-continue`, and acts on nothing
   but the five hooks PowerUp installs (`Stop`, `UserPromptSubmit`,
   `Notification`, `SessionEnd`, `PostToolUse`); anything else is answered

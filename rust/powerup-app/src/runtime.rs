@@ -32,15 +32,17 @@ use powerup_core::platform::drive::{rumble_active, show_status};
 use powerup_core::platform::speaking::pick_voice;
 use powerup_core::platform::voice::{capture_outcome, CaptureOutcome, CAPTURE_RATE};
 use powerup_core::platform::{
-    AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, InputMeter,
-    PlatformError, PlatformResult, ProcessHost, SpeechSynthesizer,
+    AudioDevice, AudioInput, ConnectedDevice, ControllerEvent, ControllerHost, HookInstallerHost,
+    InputMeter, PlatformError, PlatformResult, ProcessHost, SpeechSynthesizer,
 };
 use powerup_core::profile::{
     built_in_profile, DUALSENSE_PROFILE_ID, GAMEPAD_PROFILE_IDS, KEYBOARD_PROFILE_ID,
 };
+use powerup_core::protocol::listener::{HookPost, MIN_PORT};
+use powerup_core::protocol::message::{ServerMessage, SessionMessage};
 use powerup_core::session::{
-    ConfigChange, HarnessSnapshot, PendingPermission, RemoteKey, SessionContext, SessionEffect,
-    SessionMachine, SessionSettings, TranscriptKind,
+    ConfigChange, HarnessSnapshot, HookEvent, PendingPermission, RemoteKey, SessionContext,
+    SessionEffect, SessionMachine, SessionSettings, TranscriptKind,
 };
 use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::speech::spoken_reply;
@@ -52,9 +54,10 @@ use crate::devices::{pinned_away_note, NoControllers, NoSpeech};
 use crate::ipc::{
     intent_from_command, Setting, Snapshot, UiAction, UiActivity, UiAudioChoice, UiCommand,
     UiController, UiControllerChoice, UiDownload, UiEntry, UiEvent, UiPermission, UiPress,
-    UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus, UiTestMode, UiVoice,
+    UiReadBack, UiRemote, UiRemoteCmux, UiSettingValues, UiSettings, UiStatus, UiTestMode, UiVoice,
     UiVoiceChoice, VoiceMode,
 };
+use crate::readback::{label_cwd, placed_path, ReadBack, ReadBackEvent};
 use crate::remote::{remote_targets, trimmed_or_none, RemoteJob, RemoteOutcome, RemoteTarget};
 use crate::store::{new_uuid, Store};
 
@@ -197,6 +200,27 @@ pub const METER_LEASE: Duration = Duration::from_secs(3);
 /// The meter's level is read and sent at most this often.
 pub const METER_INTERVAL: Duration = Duration::from_millis(80);
 
+/// Install Claude Code Hooks with no listener token (macOS words).
+pub const NO_LISTENER_TOKEN: &str =
+    "PowerUp has no listener token yet — reopen Settings and try again.";
+
+/// What Install and Remove Hooks say when they worked (macOS words).
+pub const HOOKS_INSTALLED: &str =
+    "Claude Code hooks installed — replies from any terminal session will be read back.";
+pub const HOOKS_REMOVED: &str = "Claude Code hooks removed.";
+
+/// Read-back where this app doesn't run it (a developer's Mac build).
+pub const READ_BACK_UNSUPPORTED: &str = "Read-back runs on Windows and Linux.";
+
+/// The listener's port (macOS `AppState.sanitizedPort`): one outside
+/// 1024...65535 is the default, since a lower one needs root (HK-245).
+pub fn sanitized_port(port: i64) -> u16 {
+    u16::try_from(port)
+        .ok()
+        .filter(|port| *port >= MIN_PORT)
+        .unwrap_or(powerup_core::config::DEFAULT_LISTENER_PORT as u16)
+}
+
 /// The effort choices Settings offers.
 pub const EFFORTS: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
 
@@ -258,6 +282,8 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
         Setting::RemoteCmuxWorkspace(reference) => {
             config.remote_cmux_workspace = some_text(reference)
         }
+        // Stored as given, as macOS does; `sanitized_port` reads it.
+        Setting::ListenerPort(port) => config.listener_port = port,
         _ => {}
     }
 }
@@ -431,6 +457,14 @@ pub struct Runtime<
     /// The running draft capture began in remote mode: its words are typed
     /// into the target (macOS `pttDraftTargetsRemote`).
     draft_targets_remote: bool,
+    /// Hook read-back (DESIGN v2.58): the listener and the hooks host,
+    /// set by the app on Windows and Linux; `None` elsewhere and in tests
+    /// that don't set one: no listener and no Install.
+    read_back: Option<ReadBack>,
+    /// Why the last Install or Remove Hooks failed, and what the last one
+    /// that worked did, for Settings → Remote → Read-back.
+    hooks_error: Option<String>,
+    hooks_notice: Option<String>,
     voice: UiVoice,
     job: Option<TranscribeJob>,
     /// The activity feed (DESIGN v2.57), newest first: in memory only.
@@ -530,6 +564,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             remote_turn_check_due: None,
             remote_cmux: UiRemoteCmux::default(),
             draft_targets_remote: false,
+            read_back: None,
+            hooks_error: None,
+            hooks_notice: None,
             voice: UiVoice::default(),
             job: None,
             activity: Vec::new(),
@@ -617,6 +654,18 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         &self.last_reply
     }
 
+    /// Hook read-back (DESIGN v2.58): the app sets it before `launch` on
+    /// Windows and Linux; tests set one with sandboxed paths and mock
+    /// sockets. Without one there is no listener and no Install.
+    pub fn set_read_back(&mut self, read_back: ReadBack) {
+        self.read_back = Some(read_back);
+    }
+
+    /// The read-back, for what only it knows (tests read its hooks host).
+    pub fn read_back(&self) -> Option<&ReadBack> {
+        self.read_back.as_ref()
+    }
+
     fn context(&self) -> SessionContext {
         let claude = self.driver.snapshot();
         SessionContext {
@@ -642,6 +691,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
         let effects = self.session.start_session_if_needed(&self.context());
         self.carry_out(effects, &mut out);
+        self.sync_listener(&mut out);
         // Remote mode looks for cmux at once, as macOS does at launch.
         if self.is_remote() {
             self.queue_remote_refresh();
@@ -752,6 +802,14 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             }
             UiCommand::RefreshRemote => {
                 self.queue_remote_refresh();
+                Vec::new()
+            }
+            UiCommand::InstallHooks => {
+                self.install_hooks(&mut out);
+                Vec::new()
+            }
+            UiCommand::RemoveHooks => {
+                self.remove_hooks(&mut out);
                 Vec::new()
             }
             UiCommand::SetAction {
@@ -978,6 +1036,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             let effects = self.session.remote_turn_check(&self.context());
             self.carry_out(effects, &mut out);
         }
+        self.drain_read_back(&mut out);
         let events = self.driver.poll(&mut self.host);
         self.feed(events, &mut out);
         self.finish(&mut out);
@@ -1001,6 +1060,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     pub fn shutdown(&mut self) {
         self.meter_until = None;
         self.stop_meter(&mut Vec::new());
+        if let Some(read_back) = self.read_back.as_mut() {
+            read_back.stop();
+        }
         let effects = self.session.shutdown(&self.context());
         let mut out = Vec::new();
         self.carry_out(effects, &mut out);
@@ -1017,17 +1079,25 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         }
     }
 
+    /// The status pill's state (the core's `derived_status`).
+    fn app_status(&self) -> AppStatus {
+        let working = derived_is_working(
+            self.driver.snapshot().state,
+            self.is_remote(),
+            self.remote_turn_active,
+        );
+        derived_status(
+            self.slot.is_some(),
+            self.voice.mode.is_some(),
+            self.speech.is_speaking(),
+            working,
+        )
+    }
+
     pub fn status(&self) -> UiStatus {
         let claude = self.driver.snapshot();
-        let working = derived_is_working(claude.state, self.is_remote(), self.remote_turn_active);
         UiStatus {
-            status: derived_status(
-                self.slot.is_some(),
-                self.voice.mode.is_some(),
-                self.speech.is_speaking(),
-                working,
-            )
-            .name(),
+            status: self.app_status().name(),
             harness_state: harness_state_name(claude.state),
             model: model_chip_label(&self.config.model, claude.model_name.as_deref()),
             effort: self.config.effort.clone(),
@@ -1044,6 +1114,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             remote_workspace: self.config.remote_cmux_workspace.clone(),
             remote_app: self.config.remote_app_bundle_id.clone(),
             controller: self.controller_chip(),
+            remote_focus: self
+                .session
+                .remote_focus_label()
+                .filter(|_| self.is_remote()),
         }
     }
 
@@ -1776,17 +1850,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// The slot's controller shows the status; every other one goes dark
     /// (the core's `show_status`), redrawn only when something changed.
     fn show_light(&mut self) {
-        let working = derived_is_working(
-            self.driver.snapshot().state,
-            self.is_remote(),
-            self.remote_turn_active,
-        );
-        let status = derived_status(
-            self.slot.is_some(),
-            self.voice.mode.is_some(),
-            self.speech.is_speaking(),
-            working,
-        );
+        let status = self.app_status();
         let shown = (self.slot.clone(), status, self.config.light_enabled);
         if self.shown_light.as_ref() == Some(&shown) {
             return;
@@ -1858,6 +1922,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         changes: Vec<Setting>,
         out: &mut Vec<UiEvent>,
     ) -> Vec<SessionEffect> {
+        let port = self.config.listener_port;
         for change in changes {
             apply_setting(&mut self.config, change);
         }
@@ -1867,6 +1932,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.save_config(out);
         self.shown_light = None;
         self.sync_slot(out);
+        if self.config.listener_port != port {
+            self.hooks_notice = None;
+            self.sync_listener(out);
+        }
         out.push(UiEvent::SettingsChanged);
         self.session.sync_settings(&self.context())
     }
@@ -1989,7 +2058,192 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 &self.remote_cmux,
             ),
             cmux: self.remote_cmux.clone(),
+            read_back: self.read_back_view(),
         }
+    }
+
+    // MARK: Hook read-back (DESIGN v2.58)
+
+    /// Settings → Remote → Read-back. The hooks' state is read here, when
+    /// Settings is built, never per poll.
+    fn read_back_view(&self) -> UiReadBack {
+        let Some(read_back) = self.read_back.as_ref() else {
+            return UiReadBack {
+                hooks: "unknown",
+                ..UiReadBack::default()
+            };
+        };
+        let port = sanitized_port(self.config.listener_port);
+        let token = &self.config.listener_token;
+        let hooks = &read_back.hooks;
+        let registration = hooks.registration();
+        let state = hooks
+            .state(port, token)
+            .map_or("unknown", |state| state.name());
+        let status = read_back.status();
+        let problem = status
+            .problem
+            .as_ref()
+            .map(|problem| problem.message())
+            .or_else(|| token.is_empty().then(|| String::from(NO_LISTENER_TOKEN)));
+        UiReadBack {
+            supported: true,
+            listening: status.running,
+            problem,
+            port,
+            hooks: state,
+            settings_path: Some(hooks.settings_path().to_string_lossy().into_owned()),
+            hook_command: registration
+                .as_ref()
+                .ok()
+                .map(|registration| registration.command.clone()),
+            error: self
+                .hooks_error
+                .clone()
+                .or_else(|| registration.err().map(|error| error.to_string())),
+            notice: self.hooks_notice.clone(),
+        }
+    }
+
+    /// Starts the listener on the configured port and token (macOS
+    /// `syncListener`): nothing with an empty token, nothing when they
+    /// haven't changed, and when it did start, the relay configuration
+    /// of hooks already registered follows (never settings.json).
+    fn sync_listener(&mut self, out: &mut Vec<UiEvent>) {
+        let token = self.config.listener_token.clone();
+        if token.is_empty() {
+            return;
+        }
+        let port = sanitized_port(self.config.listener_port);
+        let Some(read_back) = self.read_back.as_mut() else {
+            return;
+        };
+        if read_back.sync(port, &token) {
+            let _ = read_back.hooks.refresh_config(port, &token);
+        }
+        self.drain_read_back(out);
+    }
+
+    /// What the listener reported: a changed state is a Settings refresh,
+    /// a hook goes to the session, a protocol client is welcomed.
+    fn drain_read_back(&mut self, out: &mut Vec<UiEvent>) {
+        let Some(read_back) = self.read_back.as_mut() else {
+            return;
+        };
+        for event in read_back.poll() {
+            match event {
+                ReadBackEvent::Status(_) => out.push(UiEvent::SettingsChanged),
+                ReadBackEvent::Hook(hook) => self.hook_event(hook, out),
+                ReadBackEvent::Welcome(connection) => {
+                    let snapshot = self.protocol_snapshot();
+                    if let Some(read_back) = self.read_back.as_mut() {
+                        read_back.welcome(connection, &snapshot);
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a protocol client is told after its welcome (macOS
+    /// `protocolSnapshot`): the status and the session. Nothing is
+    /// broadcast after that yet, and intents aren't acted on (ADR 0014).
+    fn protocol_snapshot(&self) -> Vec<ServerMessage> {
+        let claude = self.driver.snapshot();
+        vec![
+            ServerMessage::Status(self.app_status()),
+            ServerMessage::Session(SessionMessage {
+                model: self.config.model.clone(),
+                live_model: claude.model_name.clone(),
+                effort: self.config.effort.clone(),
+                permission_mode: self.config.permission_mode.clone(),
+                control_mode: self.config.control_mode.clone(),
+                session_id: claude.session_id.clone(),
+                cost_usd: claude.total_cost_usd,
+                tokens: 0,
+            }),
+        ]
+    }
+
+    /// One hook post, as the listener delivers it (macOS `wireListener`'s
+    /// `onEvent`); public so tests can deliver one without sockets.
+    pub fn hook_post(&mut self, hook: HookPost) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        self.hook_event(hook, &mut out);
+        self.finish(&mut out);
+        out
+    }
+
+    /// The session decides (remote mode, a session in the project folder,
+    /// not our own); a hook it took is a status line in the feed
+    /// (PostToolUse isn't, the core says).
+    fn hook_event(&mut self, hook: HookPost, out: &mut Vec<UiEvent>) {
+        let os = std::env::consts::OS;
+        let cwd = hook.cwd.as_deref().map(|cwd| label_cwd(cwd, os));
+        let event = HookEvent {
+            kind: hook.kind,
+            text: hook.text.clone(),
+            session_id: hook.session_id,
+            cwd_place: hook.cwd.as_deref().and_then(placed_path),
+            cwd: cwd.clone(),
+        };
+        let project = self.config.project_dir.as_deref().and_then(placed_path);
+        let effects = self
+            .session
+            .hook_event(&self.context(), &event, project.as_ref());
+        if !effects.is_empty() {
+            if let Some(entry) =
+                activity::hook_entry(hook.kind, hook.text.as_deref(), cwd.as_deref())
+            {
+                self.record_activity(entry, out);
+            }
+        }
+        self.carry_out(effects, out);
+    }
+
+    /// Install Claude Code Hooks (macOS `installRemoteHooks`): the relay
+    /// configuration, the merge with a backup, then the listener restarted
+    /// so both agree.
+    fn install_hooks(&mut self, out: &mut Vec<UiEvent>) {
+        let token = self.config.listener_token.clone();
+        let port = sanitized_port(self.config.listener_port);
+        let result = match self.read_back.as_mut() {
+            None => Err(String::from(READ_BACK_UNSUPPORTED)),
+            Some(_) if token.is_empty() => Err(String::from(NO_LISTENER_TOKEN)),
+            Some(read_back) => read_back
+                .hooks
+                .install(port, &token)
+                .map(|()| read_back.restart(port, &token))
+                .map_err(|error| error.to_string()),
+        };
+        self.hooks_done(result, HOOKS_INSTALLED, out);
+        self.drain_read_back(out);
+    }
+
+    /// Remove Hooks (macOS `uninstallRemoteHooks`): only PowerUp's entries.
+    fn remove_hooks(&mut self, out: &mut Vec<UiEvent>) {
+        let result = match self.read_back.as_mut() {
+            None => Err(String::from(READ_BACK_UNSUPPORTED)),
+            Some(read_back) => read_back
+                .hooks
+                .uninstall()
+                .map_err(|error| error.to_string()),
+        };
+        self.hooks_done(result, HOOKS_REMOVED, out);
+    }
+
+    fn hooks_done(&mut self, result: Result<(), String>, done: &str, out: &mut Vec<UiEvent>) {
+        match result {
+            Ok(()) => {
+                self.hooks_error = None;
+                self.hooks_notice = Some(done.to_owned());
+                self.append(TranscriptKind::System, done, out);
+            }
+            Err(error) => {
+                self.hooks_error = Some(error);
+                self.hooks_notice = None;
+            }
+        }
+        out.push(UiEvent::SettingsChanged);
     }
 
     /// The target as the config says now, and on Linux how this session
@@ -2122,8 +2376,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// this app can't run marked unavailable (DESIGN v2.51): media keys,
     /// the keyboard profile where no keys source works, and every ACP
     /// harness, because `carry_out` refuses to start them (DESIGN v2.52).
-    /// It reads no profile files and has no protocol listener yet, so the
-    /// list is the built-in profiles and the harnesses.
+    /// It reads no profile files, and its listener (DESIGN v2.58) takes no
+    /// device registrations yet, so the list is the built-in profiles and
+    /// the harnesses.
     pub fn plugins(&self) -> Vec<crate::ipc::UiPlugin> {
         use powerup_core::inventory::{
             harness_ids, inventory, plugin_key, InventoryInput, PluginKind, PluginSource,
@@ -2348,7 +2603,9 @@ fn ui_entry(entry: &TranscriptEntry) -> UiEntry {
 }
 
 /// A folder as the platform places it: absolute, symlinks resolved, and
-/// on Windows without the `\\?\` prefix `canonicalize` adds.
+/// on Windows without the verbatim prefix `canonicalize` adds (`\\?\C:\…`
+/// is `C:\…`, `\\?\UNC\srv\share` is `\\srv\share`), as `placed_path`
+/// strips it.
 pub fn placed_folder(path: &str) -> Option<String> {
     let path = path.trim();
     if path.is_empty() {
@@ -2357,10 +2614,9 @@ pub fn placed_folder(path: &str) -> Option<String> {
     let canonical = std::fs::canonicalize(path)
         .ok()
         .filter(|path| path.is_dir())?;
-    let text = canonical.to_string_lossy().into_owned();
     Some(
-        text.strip_prefix(r"\\?\")
-            .map(str::to_owned)
-            .unwrap_or(text),
+        powerup_platform_windows::hooks::strip_verbatim(&canonical)
+            .to_string_lossy()
+            .into_owned(),
     )
 }

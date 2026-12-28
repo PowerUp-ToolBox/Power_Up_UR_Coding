@@ -136,6 +136,14 @@ whatever is in front. Chosen in Settings → Remote by its kind (`cmux`,
 on Linux, the desktop.
 _Avoid_: destination, injector (when meaning where)
 
+**Hook relay**:
+What a Claude Code hook runs to reach PowerUp's local listener with the
+hook's event: on macOS the `powerup-hook.sh` script, on Windows and Linux
+the app itself as `"<powerup>" hook-relay`. It never makes Claude wait,
+and it exits quietly when PowerUp isn't running. Installed into Claude
+Code's settings file only by Install Claude Code Hooks.
+_Avoid_: hook script (on Windows and Linux), webhook, callback
+
 **Core**:
 The logic of PowerUp written once, as a library every OS app compiles in:
 intents, mappings, slots, harness adapters, sessions, configuration, the

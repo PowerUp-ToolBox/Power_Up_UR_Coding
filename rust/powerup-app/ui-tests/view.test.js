@@ -12,6 +12,7 @@ import {
   actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
   remoteTargetRows, remoteWorkspaceRows, workspaceName,
   activityRows, ACTIVITY_EMPTY,
+  focusChip, readBackRows, hookStatusLabel, READ_BACK_UNSUPPORTED,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -415,4 +416,59 @@ test('activity rows carry their kind as a class, or the empty text', () => {
   assert.deepEqual(activityRows([]), { rows: [], empty: ACTIVITY_EMPTY });
   assert.deepEqual(activityRows(undefined), { rows: [], empty: ACTIVITY_EMPTY });
   assert.equal(ACTIVITY_EMPTY, 'Press a button to see what it does.');
+});
+
+test('the focus chip shows only in remote mode with a focus (DESIGN v2.58)', () => {
+  const status = { controlMode: 'remote', remoteFocus: 'api', controller: {} };
+  assert.deepEqual(focusChip(status), {
+    id: 'focus', label: 'api', tint: 'amber',
+    help: 'Read-back focus: only api is spoken — Cycle Session Focus to change',
+  });
+  assert.equal(focusChip({ ...status, remoteFocus: null }), null);
+  assert.equal(focusChip({ ...status, remoteFocus: '' }), null);
+  assert.equal(focusChip({ ...status, controlMode: 'builtin' }), null);
+  assert.equal(focusChip(null), null);
+  const { lead } = headerChips({ ...status, remoteTargetKind: 'cmux', remoteWorkspace: 'workspace:3' });
+  assert.deepEqual(lead.map((chip) => chip.id), ['mode', 'focus', 'controller'], 'after the mode chip, as on macOS');
+  assert.equal(fromSnapshot({ status }).status.remoteFocus, 'api');
+});
+
+test('Settings → Remote → Read-back follows the runtime (DESIGN v2.58)', () => {
+  const readBack = {
+    supported: true, listening: true, problem: null, port: 48738, hooks: 'notInstalled',
+    settingsPath: '/home/me/.claude/settings.json', hookCommand: '"/opt/PowerUp/powerup" hook-relay',
+    error: null, notice: null,
+  };
+  const rows = (change) => readBackRows({ remote: { readBack: { ...readBack, ...change } } });
+  const fresh = rows({});
+  assert.equal(fresh.listener, 'Listener running on 127.0.0.1:48738');
+  assert.equal(fresh.listenerProblem, false);
+  assert.equal(fresh.hooks, 'Hooks not installed');
+  assert.equal(fresh.hooksProblem, true);
+  assert.equal(fresh.canRemove, false, 'nothing to remove');
+  assert.equal(fresh.note, 'Installing adds PowerUp to /home/me/.claude/settings.json (a backup is made first). Start a new Claude Code session afterwards.');
+  assert.equal(fresh.command, '"/opt/PowerUp/powerup" hook-relay');
+
+  const installed = rows({ hooks: 'installed', notice: 'Claude Code hooks installed.' });
+  assert.deepEqual([installed.hooks, installed.hooksProblem, installed.canRemove, installed.notice],
+    ['Hooks installed', false, true, 'Claude Code hooks installed.']);
+  const stale = rows({ hooks: 'outOfDate' });
+  assert.deepEqual([stale.hooks, stale.hooksProblem, stale.canRemove],
+    ['Hooks installed (out of date — reinstall)', true, true]);
+  const unknown = rows({ hooks: 'unknown', error: 'Move PowerUp somewhere without one.', notice: 'old' });
+  assert.equal(unknown.hooks, 'Hooks: PowerUp couldn’t check them');
+  assert.equal(unknown.canRemove, true, 'Remove is still offered');
+  assert.equal(unknown.error, 'Move PowerUp somewhere without one.');
+  assert.equal(unknown.notice, null, 'an error hides the last notice');
+  assert.equal(hookStatusLabel('somethingNew'), 'Hooks: PowerUp couldn’t check them');
+
+  const taken = rows({ listening: false, problem: 'Port 48738 is already in use — pick a different port in Settings → Remote.' });
+  assert.equal(taken.listener, 'Port 48738 is already in use — pick a different port in Settings → Remote.');
+  assert.equal(taken.listenerProblem, true);
+  assert.equal(rows({ listening: false }).listener, 'Listener stopped');
+
+  assert.deepEqual(readBackRows({ remote: { readBack: { supported: false } } }), { supported: false, note: READ_BACK_UNSUPPORTED });
+  assert.deepEqual(readBackRows({}), { supported: false, note: READ_BACK_UNSUPPORTED });
+  assert.equal(settingValue('listenerPort', '5151'), 5151);
+  assert.equal(settingValue('listenerPort', 'x'), 0);
 });

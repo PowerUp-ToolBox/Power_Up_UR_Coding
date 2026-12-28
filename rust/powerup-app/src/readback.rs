@@ -1,0 +1,496 @@
+//! Hook read-back on Windows and Linux (#266, ADR 0014, DESIGN v2.58):
+//! the hook relay entry point, the listener that hears it, and how a
+//! hook's folder is placed.
+//!
+//! The app binary is its own hook relay: Claude Code runs
+//! `"<powerup>" hook-relay`, which `main()` dispatches before any window
+//! or store is set up ([`relay_call`], [`run_relay`]). The listener is the
+//! core's policy (`protocol::listener::Listener`, DESIGN v2.15) over a
+//! socket host, polled from `Runtime::poll()` ([`ReadBack`]). Nothing here
+//! decides what a hook means: the session does (`SessionMachine::hook_event`).
+
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+
+use powerup_core::platform::drive::{carry_out_listener_effects, listener_step};
+use powerup_core::platform::SocketHost;
+use powerup_core::protocol::listener::{
+    ConnectionId, HookPost, Listener, ListenerEffect, ListenerStatus,
+};
+use powerup_core::protocol::message::ServerMessage;
+use powerup_core::session::PlacedPath;
+use powerup_platform_windows::hook_relay;
+use powerup_platform_windows::hooks::strip_verbatim;
+use powerup_platform_windows::WindowsHookHost;
+
+/// What a `hook-relay` command line asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RelayCall {
+    /// The hook's half: read the event, hand it to a detached copy, exit.
+    Hand { config: PathBuf },
+    /// The detached copy's half: post the event from stdin.
+    Post { config: PathBuf },
+}
+
+/// The relay call in `args` (the arguments after the program's name):
+/// `hook-relay [--post] [--config PATH]`, the configuration defaulting to
+/// `hook_relay::default_config_path()`. Anything else is `None`, and the
+/// window starts.
+pub fn relay_call(args: &[OsString]) -> Option<RelayCall> {
+    let (first, rest) = args.split_first()?;
+    if first != "hook-relay" {
+        return None;
+    }
+    let mut post = false;
+    let mut config = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == "--post" {
+            post = true;
+        } else if word == "--config" {
+            config = words.next().map(PathBuf::from);
+        }
+    }
+    let config = config.unwrap_or_else(hook_relay::default_config_path);
+    Some(if post {
+        RelayCall::Post { config }
+    } else {
+        RelayCall::Hand { config }
+    })
+}
+
+/// Runs a relay call. Every failure is silent and the process exits 0: a
+/// hook must never disturb Claude (a Stop hook exiting 2 would keep it
+/// from stopping).
+pub fn run_relay(call: RelayCall) {
+    match call {
+        RelayCall::Hand { config } => {
+            let program = relay_program(
+                std::env::var_os("APPIMAGE"),
+                std::env::var_os("APPDIR"),
+                std::env::current_exe().ok(),
+            );
+            if let Some(program) = program {
+                hook_relay::relay(&program, &config);
+            }
+        }
+        RelayCall::Post { config } => hook_relay::post_from_stdin(&config),
+    }
+}
+
+/// The program the hooks run and the relay's detached copy starts: this
+/// binary, without a verbatim prefix. Inside an AppImage the binary is a
+/// transient `/tmp/.mount_*` path, so the AppImage file stands in, but
+/// only when this process really runs inside its own mount (`$APPDIR` set
+/// and the binary under it): `$APPIMAGE` is inherited by every child of
+/// any AppImage-packaged program, a terminal included.
+pub fn relay_program(
+    appimage: Option<OsString>,
+    appdir: Option<OsString>,
+    current_exe: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let current_exe = current_exe.map(|exe| strip_verbatim(&exe));
+    let absolute = |value: Option<OsString>| {
+        value
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if let (Some(appimage), Some(appdir), Some(exe)) =
+        (absolute(appimage), absolute(appdir), current_exe.as_ref())
+    {
+        if exe.starts_with(&appdir) {
+            return Some(appimage);
+        }
+    }
+    current_exe.filter(|exe| !exe.as_os_str().is_empty())
+}
+
+/// Read-back runs on Windows and Linux only. A developer's Mac build of
+/// this app would otherwise race the macOS app for its port and its
+/// `~/.claude/settings.json` (ADR 0014 point 4).
+pub fn read_back_supported(os: &str) -> bool {
+    matches!(os, "windows" | "linux")
+}
+
+/// What the listener reports to the runtime.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadBackEvent {
+    /// The listener's published state changed.
+    Status(ListenerStatus),
+    /// A hook post of the current listener.
+    Hook(HookPost),
+    /// A protocol client said hello with the token: the runtime answers
+    /// with [`ReadBack::welcome`] and its snapshot.
+    Welcome(ConnectionId),
+}
+
+/// The listener (the core's policy over a socket host) and the hook
+/// installer host.
+pub struct ReadBack {
+    pub hooks: WindowsHookHost,
+    listener: Listener,
+    sockets: Box<dyn SocketHost + Send>,
+    /// The port and token the listener was last started with.
+    key: Option<(u16, String)>,
+    status: ListenerStatus,
+    /// Events from calls outside `poll`, handed out by the next `poll`.
+    pending: Vec<ReadBackEvent>,
+}
+
+impl ReadBack {
+    pub fn new(hooks: WindowsHookHost, sockets: Box<dyn SocketHost + Send>) -> Self {
+        ReadBack {
+            hooks,
+            listener: Listener::new(),
+            sockets,
+            key: None,
+            status: ListenerStatus::default(),
+            pending: Vec::new(),
+        }
+    }
+
+    /// The listener's state as last published.
+    pub fn status(&self) -> &ListenerStatus {
+        &self.status
+    }
+
+    /// The port the listener was last started on.
+    pub fn port(&self) -> Option<u16> {
+        self.key.as_ref().map(|(port, _)| *port)
+    }
+
+    /// Starts the listener when the port or token changed since the last
+    /// start (macOS `syncListener`'s key); true when it started. The
+    /// core's start is itself a no-op on the same pair while ready
+    /// (HK-289).
+    pub fn sync(&mut self, port: u16, token: &str) -> bool {
+        if self
+            .key
+            .as_ref()
+            .is_some_and(|(on, with)| *on == port && with == token)
+        {
+            return false;
+        }
+        self.key = Some((port, token.to_owned()));
+        let effects = self.listener.start(port, token);
+        self.carry_out(effects);
+        true
+    }
+
+    /// Stops, then starts again (macOS `restartListener`): after Install,
+    /// so the relay configuration and the listener agree.
+    pub fn restart(&mut self, port: u16, token: &str) {
+        self.stop();
+        self.sync(port, token);
+    }
+
+    pub fn stop(&mut self) {
+        self.key = None;
+        let effects = self.listener.stop();
+        self.carry_out(effects);
+    }
+
+    /// Answers a protocol client's hello: the welcome, then `snapshot`.
+    pub fn welcome(&mut self, connection: ConnectionId, snapshot: &[ServerMessage]) {
+        let effects = self
+            .listener
+            .welcome(connection, env!("CARGO_PKG_VERSION"), snapshot);
+        self.carry_out(effects);
+    }
+
+    /// What the sockets did since the last call, through the policy.
+    pub fn poll(&mut self) -> Vec<ReadBackEvent> {
+        for event in self.sockets.poll() {
+            let effects = listener_step(&mut self.listener, event);
+            self.carry_out(effects);
+        }
+        std::mem::take(&mut self.pending)
+    }
+
+    /// The socket effects run on the host; of the rest, a changed status,
+    /// the current listener's hooks and the welcomes are kept. Intents,
+    /// registrations, controls and devices gone are dropped: this app
+    /// doesn't act on protocol clients yet (ADR 0014 point 5).
+    fn carry_out(&mut self, effects: Vec<ListenerEffect>) {
+        let generation = self.listener.generation();
+        for effect in carry_out_listener_effects(self.sockets.as_mut(), effects) {
+            match effect {
+                ListenerEffect::Publish(status) => {
+                    if status != self.status {
+                        self.status = status.clone();
+                        self.pending.push(ReadBackEvent::Status(status));
+                    }
+                }
+                ListenerEffect::DeliverHook {
+                    generation: from,
+                    hook,
+                } if from == generation => self.pending.push(ReadBackEvent::Hook(hook)),
+                ListenerEffect::Welcome { connection } => {
+                    self.pending.push(ReadBackEvent::Welcome(connection))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `path` without `.` and with each `..` taken back, symlinks left as
+/// they are (`URL.standardizedFileURL`).
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                } else if !out.has_root() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// A path's components, the root first: `["/", "work", "app"]`, and on
+/// Windows the drive and the root as one (`["C:\\", "work", "app"]`).
+fn components(path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut root = String::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => root.push_str(&prefix.as_os_str().to_string_lossy()),
+            Component::RootDir => root.push(std::path::MAIN_SEPARATOR),
+            Component::Normal(name) => {
+                if !root.is_empty() {
+                    out.push(std::mem::take(&mut root));
+                }
+                out.push(name.to_string_lossy().into_owned());
+            }
+            Component::CurDir | Component::ParentDir => {}
+        }
+    }
+    if !root.is_empty() {
+        out.push(root);
+    }
+    out
+}
+
+/// `path` with its symlinks resolved: `canonicalize` without its verbatim
+/// prefix, or, for a folder that is gone, the deepest folder above it
+/// that exists, resolved, with the rest appended as written (as
+/// `resolvingSymlinksInPath` resolves what exists).
+fn resolved(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(canonical) = std::fs::canonicalize(existing) {
+            let mut out = lexical(&strip_verbatim(&canonical));
+            out.extend(missing.iter().rev());
+            return out;
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// A hook's folder as this computer places it (macOS `PlacedPath.place`,
+/// HK-398): the components after resolving symlinks (`canonicalize`
+/// without its verbatim prefix; the lexical path when the folder is
+/// gone), the standardized path with its symlinks left, and its last
+/// component. On Windows `canonicalize` gives the on-disk case, so
+/// `c:\work` and `C:\Work` place alike (for the part that exists).
+/// `None` for a blank path.
+pub fn placed_path(path: &str) -> Option<PlacedPath> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    let standardized = lexical(Path::new(path));
+    let resolved = resolved(&standardized);
+    let name = match standardized.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => standardized.to_string_lossy().into_owned(),
+    };
+    Some(PlacedPath {
+        components: components(&resolved),
+        standardized: standardized.to_string_lossy().into_owned(),
+        name,
+    })
+}
+
+/// A hook's folder as the core's labels read it: they split on `/` only,
+/// so on Windows each `\` becomes `/` (`C:\work\app` is labelled `app`).
+/// Membership uses the placed path, not this.
+pub fn label_cwd(cwd: &str, os: &str) -> String {
+    if os == "windows" {
+        cwd.replace('\\', "/")
+    } else {
+        cwd.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn relay_call_reads_hook_relay_post_and_config() {
+        assert_eq!(
+            relay_call(&words(&["hook-relay", "--config", "/x/relay.json"])),
+            Some(RelayCall::Hand {
+                config: PathBuf::from("/x/relay.json")
+            })
+        );
+        assert_eq!(
+            relay_call(&words(&[
+                "hook-relay",
+                "--post",
+                "--config",
+                "/x/relay.json"
+            ])),
+            Some(RelayCall::Post {
+                config: PathBuf::from("/x/relay.json")
+            })
+        );
+        assert_eq!(
+            relay_call(&words(&["hook-relay"])),
+            Some(RelayCall::Hand {
+                config: hook_relay::default_config_path()
+            })
+        );
+    }
+
+    #[test]
+    fn anything_else_starts_the_window() {
+        assert_eq!(relay_call(&[]), None);
+        assert_eq!(relay_call(&words(&["--x"])), None);
+        assert_eq!(relay_call(&words(&["hookrelay"])), None);
+        assert_eq!(relay_call(&words(&["--config", "x", "hook-relay"])), None);
+    }
+
+    #[test]
+    // AppImage is Linux only, and these are unix paths: on Windows
+    // `/tmp/...` isn't absolute, so the rule rightly ignores them.
+    #[cfg(unix)]
+    fn the_appimage_is_the_program_only_inside_its_own_mount() {
+        let mounted = Some(PathBuf::from("/tmp/.mount_PowerXy/usr/bin/powerup"));
+        let appimage = || Some(OsString::from("/home/me/PowerUp.AppImage"));
+        let appdir = || Some(OsString::from("/tmp/.mount_PowerXy"));
+        assert_eq!(
+            relay_program(appimage(), appdir(), mounted.clone()),
+            Some(PathBuf::from("/home/me/PowerUp.AppImage"))
+        );
+        // Inherited from another AppImage (a terminal): not ours.
+        let deb = Some(PathBuf::from("/usr/bin/powerup"));
+        assert_eq!(relay_program(appimage(), None, deb.clone()), deb);
+        assert_eq!(relay_program(appimage(), appdir(), deb.clone()), deb);
+        // Relative or empty values are ignored.
+        assert_eq!(
+            relay_program(
+                Some(OsString::from("PowerUp.AppImage")),
+                appdir(),
+                mounted.clone()
+            ),
+            mounted
+        );
+        assert_eq!(
+            relay_program(Some(OsString::new()), appdir(), mounted.clone()),
+            mounted
+        );
+        assert_eq!(relay_program(None, None, None), None);
+        assert_eq!(relay_program(None, None, Some(PathBuf::new())), None);
+    }
+
+    #[test]
+    fn read_back_runs_on_windows_and_linux_only() {
+        assert!(read_back_supported("windows"));
+        assert!(read_back_supported("linux"));
+        assert!(!read_back_supported("macos"));
+        assert!(!read_back_supported("freebsd"));
+    }
+
+    #[test]
+    fn placed_path_names_and_resolves() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos());
+        let root =
+            std::env::temp_dir().join(format!("powerup-placed-{}-{nanos}", std::process::id()));
+        let app = root.join("work").join("app");
+        std::fs::create_dir_all(&app).unwrap_or_else(|e| panic!("{e}"));
+        let canonical_app = strip_verbatim(&std::fs::canonicalize(&app).unwrap_or_default());
+
+        let placed = placed_path(&app.join("api").join("..").to_string_lossy())
+            .unwrap_or_else(|| panic!("placed"));
+        assert_eq!(placed.name, "app");
+        assert_eq!(placed.standardized, app.to_string_lossy());
+        assert_eq!(placed.components, components(&canonical_app));
+        assert_eq!(placed.components.last().map(String::as_str), Some("app"));
+
+        // A missing folder: what exists is resolved, the rest kept as
+        // written.
+        let gone = app.join("gone").join(".").join("deep");
+        let placed = placed_path(&gone.to_string_lossy()).unwrap_or_else(|| panic!("placed"));
+        assert_eq!(placed.name, "deep");
+        let mut expected = components(&canonical_app);
+        expected.extend([String::from("gone"), String::from("deep")]);
+        assert_eq!(placed.components, expected);
+
+        #[cfg(unix)]
+        {
+            let link = root.join("link");
+            std::os::unix::fs::symlink(&app, &link).unwrap_or_else(|e| panic!("{e}"));
+            let placed = placed_path(&link.to_string_lossy()).unwrap_or_else(|| panic!("placed"));
+            assert_eq!(placed.name, "link", "the label keeps the link (HK-115)");
+            assert_eq!(
+                placed.components,
+                components(&canonical_app),
+                "membership resolves it"
+            );
+        }
+
+        assert_eq!(placed_path(""), None);
+        assert_eq!(placed_path("  \n"), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_root_is_one_component() {
+        #[cfg(not(windows))]
+        {
+            assert_eq!(components(Path::new("/work/app")), ["/", "work", "app"]);
+            assert_eq!(components(Path::new("/")), ["/"]);
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            components(Path::new(r"C:\work\app")),
+            [r"C:\", "work", "app"]
+        );
+    }
+
+    #[test]
+    fn windows_folders_are_labelled_by_their_last_name() {
+        let cwd = label_cwd(r"C:\work\app", "windows");
+        assert_eq!(cwd, "C:/work/app");
+        let entry = powerup_core::activity::hook_entry(
+            powerup_core::session::HookKind::Stop,
+            None,
+            Some(&cwd),
+        )
+        .unwrap_or_else(|| panic!("an entry"));
+        assert_eq!(entry.action, "app");
+        assert_eq!(label_cwd("/work/a\\b", "linux"), "/work/a\\b");
+    }
+}

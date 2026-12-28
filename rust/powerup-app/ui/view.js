@@ -162,6 +162,20 @@ export function modeChip({ controlMode, harnessKind, acpAgent, remoteTargetKind,
   return { label, help: label, tint: 'violet' };
 }
 
+/** The read-back focus chip (macOS `FocusChip`, DESIGN v2.58): shown in
+ * remote mode while a focus is set, naming the focused session's folder.
+ * `null` otherwise. */
+export function focusChip(status) {
+  const label = status?.remoteFocus;
+  if (status?.controlMode !== 'remote' || typeof label !== 'string' || label === '') return null;
+  return {
+    id: 'focus',
+    label,
+    help: `Read-back focus: only ${label} is spoken — Cycle Session Focus to change`,
+    tint: 'amber',
+  };
+}
+
 /** The effort chip: max is shown as ultra. */
 export function effortChip({ effort }) {
   const label = effort === 'max' ? 'ultra' : effort;
@@ -189,7 +203,7 @@ export function controllerChip({ controllerName, isConnected, isDualSense, pinne
   return { name, help: isDualSense ? `${name} (DualSense)` : name };
 }
 
-/** The header chips, in order: project, mode, controller, then (after the
+/** The header chips, in order: project, mode, focus (remote, when set), controller, then (after the
  * status pill) model, effort, permission mode and cost (when reported). */
 export function headerChips(status) {
   if (!status) return { lead: [], trail: [] };
@@ -208,6 +222,8 @@ export function headerChips(status) {
       appName: status.remoteApp ?? null,
     }),
   });
+  const focus = focusChip(status);
+  if (focus) lead.push(focus);
   const pad = status.controller ?? {};
   const controller = controllerChip({
     controllerName: pad.name ?? null,
@@ -499,6 +515,8 @@ export function modelState(model, download) {
 export function settingValue(key, raw) {
   const optional = ['controllerDeviceId', 'audioInputUid', 'audioOutputUid', 'ttsVoiceId', 'claudePath', 'remoteAppBundleId', 'remoteCmuxWorkspace'];
   if (optional.includes(key)) return raw === '' || raw === null ? null : raw;
+  // Stored as given (macOS); the runtime listens on the default outside 1024–65535.
+  if (key === 'listenerPort') return Math.round(Number(raw) || 0);
   if (key === 'modelCycle') return String(raw).split(',').map((part) => part.trim()).filter(Boolean);
   if (key === 'ttsRate') return Number(raw);
   if (key === 'maxSpokenChars') return Math.max(0, Math.round(Number(raw) || 0));
@@ -787,6 +805,50 @@ export function remoteWorkspaceRows(settings) {
     rows.push({ value: pinned, label: `${workspaceName(pinned, '')} — not open now` });
   }
   return rows;
+}
+
+// MARK: Settings → Remote → Read-back (#266, DESIGN v2.58)
+
+const HOOK_STATES = {
+  notInstalled: { text: 'Hooks not installed', problem: true },
+  installed: { text: 'Hooks installed', problem: false },
+  outOfDate: { text: 'Hooks installed (out of date — reinstall)', problem: true },
+  unknown: { text: 'Hooks: PowerUp couldn’t check them', problem: true },
+};
+
+/** The hooks' state as Settings words it (macOS `hookStatusLabel`). */
+export function hookStatusLabel(hooks) {
+  return (HOOK_STATES[hooks] ?? HOOK_STATES.unknown).text;
+}
+
+export const READ_BACK_UNSUPPORTED = 'Read-back runs on Windows and Linux.';
+
+/** Settings → Remote → Read-back's rows (the runtime's `remote.readBack`):
+ * the listener line with its dot, the port, the hooks' line, whether
+ * Remove is offered, the error and notice, and the path note. Only ever
+ * text: the window draws it with textContent. */
+export function readBackRows(settings) {
+  const view = settings?.remote?.readBack;
+  if (!view?.supported) return { supported: false, note: READ_BACK_UNSUPPORTED };
+  const listening = Boolean(view.listening);
+  const hooks = HOOK_STATES[view.hooks] ? view.hooks : 'unknown';
+  const path = view.settingsPath || 'Claude Code’s settings file';
+  return {
+    supported: true,
+    listening,
+    listener: listening
+      ? `Listener running on 127.0.0.1:${view.port}`
+      : (view.problem || 'Listener stopped'),
+    listenerProblem: !listening,
+    port: view.port,
+    hooks: hookStatusLabel(hooks),
+    hooksProblem: HOOK_STATES[hooks].problem,
+    canRemove: hooks !== 'notInstalled',
+    command: view.hookCommand ?? null,
+    error: view.error ?? null,
+    notice: view.error ? null : (view.notice ?? null),
+    note: `Installing adds PowerUp to ${path} (a backup is made first). Start a new Claude Code session afterwards.`,
+  };
 }
 
 /** Settings → Devices' F13–F24 switch on Linux: unavailable without X11

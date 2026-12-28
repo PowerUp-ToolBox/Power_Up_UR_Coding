@@ -42,13 +42,23 @@ pub struct Store {
     pub root: PathBuf,
 }
 
-/// Writes `bytes` to `path` through a temporary file beside it.
+/// Writes `bytes` to `path` through a temporary file beside it, readable
+/// by this user only on unix (config.json holds the listener token,
+/// DESIGN v2.58).
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
     let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, bytes)?;
+    let _ = std::fs::remove_file(&temporary);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(&temporary)?.write_all(bytes)?;
     std::fs::rename(&temporary, path)
 }
 
@@ -76,6 +86,23 @@ impl Store {
                 AppConfig::default()
             }
         }
+    }
+
+    /// [`Store::load_config`] with a listener token: an empty one is
+    /// minted from the system's secure random source and saved at once
+    /// (macOS `ConfigStore.init`, HK-168), so the relay configuration that
+    /// Install writes and the listener always share one secret. When the
+    /// source fails the token stays empty: no listener, and Install says
+    /// why.
+    pub fn load_config_minting(&self) -> AppConfig {
+        let mut config = self.load_config();
+        if config.listener_token.is_empty() {
+            if let Some(token) = powerup_platform_windows::hook_relay::new_token() {
+                config.listener_token = token;
+                let _ = self.save_config(&config);
+            }
+        }
+        config
     }
 
     pub fn save_config(&self, config: &AppConfig) -> Result<(), String> {
@@ -174,6 +201,32 @@ mod tests {
         std::fs::write(store.config_path(), b"not json").unwrap();
         assert_eq!(store.load_config(), AppConfig::default());
         assert!(store.root.join("config.corrupt.json").exists());
+        let _ = std::fs::remove_dir_all(&store.root);
+    }
+
+    #[test]
+    fn a_token_is_minted_once_and_kept() {
+        let store = sandbox("token");
+        let first = store.load_config_minting();
+        assert_eq!(first.listener_token.len(), 36, "{}", first.listener_token);
+        assert_eq!(
+            store.load_config().listener_token,
+            first.listener_token,
+            "saved"
+        );
+        assert_eq!(
+            store.load_config_minting().listener_token,
+            first.listener_token,
+            "kept"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(store.config_path())
+                .map(|metadata| metadata.permissions().mode())
+                .unwrap_or(0o777);
+            assert_eq!(mode & 0o077, 0, "config.json is private");
+        }
         let _ = std::fs::remove_dir_all(&store.root);
     }
 

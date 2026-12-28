@@ -61,7 +61,9 @@ use powerup_core::profile::DUALSENSE_PROFILE_ID;
 use powerup_core::protocol::listener::{Listener, ListenerEffect};
 use powerup_core::slots::{select_active_controller, ConnectedController};
 use powerup_core::status::AppStatus;
-use powerup_platform_windows::hook_relay::{default_config_path, post_from_stdin, relay};
+use powerup_platform_windows::hook_relay::{
+    default_config_path, new_token, post_from_stdin, relay,
+};
 use powerup_platform_windows::{
     CurlModelStore, LoopbackSockets, ProcessSynthesizer, StdProcesses, WhisperRecognizer,
     WindowsAudioInput, WindowsControllers, WindowsHookHost, WindowsInjector,
@@ -282,25 +284,6 @@ fn type_into(arguments: &[String]) -> ExitCode {
     }
 }
 
-/// A fresh token for the harness: 128 bits from the standard library's
-/// randomly keyed hasher (OS randomness per key). The app proper uses the
-/// system's generator.
-fn harness_token() -> String {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    (0..2)
-        .map(|_| {
-            let mut hasher = RandomState::new().build_hasher();
-            hasher.write_u128(
-                std::time::SystemTime::now()
-                    .elapsed()
-                    .map_or(0, |d| d.as_nanos()),
-            );
-            format!("{:016x}", hasher.finish())
-        })
-        .collect()
-}
-
 fn option(arguments: &[String], name: &str) -> Option<String> {
     arguments
         .iter()
@@ -327,6 +310,10 @@ fn positional(arguments: &[String], takes_value: &[&str]) -> Vec<String> {
 /// `hooks install|uninstall|status`.
 fn hooks(arguments: &[String]) -> ExitCode {
     let mut host = WindowsHookHost::default();
+    // Its own record: the app's (`hook-command.txt`) names the app's
+    // command, which this harness must never take for a moved copy of
+    // itself (DESIGN v2.58 A).
+    host.command_record = host.relay_config.with_file_name("hook-command-dev.txt");
     if let Some(settings) = option(arguments, "--settings") {
         host.settings = PathBuf::from(settings);
     }
@@ -337,10 +324,15 @@ fn hooks(arguments: &[String]) -> ExitCode {
         Some("install") => {
             // Keep the token of an earlier install, so a running listener
             // still matches.
-            let token = std::fs::read(&host.relay_config)
+            let Some(token) = std::fs::read(&host.relay_config)
                 .ok()
                 .and_then(|bytes| parse_relay_config(&bytes))
-                .map_or_else(harness_token, |(_, token)| token);
+                .map(|(_, token)| token)
+                .or_else(new_token)
+            else {
+                eprintln!("The system's random source failed; no token was made.");
+                return ExitCode::FAILURE;
+            };
             host.install(port, &token).map(|()| {
                 format!(
                     "installed for port {port} in {}",
