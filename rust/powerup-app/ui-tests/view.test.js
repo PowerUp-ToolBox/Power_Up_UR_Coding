@@ -6,7 +6,7 @@ import {
   emptyState, fromSnapshot, reduce, statusLabel, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput,
   controllerRows, controllerNote, audioRows, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
-  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   profilesFolderView, showsPairing, padProfileLine, padProfileRows,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
@@ -289,17 +289,51 @@ test('the Buttons tab says why the keys are unavailable on Wayland without the p
   assert.equal(profileStatus({ id: 'dualsense', inUse: false }, null), '');
 });
 
+test('Media keys: unavailable on Wayland and with no display, said on both Settings screens', () => {
+  const sway = { sessionType: 'wayland', keys: 'unavailable', mediaKeys: 'unavailable' };
+  const gnomePortal = { sessionType: 'wayland', keys: 'portal', mediaKeys: 'unavailable' };
+  const x11 = { sessionType: 'x11', keys: 'x11Grabs', mediaKeys: 'x11Grabs' };
+  assert.equal(linuxMediaKeys(sway).disabled, true);
+  assert.match(linuxMediaKeys(sway).note, /can’t be used here/);
+  assert.equal(linuxMediaKeys(gnomePortal).disabled, true, 'the portal can’t take only the mapped keys');
+  assert.deepEqual(linuxMediaKeys(x11), { disabled: false, note: '' });
+  assert.deepEqual(linuxMediaKeys(null), { disabled: false, note: '' }, 'Windows');
+  const media = { id: 'media-keys', inUse: false, off: true };
+  assert.equal(profileStatus(media, sway), 'Unavailable — this desktop doesn’t let apps take the media keys');
+  assert.equal(profileStatus(media, gnomePortal), 'Unavailable — this desktop doesn’t let apps take the media keys');
+  assert.equal(profileStatus(media, x11), 'Off — turn on in Settings → Devices');
+  assert.equal(profileStatus(media, null), 'Off — turn on in Settings → Devices', 'Windows');
+  assert.equal(profileStatus({ ...media, off: false }, x11), '', 'on');
+  assert.equal(profileStatus({ id: 'keyboard', inUse: false, off: false }, gnomePortal), '', 'only the media keys');
+  assert.equal(profileStatus({ id: 'dualsense', inUse: true }, sway), 'In use');
+  assert.equal(PROFILE_TABS['media-keys'], 'Media Keys');
+});
+
+test('the taken-keys note names the keys the desktop keeps, for one profile', () => {
+  const profiles = [
+    { id: 'keyboard', controls: [{ id: 'f13', displayName: 'F13' }] },
+    { id: 'media-keys', controls: [{ id: 'play-pause', displayName: 'Play/Pause' }, { id: 'mute', displayName: 'Mute' }, { id: 'volume-up', displayName: 'Volume Up' }] },
+  ];
+  assert.equal(takenKeysNote([], profiles, 'media-keys'), '');
+  assert.equal(takenKeysNote(undefined, profiles, 'media-keys'), '');
+  assert.equal(takenKeysNote(['keyboard/f13'], profiles, 'media-keys'), '', 'another profile’s key');
+  assert.match(takenKeysNote(['media-keys/play-pause'], profiles, 'media-keys'), /^Your desktop or another app keeps Play\/Pause, so PowerUp can’t take it\./);
+  assert.match(takenKeysNote(['media-keys/play-pause', 'media-keys/mute', 'media-keys/volume-up'], profiles, 'media-keys'), /keeps Play\/Pause, Mute and Volume Up, so PowerUp can’t take them/);
+  assert.match(takenKeysNote(['keyboard/f13'], profiles, 'keyboard'), /keeps F13/);
+  assert.match(takenKeysNote(['media-keys/next-track'], [], 'media-keys'), /keeps next-track/, 'an unknown control shows its id');
+});
+
 test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () => {
   const plugins = [
     { kind: 'profile', id: 'dualsense', state: 'on' },
     { kind: 'profile', id: 'xbox', state: 'off' },
-    { kind: 'profile', id: 'media-keys', state: 'unavailable', problem: 'the Windows and Linux app doesn’t read media keys yet.' },
+    { kind: 'profile', id: 'media-keys', state: 'unavailable', problem: 'this desktop doesn\'t let apps take the media keys.' },
     { kind: 'harness', id: 'claude', state: 'on' },
     { kind: 'harness', id: 'acp:opencode', state: 'unavailable', problem: 'the Windows and Linux app runs Claude Code only for now.' },
   ];
   assert.deepEqual(pluginGroups(plugins).map(([title, rows]) => [title, rows.length]), [['Profiles', 3], ['Harnesses', 2]]);
   assert.deepEqual(pluginGroups([{ kind: 'harness', id: 'claude', state: 'on' }]).map(([title]) => title), ['Harnesses']);
-  assert.equal(pluginProblem(plugins[2]), 'Unavailable here: the Windows and Linux app doesn’t read media keys yet.');
+  assert.equal(pluginProblem(plugins[2]), 'Unavailable here: this desktop doesn\'t let apps take the media keys.', 'Wayland (v2.62 C)');
   assert.equal(pluginProblem(plugins[4]), 'Unavailable here: the Windows and Linux app runs Claude Code only for now.', 'ACP harnesses (v2.52)');
   assert.equal(pluginProblem({ state: 'failed', problem: 'bad JSON' }), 'Didn’t load: bad JSON');
   assert.equal(pluginProblem(plugins[1]), '', 'off can be switched back on');
@@ -366,7 +400,7 @@ test('the Buttons picture shows only the profile’s own controls (DESIGN v2.54)
   assert.deepEqual(pictureControls(null), []);
   const editor = mappingEditor({ pictureControlIds: null, controlIds: ['f13'], picked: null, listChosen: false });
   assert.equal(editor.mode, 'list', 'a profile with picture: null reads as the list');
-  assert.equal(PROFILE_TABS['media-keys'], 'Media Keys', 'a future Media Keys tab is named');
+  assert.equal(PROFILE_TABS['media-keys'], 'Media Keys', 'the Media Keys tab is named (v2.62 D)');
   assert.equal(PROMPT_STARTERS.length, 5);
   assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });

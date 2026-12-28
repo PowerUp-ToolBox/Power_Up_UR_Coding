@@ -25,6 +25,8 @@ pub use controllers::LinuxControllers;
 pub use injector::X11Injector;
 pub use portal::PortalInjector;
 pub use prefs::LinuxPrefs;
-pub use probe::{probe, Capabilities, Desktop, KeysPath, Session, SessionType, TypingPath};
+pub use probe::{
+    probe, Capabilities, Desktop, KeysPath, MediaKeysPath, Session, SessionType, TypingPath,
+};
 pub use tts::SpeechDispatcher;
 pub use uinput::UinputInjector;

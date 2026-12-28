@@ -402,6 +402,24 @@ pressed with ⌘, ⌃ or ⌥. Turn the switch off to give the keys back.
 Taking a key from other apps needs **Accessibility** access. It is the same
 access Remote Control uses, asked for with the same **Grant Access** button.
 
+On **Windows and Linux** it is the same switch and the same Buttons tab:
+
+- There is no access to grant. Each key you give an action is registered as
+  a system hotkey while the switch is on, and let go again when you set it
+  back to *None* (the macOS app says *Nothing*) or turn the switch off.
+- On Linux this works on X11 only. Wayland desktops, even with the Global
+  Shortcuts portal, don't let an app take only the keys you mapped, so the
+  switch is off and says why, and Buttons → Media Keys says
+  "Unavailable".
+- Your desktop may already keep a key (GNOME's and KDE's media keys on
+  X11). Then Settings → Devices → Media Keys says "Your desktop or another
+  app keeps Play/Pause", and the key keeps its usual job. Free it in the
+  desktop's keyboard shortcut settings, then turn the switch off and on.
+- On Windows a mapped volume key no longer shows the volume overlay.
+- Holding a media key to talk depends on the keyboard or headset telling
+  Windows the key is still down; if a hold ends at once, give the key a
+  tap action instead.
+
 ## Your own devices
 
 A device PowerUp doesn't know can get its own names, glyphs and default

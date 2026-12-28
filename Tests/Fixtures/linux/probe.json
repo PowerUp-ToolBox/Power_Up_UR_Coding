@@ -1,6 +1,6 @@
 {
-  "description": "The Linux capability probe (ADR 0009): the session's environment and the portals it offers in; the typing path, the F13–F24 keys path, whether to prefer cmux or offer uinput, and what PowerUp says. The Linux guide's matrix (docs/windows-linux.md) is checked against this table.",
-  "function": "probe::probe(&Session) in rust/powerup-platform-linux — input {xdgSessionType, xdgCurrentDesktop, waylandDisplay, display (the environment), remoteDesktopPortal, globalShortcutsPortal, uinputConsented, uinputWritable, cmux}, expected {sessionType, desktop, typing, keys, preferCmux, offerUinput, message}",
+  "description": "The Linux capability probe (ADR 0009): the session's environment and the portals it offers in; the typing path, the F13–F24 keys path, the media keys path (DESIGN v2.62 C: X11 grabs only), whether to prefer cmux or offer uinput, and what PowerUp says. The Linux guide's matrix (docs/windows-linux.md) is checked against this table.",
+  "function": "probe::probe(&Session) in rust/powerup-platform-linux — input {xdgSessionType, xdgCurrentDesktop, waylandDisplay, display (the environment), remoteDesktopPortal, globalShortcutsPortal, uinputConsented, uinputWritable, cmux}, expected {sessionType, desktop, typing, keys, mediaKeys, preferCmux, offerUinput, message}",
   "verifiedBy": "rust/powerup-platform-linux/tests/probe.rs (cargo test). Linux only: the macOS app has no probe.",
   "cases": [
     {
@@ -15,6 +15,7 @@
         "desktop": "gnome",
         "typing": "xtest",
         "keys": "x11Grabs",
+        "mediaKeys": "x11Grabs",
         "preferCmux": false,
         "offerUinput": false,
         "message": "PowerUp can type into other apps on this X11 desktop."
@@ -32,6 +33,7 @@
         "desktop": "other",
         "typing": "xtest",
         "keys": "x11Grabs",
+        "mediaKeys": "x11Grabs",
         "preferCmux": false,
         "offerUinput": false,
         "message": "PowerUp can type into other apps on this X11 desktop."
@@ -52,6 +54,7 @@
         "desktop": "gnome",
         "typing": "portal",
         "keys": "portal",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": false,
         "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings."
@@ -71,6 +74,7 @@
         "desktop": "gnome",
         "typing": "portal",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": false,
         "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop."
@@ -91,6 +95,7 @@
         "desktop": "kde",
         "typing": "portal",
         "keys": "portal",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": false,
         "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings."
@@ -109,6 +114,7 @@
         "desktop": "wlroots",
         "typing": "unsupported",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": true,
         "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop."
@@ -128,6 +134,7 @@
         "desktop": "wlroots",
         "typing": "unsupported",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": true,
         "offerUinput": true,
         "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux is installed, so PowerUp drives it directly: no typing needed. The F13–F24 keys aren't available on this desktop."
@@ -148,6 +155,7 @@
         "desktop": "wlroots",
         "typing": "uinput",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": true,
         "message": "PowerUp types into other apps through its virtual keyboard (uinput), as you allowed. The F13–F24 keys aren't available on this desktop."
@@ -167,6 +175,7 @@
         "desktop": "wlroots",
         "typing": "unsupported",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": true,
         "message": "PowerUp can't open /dev/uinput for its virtual keyboard. Add the udev rule from the Linux guide, then log out and back in. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop."
@@ -186,6 +195,7 @@
         "desktop": "wlroots",
         "typing": "unsupported",
         "keys": "portal",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": true,
         "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys go through your desktop's shortcut settings."
@@ -202,6 +212,7 @@
         "desktop": "other",
         "typing": "unsupported",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": true,
         "message": "This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop."
@@ -222,6 +233,7 @@
         "desktop": "gnome",
         "typing": "portal",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": false,
         "message": "PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop."
@@ -238,6 +250,7 @@
         "desktop": "other",
         "typing": "unsupported",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": false,
         "message": "No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed."
@@ -252,6 +265,7 @@
         "desktop": "other",
         "typing": "unsupported",
         "keys": "unavailable",
+        "mediaKeys": "unavailable",
         "preferCmux": false,
         "offerUinput": false,
         "message": "No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed."

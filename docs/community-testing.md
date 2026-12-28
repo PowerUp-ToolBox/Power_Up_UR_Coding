@@ -186,6 +186,25 @@ and a project folder chosen:
 - [ ] Hold R2 to record, then try to turn on **Test buttons**: it stays off
       and says "Finish the recording first."
 
+### Media keys checks
+
+Settings → Devices → Media Keys (DESIGN v2.62) works on Windows and on
+Linux X11. Turn it on, and play music in any player.
+
+- [ ] Buttons → Media Keys shows six keys, all at None. Give Play/Pause
+      **Approve** and press it: it approves, and the music doesn't pause.
+- [ ] Volume Up, left at None, still changes the volume and records
+      nothing in the Activity feed.
+- [ ] With Buttons → Media Keys → Test buttons on, Volume Up left at
+      None doesn't light (unlike on a Mac) and still changes the volume.
+- [ ] While you hold a mapped media key or an F13 pedal to talk, change
+      another media key's action in Buttons: PowerUp keeps answering.
+- [ ] On GNOME or KDE on X11, if the desktop keeps a key, Settings →
+      Devices → Media Keys names it; on Xfce a mapped key fires. Write down
+      the desktop.
+- [ ] On Wayland (Sway, GNOME, KDE): the switch is off with the reason,
+      Buttons → Media Keys says "Unavailable", and Plugins shows why.
+
 ### Remote Control checks
 
 Remote Control types your words and button presses into a Claude Code

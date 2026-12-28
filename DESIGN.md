@@ -8567,3 +8567,160 @@ or any pad (Windows and Linux) in the slot, under the tabs:
 2. Linux: a real pad and a file with its `vendorID`/`productID`: the same.
 3. Windows: a DualSense and a file with `vendorID` 1356 / `productID` 3302:
    the same; its light bar and haptics still work.
+
+# v2.62 addendum — Media keys in the Windows and Linux app (#272)
+
+Issue #272, spec #107 ("on all OSes"). It builds on v2.21 (profiles),
+v2.23 (the macOS rule for what is taken), v2.42 B and v2.50 (the F13–F24
+keys), v2.51 (Plugins), v2.55 (test mode) and v2.57 (activity). It amends
+v2.51 A: `profile:media-keys` is no longer always unavailable. It amends
+v2.57 C: Tauri still takes all of F13–F24 while they are on, so an
+unmapped F-key there records "has no job yet", but an unmapped media key
+is never taken and records no activity, as on macOS. Unlike macOS, it
+doesn't light in test mode either (B). The cross-module core
+APIs don't change; the Linux probe gains a field. **The change:** on
+Windows and on X11, a media key given an action in Buttons → Media Keys
+runs that action while Settings → Devices → Media Keys is on; every other
+media key keeps playing music and changing the volume.
+
+**A. How the keys arrive.**
+
+- They come through the same global-shortcut plugin as F13–F24 (v2.42 B,
+  `tauri-plugin-global-shortcut` 2.4, `global-hotkey` 0.8). On Windows a
+  key is `RegisterHotKey` with `MOD_NOREPEAT`; on X11 it is an `XGrabKey`.
+  `main.rs`'s `MEDIA_KEYS` table:
+  - `play-pause`: `Code::MediaPlayPause` on Windows (`VK_MEDIA_PLAY_PAUSE`);
+    `Code::MediaPlay` on Linux (`XF86AudioPlay`), because `global-hotkey`
+    has no X11 keysym for `MediaPlayPause` and a keyboard's Play/Pause
+    sends `XF86AudioPlay` there.
+  - `next-track`: `MediaTrackNext`. `previous-track`: `MediaTrackPrevious`.
+  - `volume-up`: `AudioVolumeUp`. `volume-down`: `AudioVolumeDown`.
+    `mute`: `AudioVolumeMute`.
+  A unit test in `main.rs` pins that the table's ids are
+  `profile::MEDIA_KEYS_CONTROL_IDS` in order, as the keyboard's are
+  `KEYBOARD_CONTROL_IDS`.
+- A press goes to `Runtime::media_key_event(control, pressed)`. It resolves
+  through the `media-keys` mapping (`media_keys_default_mapping`, every key
+  None) and the same hold rule as `key_event`, through one private helper,
+  owned as `media-keys/<control>` (`MEDIA_KEY_HOLD_PREFIX`). It is ignored
+  while `mediaKeysEnabled` is off, where media keys are unavailable, and
+  for a key whose action is None (a release still ends a hold or a test
+  press that key owns).
+- A pad's release, leaving or coming never ends a `media-keys/` hold, as
+  for `keyboard/` (macOS `isKeySourceHold`). In test mode a pad leaving
+  keeps both prefixes in `down`: `release_controller` keeps one prefix, so
+  the app filters `TestModeState` itself rather than widen the core API.
+
+**B. What is taken (v2.23 B on Windows and Linux).**
+
+- A registered hotkey is always taken from every other app. So a media key
+  is registered only while all three hold: `mediaKeysEnabled` is on, the
+  key's resolved action is not None, and media keys are available here (C).
+- `Runtime::shortcut_keys()` returns the wanted set as hold owner ids:
+  `keyboard/f13` … `keyboard/f24` while the keyboard keys are on and the
+  plugin hears them (no Linux session, or X11; the portal path stays
+  `listen_shortcuts`), then each mapped `media-keys/<id>` in profile order.
+- `sync_shell` reads it under the lock and `register_keys` applies it after
+  (the lock-then-apply rule), both on the main thread. The plugin's
+  register and unregister wait for the main thread, and on X11
+  `global-hotkey`'s register also waits for its events thread, which runs
+  the key handler. So the pump, the launch and the key handler post the
+  sync with `run_on_main_thread` and never wait on it, and one queued sync
+  stands for any asked while it waits (it reads the newest state when it
+  runs). `register_keys` holds `KeysRegistered` across the plugin's calls,
+  so no other thread may take that lock. It registers and unregisters only the
+  difference from what it holds now: `unregister_all` is gone, so turning
+  one profile off leaves the other's keys alone. Every Settings change
+  emits `SettingsChanged` (`SetAction`, `ResetMapping` and both toggles do),
+  so the set follows the mapping at once.
+- A wanted key the plugin can't register (another app holds it, or on X11
+  the desktop's media-keys daemon: `XGrabKey` gives `BadAccess`) goes to
+  `Runtime::set_keys_taken(ids)`. It emits `SettingsChanged` only when the
+  set changes, so a key that stays taken can't loop through `sync_shell`.
+  A taken key is tried again only when the wanted set changes, so stderr
+  says it once.
+- An unmapped media key keeps its normal job. It records no activity
+  entry, as on macOS (v2.57 C). **It differs from macOS in test mode, on
+  purpose:** the macOS media-key tap sees every media key, so an unmapped
+  one lights there and gets a test line; Windows and Linux can't hear a key
+  they don't register, and test mode leaves the registered set as it is
+  (v2.55 E), so an unmapped media key shows nothing there and keeps
+  changing the volume. Don't register every media key in test mode: that
+  would take them from other apps.
+- The macOS dev build of the Tauri app leaves the media keys alone
+  (`main.rs` drops `media-keys/` ids there): `global-hotkey`'s macOS media
+  tap needs Accessibility, and macOS has its own app (v2.23).
+
+**C. Where it is unavailable.**
+
+- `powerup_platform_linux::probe::Capabilities.media_keys`
+  (`MediaKeysPath::X11Grabs` | `Unavailable`, `mediaKeys` in JSON):
+  `x11Grabs` on X11, `unavailable` on Wayland, with the Global Shortcuts
+  portal or not, and with no display. The portal binds one fixed list
+  once a session (`listen_shortcuts`) and the desktop picks the triggers,
+  so it can't take only the mapped keys. `message` doesn't change;
+  `Tests/Fixtures/linux/probe.json` gains `mediaKeys` in every case, and
+  the Linux guide's generated matrix a "Media keys" column.
+- `Runtime::media_keys_available()`: no Linux session (Windows) is
+  available; on Linux, `probe(session).media_keys == X11Grabs`. It stays
+  platform-neutral, so the runtime tests run on any host.
+- Where it is unavailable:
+  - Settings → Devices → Media Keys' toggle is disabled with the reason
+    (`view.js`'s `linuxMediaKeys`).
+  - Buttons → Media Keys says "Unavailable — this desktop doesn't let apps
+    take the media keys" (`profileStatus`).
+  - Settings → Plugins shows `profile:media-keys` unavailable: "this
+    desktop doesn't let apps take the media keys."
+  - The saved setting is left as it is.
+
+**D. UI.**
+
+- `Setting::MediaKeysEnabled(bool)` (`mediaKeysEnabled`, the config key
+  macOS already has). `UiSettingValues.media_keys_enabled`, and
+  `UiSettings.keys_taken` (hold owner ids; not a config value).
+- Settings → Devices gets a "Media Keys" section after "Pedals and Macro
+  Keys": the toggle, the unavailable note, the taken-keys note
+  (`takenKeysNote`: "Your desktop or another app keeps Play/Pause, so
+  PowerUp can't take it. …"), then the copy that a key given an action in
+  Buttons → Media Keys is taken from every other app while this is on and
+  one left at None keeps working. Pedals and Macro Keys shows the same
+  note for F13–F24 keys another app holds.
+- Settings → Buttons gets a Media Keys tab: `profiles()` chains
+  `MEDIA_KEYS_PROFILE_ID` after the keyboard and before the profile files
+  (v2.60 D), `off` while the toggle is off, with the core's six-key
+  picture. Pairing steps never show for it (v2.60's gamepad-only rule).
+
+**E. Tests.** Fakes only.
+
+- `rust/powerup-platform-linux/tests/probe.rs`: every case with
+  `mediaKeys`, X11 only, and the guide's matrix with its new column.
+- `rust/powerup-app/tests/devices.rs`: the wanted set (off; on with
+  nothing mapped; a SetAction adds a key, None and ResetMapping remove
+  it), both profiles' sets apart, a media key holding to talk beside the
+  slot through pad changes, test mode reporting a media press and keeping
+  it when a pad leaves, availability and Plugins by session (none, X11,
+  Sway, GNOME with the portal, no display), `set_keys_taken` emitting once,
+  and the Media Keys tab. `activity.rs`: a mapped key records one line and
+  an unmapped one none. `main.rs`: the code tables, and that asks for a
+  shell sync fold into the queued one (`ShellQueued`). Which thread runs
+  the sync is a hand check (F).
+- Node `view.test.js`: `linuxMediaKeys`, `profileStatus` for media-keys,
+  `takenKeysNote` and the Plugins reason.
+- Ledger: HK-440.
+
+**F. Left for the maintainer (hardware).**
+
+1. Windows: a mapped Play/Pause fires its action and Spotify doesn't see
+   it; an unmapped Volume Up still changes the volume; a headset's button
+   works. Hold-to-talk on a media key: `global-hotkey` finds the release by
+   polling `GetAsyncKeyState` every 50 ms, which a HID consumer-page key or
+   a Bluetooth headset may not keep down; if a hold ends at once, taps
+   still work, and a low-level keyboard hook would need an ADR.
+2. GNOME on X11: with gsd-media-keys holding Play, Devices → Media Keys
+   says "Your desktop or another app keeps Play/Pause". Xfce on X11: a
+   mapped key fires.
+3. Wayland (Sway, GNOME): the unavailable state on both Settings screens
+   and in Plugins.
+4. X11 and Windows: change a media key's action in Buttons while holding
+   an F13 pedal or a mapped Play/Pause, and while a reply plays; the
+   window and the tray keep answering.

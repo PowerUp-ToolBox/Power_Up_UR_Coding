@@ -229,6 +229,28 @@ fn a_control_or_key_with_no_job_says_so() {
 }
 
 #[test]
+fn a_mapped_media_key_records_one_line_and_an_unmapped_one_none() {
+    let mut runtime = runtime("media", |config| {
+        config.media_keys_enabled = true;
+        set_action(config, "media-keys", "next-track", Action::Interrupt);
+    });
+    runtime.media_key_event("play-pause", true);
+    runtime.media_key_event("play-pause", false);
+    assert!(
+        lines(&runtime).is_empty(),
+        "an unmapped media key is never taken, so it says nothing (DESIGN v2.62 B)"
+    );
+    runtime.media_key_event("next-track", true);
+    runtime.media_key_event("next-track", false);
+    assert_eq!(lines(&runtime).len(), 1, "{:?}", lines(&runtime));
+    assert!(
+        lines(&runtime)[0].starts_with("Next Track · Interrupt"),
+        "{:?}",
+        lines(&runtime)
+    );
+}
+
+#[test]
 fn the_mic_button_and_test_mode_make_no_entry() {
     let mut runtime = runtime("quiet", |_| {});
     let toggle = |runtime: &mut Test| {

@@ -104,7 +104,7 @@ in a terminal.
 
 - [Buttons and controls](controls.md).
 - [Windows and Linux](windows-linux.md): typing into other apps on X11
-  and Wayland, the F13–F24 keys, and cmux.
+  and Wayland, the F13–F24 keys, the media keys, and cmux.
 - [Remote Control](remote-control.md#windows-and-linux): drive a Claude
   Code session you run yourself in a terminal or in cmux. What your
   desktop allows is in the

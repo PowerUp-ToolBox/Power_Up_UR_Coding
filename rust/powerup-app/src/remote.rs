@@ -1487,6 +1487,7 @@ mod tests {
             desktop: powerup_platform_linux::Desktop::Other,
             typing,
             keys: powerup_platform_linux::KeysPath::Unavailable,
+            media_keys: powerup_platform_linux::MediaKeysPath::Unavailable,
             prefer_cmux: false,
             offer_uinput: false,
             message: message.to_owned(),

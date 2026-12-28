@@ -65,6 +65,15 @@ here, and is the checklist to run before a release.
   while they are on PowerUp takes those keys from every other app, even in
   the background. They work beside the controller in use; set what each
   key does in Settings → Buttons → Keys (F13 holds to talk by default).
+- Media keys (play/pause, next and previous track, volume up and down,
+  mute) on Windows and on X11 (Settings → Devices → Media Keys, off until
+  you turn it on). Only a key you give an action in Settings → Buttons →
+  Media Keys is taken from other apps; the others keep playing music and
+  changing the volume. On Windows a mapped volume key no longer shows the
+  volume overlay. Your desktop may already keep some of these keys (GNOME
+  and KDE on X11 often do): Settings → Devices names them, and you free
+  them in the desktop's keyboard shortcut settings. Wayland doesn't let an
+  app take only the keys you mapped, so media keys aren't available there.
 - Your own profile files (docs/profiles.md): drop them in
   `%APPDATA%\PowerUp\Profiles\` on Windows or
   `~/.config/PowerUp/Profiles/` on Linux (`$XDG_CONFIG_HOME/PowerUp/Profiles/`
@@ -98,7 +107,7 @@ Not here yet:
 - ACP agents. Settings → Plugins lists them as unavailable.
 - Summaries of long spoken replies.
 - Choosing a speaker: replies use the system's default one.
-- Media keys and registered devices.
+- Registered devices.
 
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to
@@ -114,22 +123,22 @@ starts and says which of these applies (`powerup-linux-dev probe` prints the
 same).
 
 <!-- probe-matrix:begin (generated from Tests/Fixtures/linux/probe.json) -->
-| Session | Typing into other apps | F13–F24 keys | What PowerUp says |
-|---|---|---|---|
-| Ubuntu on Xorg (X11) | Yes (XTEST) | Yes (key grabs) | PowerUp can type into other apps on this X11 desktop. |
-| X11 started with startx from a console | Yes (XTEST) | Yes (key grabs) | PowerUp can type into other apps on this X11 desktop. |
-| GNOME on Wayland (GNOME 48 or later) | After your desktop's prompt (Remote Desktop portal) | Yes (Global Shortcuts portal) | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings. |
-| GNOME on Wayland, before GNOME 48 | After your desktop's prompt (Remote Desktop portal) | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop. |
-| KDE Plasma on Wayland | After your desktop's prompt (Remote Desktop portal) | Yes (Global Shortcuts portal) | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings. |
-| Sway (wlroots) | No: use cmux | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
-| Sway with cmux installed | No: use cmux | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux is installed, so PowerUp drives it directly: no typing needed. The F13–F24 keys aren't available on this desktop. |
-| Sway with the virtual keyboard allowed | After you allow the virtual keyboard (uinput) | No | PowerUp types into other apps through its virtual keyboard (uinput), as you allowed. The F13–F24 keys aren't available on this desktop. |
-| Sway with the virtual keyboard allowed but no udev rule | No: use cmux | No | PowerUp can't open /dev/uinput for its virtual keyboard. Add the udev rule from the Linux guide, then log out and back in. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
-| Hyprland with its shortcuts portal | No: use cmux | Yes (Global Shortcuts portal) | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys go through your desktop's shortcut settings. |
-| A Wayland display with no session type | No: use cmux | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
-| XWayland: a Wayland session with DISPLAY set | After your desktop's prompt (Remote Desktop portal) | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop. |
-| A text console or SSH (unknown) | No: use cmux | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
-| No session variables at all | No: use cmux | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
+| Session | Typing into other apps | F13–F24 keys | Media keys | What PowerUp says |
+|---|---|---|---|---|
+| Ubuntu on Xorg (X11) | Yes (XTEST) | Yes (key grabs) | Yes (key grabs, mapped keys only) | PowerUp can type into other apps on this X11 desktop. |
+| X11 started with startx from a console | Yes (XTEST) | Yes (key grabs) | Yes (key grabs, mapped keys only) | PowerUp can type into other apps on this X11 desktop. |
+| GNOME on Wayland (GNOME 48 or later) | After your desktop's prompt (Remote Desktop portal) | Yes (Global Shortcuts portal) | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings. |
+| GNOME on Wayland, before GNOME 48 | After your desktop's prompt (Remote Desktop portal) | No | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop. |
+| KDE Plasma on Wayland | After your desktop's prompt (Remote Desktop portal) | Yes (Global Shortcuts portal) | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys go through your desktop's shortcut settings. |
+| Sway (wlroots) | No: use cmux | No | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
+| Sway with cmux installed | No: use cmux | No | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux is installed, so PowerUp drives it directly: no typing needed. The F13–F24 keys aren't available on this desktop. |
+| Sway with the virtual keyboard allowed | After you allow the virtual keyboard (uinput) | No | No | PowerUp types into other apps through its virtual keyboard (uinput), as you allowed. The F13–F24 keys aren't available on this desktop. |
+| Sway with the virtual keyboard allowed but no udev rule | No: use cmux | No | No | PowerUp can't open /dev/uinput for its virtual keyboard. Add the udev rule from the Linux guide, then log out and back in. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
+| Hyprland with its shortcuts portal | No: use cmux | Yes (Global Shortcuts portal) | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys go through your desktop's shortcut settings. |
+| A Wayland display with no session type | No: use cmux | No | No | This desktop doesn't let apps type into other windows, so PowerUp can't type here. cmux works everywhere: PowerUp drives it directly, with no typing needed. The F13–F24 keys aren't available on this desktop. |
+| XWayland: a Wayland session with DISPLAY set | After your desktop's prompt (Remote Desktop portal) | No | No | PowerUp can type into other apps after you allow it: your desktop asks once each session (Remote Desktop). The F13–F24 keys aren't available on this desktop. |
+| A text console or SSH (unknown) | No: use cmux | No | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
+| No session variables at all | No: use cmux | No | No | No desktop session was found (no X11 or Wayland display), so PowerUp can't type into other apps. cmux works everywhere: PowerUp drives it directly, with no typing needed. |
 <!-- probe-matrix:end -->
 
 Wayland can't match X11 by design: it has no way for an app to type into

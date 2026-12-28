@@ -880,13 +880,39 @@ export function linuxKeys(linux) {
   return { disabled: false, note: '' };
 }
 
+/** Settings → Devices' Media Keys switch on Linux (DESIGN v2.62 C):
+ * unavailable on Wayland (portal or not) and with no display, where only
+ * X11's grabs can take one mapped key at a time. */
+export function linuxMediaKeys(linux) {
+  if (!linux || linux.mediaKeys !== 'unavailable') return { disabled: false, note: '' };
+  return { disabled: true, note: 'This desktop doesn’t let apps take the media keys, so they can’t be used here. They work on X11 and on Windows.' };
+}
+
+/** The keys PowerUp wanted and another app or the desktop holds
+ * (`keysTaken`, hold owner ids such as `media-keys/play-pause`), named
+ * from the profile's controls, for one profile; '' when none. */
+export function takenKeysNote(ids, profiles, profileId) {
+  const prefix = `${profileId}/`;
+  const controls = (profiles ?? []).find((profile) => profile.id === profileId)?.controls ?? [];
+  const names = (ids ?? [])
+    .filter((id) => id.startsWith(prefix))
+    .map((id) => id.slice(prefix.length))
+    .map((id) => controls.find((control) => control.id === id)?.displayName ?? id);
+  if (!names.length) return '';
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `Your desktop or another app keeps ${list}, so PowerUp can’t take ${names.length === 1 ? 'it' : 'them'}. Free ${names.length === 1 ? 'it' : 'them'} in your desktop’s keyboard shortcut settings, then turn this off and on.`;
+}
+
 /** The Buttons tab's word beside the profile tabs: in use, off, or (the
- * keyboard profile on a desktop that can't deliver the keys, #191)
- * unavailable, with the reason. */
+ * keyboard profile on a desktop that can't deliver the keys, #191; the
+ * media keys on Wayland, DESIGN v2.62 C) unavailable, with the reason. */
 export function profileStatus(profile, linux) {
   if (!profile) return '';
   if (profile.id === 'keyboard' && linuxKeys(linux).disabled) {
     return 'Unavailable — this desktop doesn’t let apps hear the F13–F24 keys from the background';
+  }
+  if (profile.id === 'media-keys' && linuxMediaKeys(linux).disabled) {
+    return 'Unavailable — this desktop doesn’t let apps take the media keys';
   }
   if (profile.inUse) return 'In use';
   if (profile.off) return 'Off — turn on in Settings → Devices';
