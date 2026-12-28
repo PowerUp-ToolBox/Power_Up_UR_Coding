@@ -6412,7 +6412,9 @@ portal: `Capabilities.keys` is `unavailable`.
   (`linuxKeys`).
 - **Settings → Buttons → Keys.** The tab says "Unavailable — this desktop
   doesn't let apps hear the F13–F24 keys from the background" in place of
-  "Off" (`profileStatus`).
+  "Off" (`profileStatus`). (**Superseded by v2.72 C.1 and J**: the
+  button editor's notice is `profileOff`'s Linux note and the device chip
+  says "Unavailable here"; `profileStatus` is removed.)
 - **The saved setting.** It stays as it was, so the keys come back on a
   desktop that has the portal.
 
@@ -8769,7 +8771,9 @@ media key keeps playing music and changing the volume.
   - Settings → Devices → Media Keys' toggle is disabled with the reason
     (`view.js`'s `linuxMediaKeys`).
   - Buttons → Media Keys says "Unavailable — this desktop doesn't let apps
-    take the media keys" (`profileStatus`).
+    take the media keys" (`profileStatus`). (**Superseded by v2.72 C.1
+    and J**: `profileOff`'s Linux note and the chip's "Unavailable
+    here"; `profileStatus` is removed.)
   - Settings → Plugins shows `profile:media-keys` unavailable: "this
     desktop doesn't let apps take the media keys."
   - The saved setting is left as it is.
@@ -11107,7 +11111,9 @@ docs change of the same stack.
   `ViewLogic.pictureHint(testMode:)`.
 - Changed: `controller-chip.json` (the empty-slot help, I).
 - `view.js` also exports `isCloseKey(event)` (F.5), unit-tested in
-  `view.test.js`. `ViewLogic` gains `profileTabs` and
+  `view.test.js`. It no longer exports `profileStatus` (the old tab
+  row's word, played by no fixture): `profileOff` (C.1) and the chips'
+  `status` say it now, and its `view.test.js` cases are gone. `ViewLogic` gains `profileTabs` and
   `profileTabTitle(id:displayName:)` (moved from `MappingView.tabs`) and
   `BatteryReading`, and stays Foundation-only.
 

@@ -6,7 +6,7 @@ import {
   emptyState, fromSnapshot, reduce, statusLabel, folderName, printfFixed,
   headerChips, canSend, isSendKey, inlineMarkdown, lastReplyCard, replyCardInput, batteryGauge, replyLink,
   controllerRows, controllerNote, audioRows, outputNote, voiceRows, withCurrent, MODEL_ROWS, settingValue, modelState, rateLabel,
-  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, profileStatus, pluginGroups, pluginProblem, shownProfiles,
+  ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, linuxRemote, linuxKeys, linuxMediaKeys, takenKeysNote, pluginGroups, pluginProblem, shownProfiles,
   profilesFolderView, showsPairing, padProfileLine, padProfileRows,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
@@ -342,16 +342,6 @@ test('Linux: unsupported typing offers cmux once, and uinput behind its switch',
   assert.deepEqual(linuxKeys(null), { disabled: false, note: '' });
 });
 
-test('the button editor says why the keys are unavailable on Wayland without the portal', () => {
-  const keys = { id: 'keyboard', inUse: false, off: true };
-  const sway = { keys: 'unavailable' };
-  assert.match(profileStatus(keys, sway), /^Unavailable — /);
-  assert.equal(profileStatus(keys, { keys: 'portal' }), 'Off — turn on in Settings → Devices');
-  assert.equal(profileStatus(keys, null), 'Off — turn on in Settings → Devices', 'Windows and X11');
-  assert.equal(profileStatus({ id: 'xbox', inUse: true }, sway), 'In use', 'only the keyboard profile');
-  assert.equal(profileStatus({ id: 'dualsense', inUse: false }, null), '');
-});
-
 test('Media keys: unavailable on Wayland and with no display, said on both Settings screens', () => {
   const sway = { sessionType: 'wayland', keys: 'unavailable', mediaKeys: 'unavailable' };
   const gnomePortal = { sessionType: 'wayland', keys: 'portal', mediaKeys: 'unavailable' };
@@ -361,14 +351,6 @@ test('Media keys: unavailable on Wayland and with no display, said on both Setti
   assert.equal(linuxMediaKeys(gnomePortal).disabled, true, 'the portal can’t take only the mapped keys');
   assert.deepEqual(linuxMediaKeys(x11), { disabled: false, note: '' });
   assert.deepEqual(linuxMediaKeys(null), { disabled: false, note: '' }, 'Windows');
-  const media = { id: 'media-keys', inUse: false, off: true };
-  assert.equal(profileStatus(media, sway), 'Unavailable — this desktop doesn’t let apps take the media keys');
-  assert.equal(profileStatus(media, gnomePortal), 'Unavailable — this desktop doesn’t let apps take the media keys');
-  assert.equal(profileStatus(media, x11), 'Off — turn on in Settings → Devices');
-  assert.equal(profileStatus(media, null), 'Off — turn on in Settings → Devices', 'Windows');
-  assert.equal(profileStatus({ ...media, off: false }, x11), '', 'on');
-  assert.equal(profileStatus({ id: 'keyboard', inUse: false, off: false }, gnomePortal), '', 'only the media keys');
-  assert.equal(profileStatus({ id: 'dualsense', inUse: true }, sway), 'In use');
   assert.equal(PROFILE_TABS['media-keys'], 'Media Keys');
 });
 
