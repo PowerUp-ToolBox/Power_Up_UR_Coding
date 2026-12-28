@@ -571,8 +571,9 @@ private struct DevicesSettingsTab: View {
 /// Tells its view whether the window it sits in shows on screen. Occlusion
 /// covers a minimized window, a hidden app (Cmd+H), another Space and a
 /// window fully covered by others, none of which fires `onDisappear`; the
-/// input level meter stops for all of them (DESIGN v2.53).
-private struct WindowVisibilityObserver: NSViewRepresentable {
+/// input level meter stops for all of them (DESIGN v2.53), and Settings →
+/// Buttons' test mode turns off (DESIGN v2.55).
+struct WindowVisibilityObserver: NSViewRepresentable {
     let onChange: (Bool) -> Void
 
     func makeNSView(context: Context) -> ObserverView {

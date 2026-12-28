@@ -6945,3 +6945,214 @@ dependency or protocol.
 
 The Windows and Linux hand checks are in `docs/community-testing.md`
 ("Settings → Buttons picture checks").
+
+# v2.55 addendum — Buttons test mode: presses reported, never dispatched (#255)
+
+Issue #255; no spec step. It builds on v2.53 (`Runtime::set_window_shown`
+and settings.js's `switchTab`/`onSettingsHidden`) and v2.54 (the picture,
+`MappingRow.isHeld`, `DevicePictureView.heldControlIDs`, `data-control` and
+Send now). It adds one core type family in the existing `hold` module (no new
+module, so no ADR), one uniffi export, one IPC command, one IPC event, one
+device table and one view table. No existing cross-module API changes
+shape. The ticket's "capture-only mode" is called **test mode** here and in
+the code: "capture" already means voice capture (`HoldEffect::BeginCapture`,
+`toggleCaptureActive`).
+
+**A. The core rule (`powerup_core::hold`).**
+
+- `pub struct TestModeState { pub hold: HoldState, pub down: Vec<String> }`
+  (`Default`). `down` holds the hold-control ids that are down now, sorted
+  and without duplicates: a pad's raw control id, or `<profile>/<control>`
+  for a key source (macOS `KeySourceService.holdControl`, Tauri
+  `KEY_HOLD_PREFIX`).
+- `pub struct PressReport { pub control_id: String, pub phase: ControlPhase, pub action: Action, pub effect: HoldEffect }`
+  and `pub struct TestModeStep { pub state: TestModeState, pub report: PressReport }`.
+- `TestModeState::step(&self, action: &Action, control_id: &str, phase: ControlPhase, toggle_capture_active: bool) -> TestModeStep`:
+  the effect is exactly `HoldState::step` on test mode's own tracker, so
+  the hold rule and cancel-both (v2.7 C) read as they would live. A press
+  adds `control_id` to `down`; a release takes it out (a release of a
+  control that isn't down leaves `down` alone). The report echoes the
+  control, phase and action. The effect is reported; **the caller never
+  applies it**, and the live tracker is never read or written.
+- `TestModeState::release_controller(&self, key_prefix: &str) -> TestModeState`:
+  the Controller slot changed, so every pad control is up. Only the ids
+  starting with `key_prefix` stay in `down`, and a test hold a pad control
+  owned is dropped; a key's stays (macOS `isKeySourceHold`). An empty
+  prefix keeps nothing. The Tauri app uses it; macOS gets the same result
+  from the per-button releases `ControllerService.selectActive` sends.
+- Both are total. `hold.rs`'s unit tests pin: a step never mutates the
+  state it was given, `down` stays sorted with no duplicates, a release of
+  a control that isn't down changes nothing, the test effect and owner are
+  the hold rule's for each phase and owner, and `release_controller`.
+
+**B. Bridge and macOS value types.**
+
+- `powerup-core-ffi` (`device.rs`): records
+  `CoreTestModeState { owner: Option<String>, down: Vec<String> }`,
+  `CorePressReport { control_id, phase: CoreControlPhase, action: CoreAction, effect: CoreHoldEffect }`
+  and `CoreTestModeStep { state, report }`, converted with the existing
+  `CoreAction`, `CoreControlPhase` and `CoreHoldEffect` conversions, and
+  `#[uniffi::export] fn test_mode_step(state, action, control_id, phase, toggle_capture_active) -> Result<CoreTestModeStep, CoreBridgeError>`
+  inside `contain`. Records only (Swift 5.9, v2.11 B).
+- `CoreBridge.testModeStep(owner: String?, down: [String], action: Action, control: String, phase: ControlPhase, toggleCaptureActive: Bool) -> (owner: String?, down: [String], effect: HoldEffect)`
+  (`call("testModeStep", fallback: (owner, down, .ignore))`): when the core
+  fails the state is kept and the effect is `.ignore`.
+- `ControllerSlot.swift`: `struct TestModeTracker: Equatable { private(set) var owner: String?; private(set) var down: [String]; mutating func report(for:control:phase:toggleCaptureActive:) -> HoldEffect }`
+  (one bridge call per input, in the `HoldTracker` style), and
+  `struct TestPress: Equatable { profileID, control, phase, action, effect }`.
+  `TestPress.control` is the editor's id (a key's `f13`), not its hold id.
+
+**C. macOS AppState and the editor.**
+
+- `@Published private(set) var buttonsTestMode: TestModeTracker?` (nil is
+  off), `@Published private(set) var lastTestPress: TestPress?`,
+  `func setButtonsTestMode(_ on: Bool)` and `var canStartButtonsTest: Bool`
+  (`!isPTTActive`).
+- While on, `handleControlDown` (after `activeAction(for:)` and **before**
+  the registered-device trust check: nothing would start, so there is
+  nothing to refuse), `handleControlUp` and the key sources' `onKeyPhase`
+  (with `KeySourceService.holdControl` as the hold id) call a private
+  `reportTestPress` and return without `apply(_:)`: no intent, capture,
+  haptic, light or transcript entry. `toggleCaptureActive` is the live
+  `isToggleCaptureActive`. Nothing is published while test mode is off.
+- `MappingView`: a strip under the header holds the **Test buttons** switch
+  (off while a capture runs, with "Finish the recording first."), the
+  banner `ViewLogic.testModeBanner` and the last press's line
+  `<profile> · <control> — <testPressLine>`. List rows take
+  `isHeld`/`ownsHold` (held rows are tinted and outlined; the owner gets a
+  "Would record" badge), and `DevicePictureView` takes `heldControlIDs`
+  and `ownerControlID` (held controls tinted, the owner ringed in orange).
+  Send now is off while test mode is on, with `ViewLogic.testModeSendHelp`:
+  the banner says nothing is sent, and Send now sends for real (v2.54 E).
+- Test mode turns off in `.onDisappear` (leaving the Buttons tab, closing
+  Settings) and when `WindowVisibilityObserver` (v2.53, now
+  module-internal) reports the window out of sight: a pad that seems dead
+  with nobody seeing why would be worse than turning off.
+
+**D. Tauri.**
+
+- IPC: `UiCommand::SetTestMode { on: bool }` (`{"type":"setTestMode","on":true}`);
+  `UiEvent::TestMode { test: Option<UiTestMode> }`
+  (`{"type":"testMode","test":{owner,down,last}}`, `test: null` when off),
+  where `UiTestMode { owner: Option<String>, down: Vec<String>, last: Option<UiPress> }`
+  and `UiPress { profile, control, phase: "began"|"ended", action: UiAction, effect: HoldEffect::name(), mode: Option<VoiceMode> }`,
+  all camelCase.
+- Runtime: a private `test_mode: Option<TestMode>` (the core state and the
+  last `UiPress`). `controller_event`'s `Control` arm keeps the slot check
+  and the profile and action resolution, then reports and returns before
+  `self.hold.step`, `begin_capture`, `deliver` and `carry_out`. `key_event`
+  does the same after its `keyboard_keys_enabled` gate, with the
+  `keyboard/<id>` hold id. `sync_slot` runs `release_controller(KEY_HOLD_PREFIX)`
+  on a slot change. `set_window_shown(false)` turns it off inside the one
+  lock it already takes (the `CloseRequested` hook runs before the tray
+  check, so it covers the no-tray close too). `pub const TEST_MODE_REFUSED`
+  is the refusal notice.
+- `view.js`: `testPressLine({phase, effect, mode, actionName})`,
+  `testPressInput(press)` (a `UiPress` to that input; `none` has no name),
+  `isTestHeld(profileId, controlId, activeProfileId, down)`,
+  `actionName({kind, text})` (moved from settings.js), `TEST_MODE_BANNER`
+  and `TEST_MODE_SEND_HELP`.
+- `settings.js`: module `testState`; `buttons()` adds a `.test-strip` (the
+  switch `data-key="test-mode"`, a caption and an `aria-live` line).
+  `showTestMode(test)` (app.js routes `testMode` to it) **never re-renders**:
+  `markTestPresses()` toggles `pressed` and `owner` on every
+  `[data-control]` (the list rows and the picture's `<g>`s) in place and
+  fills the strip, because `render()` returns early while a prompt box is
+  focused. Turning on or off replays each prompt box's `input` event, so
+  Send now follows. `switchTab` (leaving Buttons), `onSettingsHidden` and the
+  page going hidden send `setTestMode` off.
+- `style.css`: `.test-strip` (`.on`), `.test-line`, `.mapping li.pressed`,
+  `.mapping li.owner`, `.picture-control.pressed` and
+  `.picture-control.owner`. No style attribute (the CSP).
+
+**E. On and off.**
+
+- Turning on is refused while a capture runs (both apps) or is being
+  transcribed (Tauri, `voice.transcribing`). macOS disables the switch;
+  Tauri answers `test: null` and the Notice "Finish the recording first.",
+  and the strip says so too. A transcript already on its way when test mode
+  starts still sends: that press was live.
+- Turning on also drops the live hold state (Tauri). Nothing is recording
+  then, but a hold whose press started nothing (no project folder, or
+  words still on their way) still owns the live rule, and its release
+  would go to the test state; left in place, that owner would cancel the
+  next live hold once test mode is off (HK-032). macOS needs no step: its
+  hold press always sets `isPTTActive`, which refuses test mode.
+- Turning off drops the test state. A control still held then releases
+  into the live tracker, which has no owner, so the release does nothing
+  (the HK-032 reasoning).
+- Out of scope by design, and still live while test mode is on: the mic
+  button, Ctrl/⌘+D and Ctrl/⌘+Shift+D, the permission banner and protocol
+  `intent` messages. Only presses are diverted. Media keys mapped to an
+  action are still taken from other apps (`shouldConsume` is unchanged).
+- Registered devices: their presses are reported like a pad's; the trust
+  refusal (v2.26) is skipped because nothing would start.
+
+**F. View rules (v2.11 C), pinned by `Tests/Fixtures/view/test-press.json`.**
+
+- `ViewLogic.testPressLine(phase:effect:actionName:)` and `view.js`'s
+  `testPressLine` give: "Would start recording — sent when you let go"
+  (send), "Would start dictating into the prompt box" (draft), "Would stop
+  recording", "Would cancel both recordings — nothing sent", "Would run
+  <action name>", and for `ignore`: "Released" on a release, "Has no job
+  yet" for a control with no action (the activity feed's words, #256),
+  else "Ignored — a recording is already running". The action name is the
+  menu's (`ActionKind.summary`, `actionName`): "Approve (Yes)", "Send
+  Prompt: Continue".
+- Held-row matching, `ViewLogic.isTestHeld(profileID:control:activeProfileID:down:)`
+  and `view.js`'s `isTestHeld`: the Keys and Media Keys profiles match
+  `<profile>/<control>`; a pad profile matches the raw id only when it is
+  the slot's profile (macOS `controller.active?.profileID`, the DualSense
+  when empty; Tauri the `inUse` profile). The owner is matched the same
+  way with `[owner]`.
+
+**G. Tests.**
+
+- Core: `hold.rs` unit tests (A); `tests/device.rs` `test_mode_cases`
+  plays `Tests/Fixtures/device/test-mode.json` (`{steps}` → `{effects,
+  owner, down}`) through `TestModeState::step`, checks each report echoes
+  its input, and that the table speaks all five effects.
+- ffi: `test_mode_types_round_trip_through_the_bridge`,
+  `the_test_mode_rule_answers_like_the_core`. Swift:
+  `CoreBridgeTests.testTheTestModeRuleAnswersThroughTheBridge`,
+  `DeviceFixtureTests.testTestModeTable` (through `TestModeTracker`),
+  `ViewFixtureTests.testTestPressTable`, `ViewLogicTests` (`isTestHeld`,
+  the line's fallbacks).
+- AppState (`AppStateButtonsTestModeTests`, through the seam): presses,
+  R2 then L2 and both releases are reported with nothing sent, no
+  recognizer call, no pad output and no transcript entry; a key is
+  reported under its profile; turning off runs presses again; a control
+  held when it turns off releases into nothing; turning on is refused
+  during a capture; the pad leaving empties `down`; an untrusted
+  registered device's hold is reported, not refused.
+- Tauri (`tests/devices.rs`): `test_mode_reports_presses_and_runs_nothing`
+  (no audio, controller or process call, no voice, notice or entry event,
+  no job; off: R1 runs again), `test_mode_is_refused_while_recording`
+  (capturing and transcribing), `a_keyboard_key_in_test_mode_is_reported_not_run`,
+  `test_mode_follows_the_slot_and_ends_with_the_window`,
+  `a_hold_that_never_recorded_leaves_no_owner_behind_test_mode` (R2 held
+  with no project, test mode on, released, off, a project picked: the
+  next R2 records); `ipc.rs` pins the
+  command and the event's wire shape. node: `view-fixtures.test.js`
+  registers `'test-press.json': (input) => testPressLine(input)`;
+  `view.test.js` pins `isTestHeld`, `actionName` and `testPressInput`.
+- Ledger: HK-435.
+
+**H. Left for the maintainer.**
+
+1. On a real DualSense on macOS, Windows and Linux: turn on Test buttons
+   and press R2, then L2. Both rows (or both shapes on the picture) light,
+   R2 is marked as owning the recording until L2's press, the line says
+   "Would cancel both recordings — nothing sent", nothing records and the
+   pad doesn't buzz. Close Settings and press ✕: it approves for real.
+2. macOS: closing the Settings window, minimizing it and hiding the app
+   (Cmd+H) each turn test mode off (`.onDisappear` and the occlusion
+   observer); check on macOS 14 and the current release.
+3. Windows and Linux: minimizing the window turns it off (the page goes
+   hidden), and closing it to the tray turns it off.
+4. With VoiceOver, Narrator or Orca, the test line is read as it changes.
+5. The strip fits under the header at the Settings window's minimum size
+   on macOS (640 wide) and in the Tauri web view.
+
+The Windows and Linux hand checks are in `docs/community-testing.md`
+("Settings → Buttons test mode checks").

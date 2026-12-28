@@ -220,7 +220,7 @@ contract change.
 | `TTSService.swift` | Text-to-speech: voice resolution and ranking, the Chinese region, the synthesizer, audio routing; the spoken text and the language decision are the core's |
 | `SummaryService.swift` | Lightweight claude process that summarizes replies for TTS: its arguments, the timeout, latest-wins; the prompt and which answer is spoken are the core's |
 | `DestructiveActionClassifier.swift` | Thin wrapper; the destructive-action rule and pattern list live in the core |
-| `ControllerSlot.swift` | Controller slot (`ControllerSlotSelector`) and hold (`HoldTracker`) value types; the rules run in the Rust core |
+| `ControllerSlot.swift` | Controller slot (`ControllerSlotSelector`), hold (`HoldTracker`) and Buttons test mode (`TestModeTracker`, `TestPress`) value types; the rules run in the Rust core |
 | `ControllerPicker.swift` | Pure rows and caption for the Settings → Devices Controller picker |
 | `ViewLogic.swift` | Pure view rules extracted from MainView/ComponentViews (#126; DESIGN v2.7 §F) |
 | `ProfilePicture.swift` | A built-in profile's Picture as plain value types, cached from the core; the conversion is in `CoreBridge.swift`, so this file never imports the core (DESIGN v2.54) |

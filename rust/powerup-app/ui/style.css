@@ -360,6 +360,17 @@ input, textarea {
 .prompt-tools select { flex: 1 1 auto; min-width: 0; width: auto; }
 .prompt-tools button { flex: none; white-space: nowrap; }
 .prompt-warning { color: var(--amber); }
+/* Settings → Buttons' test mode (DESIGN v2.55): held controls light, the
+   one that owns the would-be recording is ringed in amber. */
+.test-strip { display: flex; align-items: flex-start; gap: 14px; padding: 8px 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--stroke); }
+.test-strip.on { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.test-strip .settings-inline { flex: none; gap: 6px; }
+.test-strip .settings-note { margin: 0; }
+.test-line { margin: 2px 0 0; font-weight: 550; }
+.mapping li.pressed { background: color-mix(in srgb, var(--accent) 22%, transparent); outline: 2px solid var(--accent); }
+.mapping li.owner { outline-color: var(--amber); }
+.picture-control.pressed .picture-shape { fill: color-mix(in srgb, var(--accent) 55%, transparent); stroke: var(--accent-bright); stroke-width: 2.5; }
+.picture-control.owner .picture-shape { stroke: var(--amber); stroke-width: 3; }
 button.danger { color: var(--danger); }
 .pairing { padding: 8px 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--stroke); }
 .pairing summary { cursor: pointer; font-weight: 550; }

@@ -160,7 +160,12 @@ Automatic) and expects the controller in the slot, or `null` when it is
 empty. `device/hold-rule.json` takes `{steps: [<hold step>]}`, played in
 order through one tracker that starts idle, and expects `{effects, owner}`:
 one effect per step and the owning control id left at the end (`null` for
-none). Its cases use all five effects between them.
+none). Its cases use all five effects between them. `device/test-mode.json`
+(DESIGN v2.55) takes the same `{steps}` (no `releaseAll`) through Settings →
+Buttons' test mode, which runs the hold rule on a tracker of its own and only
+reports the effect, and expects `{effects, owner, down}`: `down` is the
+hold-control ids still down at the end, sorted (a pad's raw id, or
+`keyboard/f13` for a key).
 
 The Swift runners are `Tests/PowerUpTests/MappingFixtureTests.swift` and
 `DeviceFixtureTests.swift` (their descriptor helpers are in
@@ -564,7 +569,10 @@ level meter (`input-meter.json`, DESIGN v2.53: the bar's fill for an RMS
 level), and Settings → Buttons' editor (DESIGN v2.54): picture or list and
 the selected control (`mapping-editor.json`), and the Send Prompt editor's
 warning, Send now and starters (`prompt-editor.json`; the runners add the
-shared starters list to each result, so it is pinned too). JSON can't hold
+shared starters list to each result, so it is pinned too), and its test
+mode's line for one reported press (`test-press.json`, DESIGN v2.55:
+`{phase, effect, mode, actionName}`, `actionName` null for a control with no
+action). JSON can't hold
 NaN, so the meter's NaN case is pinned in `ViewLogicTests` and
 `view.test.js` instead.
 

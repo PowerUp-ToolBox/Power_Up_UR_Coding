@@ -381,4 +381,39 @@ final class ViewLogicTests: XCTestCase {
         }
         XCTAssertNil(ProfilePicture.builtIn(forProfileID: "Dualsense"), "ids are compared exactly")
     }
+
+    // MARK: - Buttons test mode (DESIGN v2.55)
+
+    func testAKeyProfileMatchesItsHoldIDWhateverIsInTheSlot() {
+        let down = ["keyboard/f13", "r2"]
+        XCTAssertTrue(ViewLogic.isTestHeld(profileID: DeviceProfile.keyboardID, control: "f13",
+                                           activeProfileID: DeviceProfile.dualSenseID, down: down))
+        XCTAssertFalse(ViewLogic.isTestHeld(profileID: DeviceProfile.keyboardID, control: "f14",
+                                            activeProfileID: DeviceProfile.dualSenseID, down: down))
+        XCTAssertTrue(ViewLogic.isTestHeld(profileID: DeviceProfile.mediaKeysID, control: "playPause",
+                                           activeProfileID: nil, down: ["media-keys/playPause"]))
+        XCTAssertFalse(ViewLogic.isTestHeld(profileID: DeviceProfile.mediaKeysID, control: "f13",
+                                            activeProfileID: nil, down: down),
+                       "another key profile's id is not this one's")
+    }
+
+    func testAPadControlLightsOnlyOnTheSlotsProfile() {
+        let down = ["keyboard/f13", "r2"]
+        XCTAssertTrue(ViewLogic.isTestHeld(profileID: DeviceProfile.dualSenseID, control: "r2",
+                                           activeProfileID: DeviceProfile.dualSenseID, down: down))
+        XCTAssertFalse(ViewLogic.isTestHeld(profileID: DeviceProfile.xboxID, control: "r2",
+                                            activeProfileID: DeviceProfile.dualSenseID, down: down),
+                       "the Xbox tab doesn't light for the DualSense's press")
+        XCTAssertFalse(ViewLogic.isTestHeld(profileID: DeviceProfile.dualSenseID, control: "f13",
+                                            activeProfileID: DeviceProfile.dualSenseID, down: down),
+                       "a pad never matches a key's hold id")
+    }
+
+    func testTheTestLineNamesWhatAPressWouldDo() {
+        XCTAssertEqual(ViewLogic.testPressLine(phase: .began, effect: .deliver(.sendPrompt("hi")),
+                                               actionName: nil),
+                       "Would run its action", "a delivery always has a name; the fallback still reads")
+        XCTAssertEqual(ViewLogic.testPressLine(phase: .ended, effect: .endCapture, actionName: nil),
+                       "Would stop recording")
+    }
 }

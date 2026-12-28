@@ -308,4 +308,45 @@ final class DeviceFixtureTests: XCTestCase {
         // playing it checks every name.
         XCTAssertEqual(seen, ["beginCapture", "endCapture", "cancelCapture", "deliver", "ignore"])
     }
+
+    // MARK: test-mode.json
+
+    /// One test tracker per case, starting idle with nothing down; the steps
+    /// play in order, as the AppState adapter reports presses in test mode
+    /// (DESIGN v2.55).
+    func testTestModeTable() throws {
+        let fileName = "test-mode.json"
+        let file = try TextSafetyFixtures.load(fileName, area: Self.area,
+                                               input: JSONValue.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(file, fileName)
+        var seen = Set<String>()
+        for fixtureCase in file.cases {
+            guard case .array(let steps)? = fixtureCase.input["steps"] else {
+                throw FixtureValueError(description: "\(fileName) case \(fixtureCase.name): no steps")
+            }
+            var tracker = TestModeTracker()
+            var effects: [JSONValue] = []
+            for step in steps {
+                guard let action = step["action"], let control = step["control"]?.stringValue,
+                      let phase = step["phase"]?.stringValue,
+                      case .bool(let toggle)? = step["toggleCaptureActive"] else {
+                    throw FixtureValueError(description: "\(fileName) case \(fixtureCase.name): bad step \(step)")
+                }
+                let effect = tracker.report(for: try Action(fixture: action), control: control,
+                                            phase: try ControlPhase(fixture: phase),
+                                            toggleCaptureActive: toggle)
+                effects.append(effect.fixtureDescriptor)
+                if let name = effect.fixtureDescriptor["effect"]?.stringValue { seen.insert(name) }
+            }
+            let actual: JSONValue = .object([
+                "effects": .array(effects),
+                "owner": tracker.owner.map { .string($0) } ?? .null,
+                "down": .array(tracker.down.map { .string($0) }),
+            ])
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+        }
+        XCTAssertEqual(seen, ["beginCapture", "endCapture", "cancelCapture", "deliver", "ignore"])
+    }
 }

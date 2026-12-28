@@ -125,4 +125,21 @@ final class ViewFixtureTests: XCTestCase {
                             starters: ViewLogic.promptStarters)
         }
     }
+
+    func testTestPressTable() throws {
+        struct Input: Decodable { let phase: String; let effect: String; let mode: String?; let actionName: String? }
+        try play("test-press.json", Input.self, String.self) { input in
+            let effect: HoldEffect
+            switch input.effect {
+            case "beginCapture": effect = .beginCapture(input.mode == "draft" ? .draft : .send)
+            case "endCapture": effect = .endCapture
+            case "cancelCapture": effect = .cancelCapture
+            // The line never reads which intent is delivered, only its name.
+            case "deliver": effect = .deliver(.approve)
+            default: effect = .ignore
+            }
+            return ViewLogic.testPressLine(phase: input.phase == "ended" ? .ended : .began, effect: effect,
+                                           actionName: input.actionName)
+        }
+    }
 }

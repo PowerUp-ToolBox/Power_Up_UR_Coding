@@ -5,7 +5,7 @@ mod support;
 
 use std::collections::BTreeSet;
 
-use powerup_core::hold::HoldState;
+use powerup_core::hold::{HoldState, TestModeState};
 use powerup_core::intent::ControlPhase;
 use powerup_core::keys::{KeyEvent, KeyState};
 use powerup_core::picture::built_in_picture;
@@ -338,6 +338,56 @@ fn hold_rule_cases() {
     }
     // The table speaks the whole vocabulary, so every Rust name is checked
     // against a value the Swift app produced.
+    assert_eq!(
+        seen,
+        BTreeSet::from([
+            "beginCapture",
+            "cancelCapture",
+            "deliver",
+            "endCapture",
+            "ignore"
+        ])
+    );
+}
+
+/// Test mode (DESIGN v2.55 A): one state per case, starting idle with
+/// nothing down, passed from step to step as the apps keep it.
+#[test]
+fn test_mode_cases() {
+    let file = "test-mode.json";
+    let mut seen = BTreeSet::new();
+    for case in case_table("device", file).cases {
+        let steps = case.input["steps"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file} case {:?}: no steps", case.name));
+        let mut state = TestModeState::default();
+        let mut effects = Vec::new();
+        for step in steps {
+            let bad = format!("{file} case {:?}: bad step {step}", case.name);
+            let control = step["control"].as_str().expect(&bad);
+            let toggle = step["toggleCaptureActive"].as_bool().expect(&bad);
+            let action = action_from_descriptor(&step["action"]);
+            let phase = phase_from(&step["phase"]);
+            let next = state.step(&action, control, phase, toggle);
+            assert_eq!(next.report.control_id, control, "{file} {:?}", case.name);
+            assert_eq!(next.report.phase, phase, "{file} {:?}", case.name);
+            assert_eq!(next.report.action, action, "{file} {:?}", case.name);
+            seen.insert(next.report.effect.name());
+            effects.push(effect_descriptor(&next.report.effect));
+            state = next.state;
+        }
+        let actual = serde_json::json!({
+            "effects": effects,
+            "owner": state.hold.owner,
+            "down": state.down,
+        });
+        assert_eq!(
+            actual,
+            case.expected,
+            "{}",
+            fail(file, &case.name, &case.reason, &case.expected, &actual)
+        );
+    }
     assert_eq!(
         seen,
         BTreeSet::from([

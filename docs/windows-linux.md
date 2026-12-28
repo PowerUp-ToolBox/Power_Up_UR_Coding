@@ -29,7 +29,9 @@ here, and is the checklist to run before a release.
   an Xbox pad or another gamepad does; each kind keeps its own layout, and
   **Reset to Defaults** brings back the built-in one. Buttons shows a
   picture of the pad: click a control to change it, or use **Show as
-  list**. Pairing steps for
+  list**. **Test buttons** lights each control you press and says what it
+  would do, without sending anything; it turns off when you leave the tab
+  or the window. Pairing steps for
   each kind of pad are there and in Devices.
 - Settings → Devices checks your devices: a level meter under Input moves
   as you speak (it runs only while the tab is on screen and keeps no

@@ -1,0 +1,449 @@
+{
+  "description": "The Buttons editor's test mode (DESIGN v2.55 A): each press or release runs the hold rule (v2.7 C, as in hold-rule.json) on test mode's own tracker, never the live one, and the effect is reported, not applied. The tracker also keeps the hold-control ids that are down: a pad's raw control id, or <profile>/<control> for a key source. A state starts idle with nothing down and the steps play in order. A press adds its id to down and a release takes it out; down is sorted and has no duplicates. Input is {steps}, each step {action: <action descriptor>, control, phase: \"began\" or \"ended\", toggleCaptureActive}. Expected is {effects, owner, down}: one effect descriptor per step (as in hold-rule.json), the test owner left at the end (null for none) and the ids still down.",
+  "function": "TestModeTracker.report(for:control:phase:toggleCaptureActive:) — input {steps}, expected {effects, owner, down}",
+  "verifiedBy": "DESIGN.md v2.55 A; Tests/PowerUpTests/DeviceFixtureTests.swift testTestModeTable plays the steps through one TestModeTracker (which asks the core through the bridge) and compares the effects, the owner and down. Rust: rust/powerup-core/tests/device.rs test_mode_cases plays them through hold::TestModeState::step, passing the state from step to step, and checks each report echoes its control, phase and action.",
+  "cases": [
+    {
+      "name": "a non-hold press reports its intent and nothing else",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "approve"
+            },
+            "control": "cross",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "approve"
+            },
+            "control": "cross",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "deliver",
+            "intent": {
+              "intent": "approve"
+            }
+          },
+          {
+            "effect": "ignore"
+          }
+        ],
+        "owner": null,
+        "down": []
+      },
+      "reason": "Test mode shows what ✕ would do (approve) without the effect being applied; its release does nothing, as live (v2.7 C)."
+    },
+    {
+      "name": "a send prompt press reports its prompt",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "sendPrompt",
+              "prompt": "Continue"
+            },
+            "control": "square",
+            "phase": "began",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "deliver",
+            "intent": {
+              "intent": "sendPrompt",
+              "prompt": "Continue"
+            }
+          }
+        ],
+        "owner": null,
+        "down": [
+          "square"
+        ]
+      },
+      "reason": "The report carries the intent the press would deliver, prompt text included."
+    },
+    {
+      "name": "an unmapped control is ignored but still shows as down",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "none"
+            },
+            "control": "options",
+            "phase": "began",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "ignore"
+          }
+        ],
+        "owner": null,
+        "down": [
+          "options"
+        ]
+      },
+      "reason": "A control with no job yet still lights its row while it is held, so the person sees the press arrived."
+    },
+    {
+      "name": "a talk press would begin a send capture",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          }
+        ],
+        "owner": "r2",
+        "down": [
+          "r2"
+        ]
+      },
+      "reason": "The test tracker takes ownership as the live one would; nothing records (v2.55 A)."
+    },
+    {
+      "name": "a dictate press would begin a draft capture",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalkDraft"
+            },
+            "control": "l2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "draft"
+          }
+        ],
+        "owner": "l2",
+        "down": [
+          "l2"
+        ]
+      },
+      "reason": "The mode comes from the action, as live."
+    },
+    {
+      "name": "a second hold press would cancel both",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "l2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          },
+          {
+            "effect": "cancelCapture"
+          }
+        ],
+        "owner": null,
+        "down": [
+          "l2",
+          "r2"
+        ]
+      },
+      "reason": "Cancel-both reads as it would live: the owner is cleared and both triggers show as held."
+    },
+    {
+      "name": "both releases after a cancel are ignored",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "l2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "l2",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          },
+          {
+            "effect": "cancelCapture"
+          },
+          {
+            "effect": "ignore"
+          },
+          {
+            "effect": "ignore"
+          }
+        ],
+        "owner": null,
+        "down": []
+      },
+      "reason": "Neither release may report an end after a cancel, and down empties."
+    },
+    {
+      "name": "the owner's release would end the capture",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          },
+          {
+            "effect": "endCapture"
+          }
+        ],
+        "owner": null,
+        "down": []
+      },
+      "reason": "The release of the control that owns the test hold reports endCapture."
+    },
+    {
+      "name": "a remap mid-hold still ends on the owner",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "approve"
+            },
+            "control": "r2",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          },
+          {
+            "effect": "endCapture"
+          }
+        ],
+        "owner": null,
+        "down": []
+      },
+      "reason": "Ownership, not the current mapping, decides the end (v2.7 C), in test mode too."
+    },
+    {
+      "name": "a hold press during a toggle capture is ignored",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": true
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "ignore"
+          }
+        ],
+        "owner": null,
+        "down": [
+          "r2"
+        ]
+      },
+      "reason": "A capture the mic button or a shortcut started is not the pad's; the press shows as down and reports ignore."
+    },
+    {
+      "name": "a pad release never ends a key's test hold",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "keyboard/f13",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "keyboard/f13",
+            "phase": "ended",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          },
+          {
+            "effect": "ignore"
+          },
+          {
+            "effect": "endCapture"
+          }
+        ],
+        "owner": null,
+        "down": []
+      },
+      "reason": "A key's hold id carries its profile, so no pad control can match it (v2.21)."
+    },
+    {
+      "name": "a key hold and a pad hold cancel each other",
+      "input": {
+        "steps": [
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "keyboard/f13",
+            "phase": "began",
+            "toggleCaptureActive": false
+          },
+          {
+            "action": {
+              "case": "pushToTalk"
+            },
+            "control": "r2",
+            "phase": "began",
+            "toggleCaptureActive": false
+          }
+        ]
+      },
+      "expected": {
+        "effects": [
+          {
+            "effect": "beginCapture",
+            "mode": "send"
+          },
+          {
+            "effect": "cancelCapture"
+          }
+        ],
+        "owner": null,
+        "down": [
+          "keyboard/f13",
+          "r2"
+        ]
+      },
+      "reason": "One tracker for every source, as live (v2.21), and down keeps both ids sorted."
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import {
   ACTION_GROUPS, shownProfile, mappingRows, actionFor, pairingHint, MAX_ENTRIES, BUBBLE_KINDS, linuxRemote, linuxKeys, profileStatus, pluginGroups, pluginProblem, shownProfiles,
   meterFraction, pairingLine, METER_CAPTION,
   PROFILE_TABS, pictureControls, mappingEditor, promptEditor, PROMPT_STARTERS,
+  actionName, isTestHeld, testPressInput, testPressLine, TEST_MODE_BANNER, TEST_MODE_SEND_HELP,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -312,3 +313,30 @@ test('the Buttons picture shows only the profile’s own controls (DESIGN v2.54)
   assert.equal(PROMPT_STARTERS.length, 5);
   assert.equal(promptEditor({ text: undefined, canAcceptInput: true }).canSend, false, 'no text is empty');
 });
+
+test('test mode lights a key on its own profile and a pad only on the slot’s (DESIGN v2.55)', () => {
+  const down = ['keyboard/f13', 'r2'];
+  assert.equal(isTestHeld('keyboard', 'f13', 'dualsense', down), true, 'a key matches its hold id');
+  assert.equal(isTestHeld('keyboard', 'f14', 'dualsense', down), false);
+  assert.equal(isTestHeld('media-keys', 'f13', null, down), false, "another key profile's id is not this one's");
+  assert.equal(isTestHeld('dualsense', 'r2', 'dualsense', down), true);
+  assert.equal(isTestHeld('xbox', 'r2', 'dualsense', down), false, "the Xbox tab doesn't light for the DualSense");
+  assert.equal(isTestHeld('dualsense', 'f13', 'dualsense', down), false, "a pad never matches a key's hold id");
+  assert.equal(isTestHeld('dualsense', 'r2', 'dualsense', undefined), false);
+});
+
+test('test mode names the action in the menu’s words and says nothing is sent', () => {
+  assert.equal(actionName({ kind: 'approve' }), 'Approve (Yes)');
+  assert.equal(actionName({ kind: 'sendPrompt', text: 'Continue' }), 'Send Prompt: Continue');
+  assert.equal(actionName({ kind: 'sendPrompt', text: '' }), 'Send Prompt…');
+  assert.equal(actionName({ kind: 'nope' }), 'None');
+  assert.equal(actionName(undefined), 'None');
+  const press = { phase: 'began', effect: 'ignore', mode: null, action: { kind: 'none' } };
+  assert.equal(testPressLine(testPressInput(press)), 'Has no job yet', 'an unmapped control has no name');
+  const talk = { phase: 'began', effect: 'beginCapture', mode: 'draft', action: { kind: 'pushToTalkDraft' } };
+  assert.equal(testPressLine(testPressInput(talk)), 'Would start dictating into the prompt box');
+  assert.equal(testPressLine({ phase: 'began', effect: 'deliver', mode: null, actionName: null }), 'Would run its action');
+  assert.match(TEST_MODE_BANNER, /nothing is sent/);
+  assert.match(TEST_MODE_SEND_HELP, /Test buttons/);
+});
+
