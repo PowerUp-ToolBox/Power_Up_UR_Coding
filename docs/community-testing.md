@@ -301,6 +301,28 @@ Your own profile files live in `%APPDATA%\PowerUp\Profiles` on Windows and
 - [ ] A file whose id is `xbox` is listed as not loaded, and the built-in
       Xbox profile stays on.
 
+### Profile match checks
+
+A file attaches to your pad when its `match` holds and its controls name
+their `element`s (DESIGN v2.61, [Which profile a controller
+uses](profiles.md#which-profile-a-controller-uses)). On Linux,
+`powerup-linux-dev controller` (or `lsusb`) shows your pad's vendor and
+product ids; on Windows only a DualSense has them, so use `vendorID` 1356
+and `productID` 3302 there, or a `namePattern` of `Xbox Controller` for an
+Xbox pad.
+
+- [ ] Write a file with your pad's ids in `match` and `"element": "south"`
+      on a control mapped to Approve, then press **Rescan**: Settings →
+      Buttons says "Uses: <your file's name> — Matched <file> by vendor ID
+      …", and the bottom face button approves.
+- [ ] Pick **Other gamepad** in **Profile for this controller**: the line
+      says "Picked by hand". Unplug the pad and plug it back in: the pick
+      stays. Pick **Automatic**: the file applies again.
+- [ ] Hold the talk trigger and press **Rescan** after editing the file:
+      the recording stops, as when the pad disconnects; nothing stays stuck.
+- [ ] On a DualSense matched by a file, the light bar and rumble still
+      work.
+
 ### Hook read-back checks
 
 Read-back edits your Claude Code settings file, so look at it before and

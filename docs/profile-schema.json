@@ -9,6 +9,29 @@
           "displayName": {
             "type": "string"
           },
+          "element": {
+            "description": "The standard gamepad element this button is, so a gamepad that uses this profile reaches it (DESIGN v2.61). A name this PowerUp doesn't know is read past; each element may be named once, on a button.",
+            "enum": [
+              "south",
+              "east",
+              "west",
+              "north",
+              "dpad-up",
+              "dpad-down",
+              "dpad-left",
+              "dpad-right",
+              "left-shoulder",
+              "right-shoulder",
+              "left-trigger",
+              "right-trigger",
+              "left-stick",
+              "right-stick",
+              "back",
+              "start",
+              "guide",
+              "touchpad"
+            ]
+          },
           "id": {
             "maxLength": 64,
             "minLength": 1,

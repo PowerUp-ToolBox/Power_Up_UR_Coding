@@ -59,6 +59,18 @@ on Windows and `$XDG_CONFIG_HOME` (else `~/.config`) on Linux. Only `.json`
 files directly in it are read.
 _Avoid_: plugins folder, profile library (the macOS class), config folder
 
+**Element binding**:
+A profile file control's `element` key: which standard gamepad button
+(`south`, `right-trigger`, `guide`, …) the control is, so a gamepad that uses
+the file reaches it. Only a file with at least one can attach to a gamepad.
+_Avoid_: button mapping (that is an action binding), remap, element id
+
+**Profile pick**:
+The profile a person chose by hand for one controller in Settings → Buttons
+(`controllerProfiles`, by controller id). It comes before a profile file's
+match, which comes before the built-in profile. Automatic is no pick.
+_Avoid_: profile override, forced profile, pin (that is the Controller slot's)
+
 **Picture**:
 A built-in profile drawn as plain shapes: the body's outline and one shape
 per control, each with a short label. Settings → Buttons shows it so a person

@@ -70,7 +70,12 @@ here, and is the checklist to run before a release.
   `~/.config/PowerUp/Profiles/` on Linux (`$XDG_CONFIG_HOME/PowerUp/Profiles/`
   when it is set). Settings → Plugins lists them, with the error of any
   that didn't load, and has Show Folder and Rescan; each gets a tab in
-  Settings → Buttons. They don't attach to a connected device yet.
+  Settings → Buttons. A file whose `match` holds for a connected pad, and
+  whose controls name their `element`s, drives that pad; Settings → Buttons
+  says which profile the pad uses and why, and picks one by hand
+  ([Which profile a controller uses](profiles.md#which-profile-a-controller-uses)).
+  Linux reports a pad's vendor and product ids; on Windows only a DualSense
+  has them, so an Xbox pad can match only by its name.
 - Chinese, Japanese and Korean input: input methods compose in the prompt
   box, and Enter picks a candidate rather than sending.
 - Remote Control: your words and buttons go into a Claude Code session you

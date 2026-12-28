@@ -215,6 +215,24 @@ pub fn control_for_element(profile_id: &str, element: &str) -> Option<&'static s
         .and_then(|row| row.1[column])
 }
 
+/// The standard gamepad element a control of the built-in profile
+/// `profile_id` is, the inverse of [`control_for_element`]; `None` when the
+/// profile or the control is unknown. The Windows and Linux adapters report
+/// built-in control ids, so a pad that uses a profile file goes through the
+/// element to find its control there (DESIGN v2.61 B).
+pub fn element_for_control(profile_id: &str, control: &str) -> Option<&'static str> {
+    let column = match profile_id {
+        DUALSENSE_PROFILE_ID => 0,
+        XBOX_PROFILE_ID => 1,
+        GENERIC_GAMEPAD_PROFILE_ID => 2,
+        _ => return None,
+    };
+    ELEMENT_CONTROLS
+        .iter()
+        .find(|row| row.1[column] == Some(control))
+        .map(|row| row.0)
+}
+
 /// Element → (DualSense, Xbox, generic-gamepad) control id.
 #[allow(clippy::type_complexity)]
 const ELEMENT_CONTROLS: [(&str, [Option<&str>; 3]); 18] = [
@@ -517,6 +535,19 @@ mod tests {
         }
         assert_eq!(control_for_element("pedal", "south"), None);
         assert_eq!(control_for_element(XBOX_PROFILE_ID, "paddle-1"), None);
+    }
+
+    #[test]
+    fn element_for_control_inverts_control_for_element() {
+        for id in GAMEPAD_PROFILE_IDS {
+            for element in GAMEPAD_ELEMENTS {
+                if let Some(control) = control_for_element(id, element) {
+                    assert_eq!(element_for_control(id, control), Some(element), "{id}");
+                }
+            }
+        }
+        assert_eq!(element_for_control(XBOX_PROFILE_ID, "cross"), None);
+        assert_eq!(element_for_control("pedal", "a"), None);
     }
 
     #[test]

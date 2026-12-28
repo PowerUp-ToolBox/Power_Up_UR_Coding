@@ -10,8 +10,8 @@ use powerup_core::intent::ControlPhase;
 use powerup_core::keys::{KeyEvent, KeyState};
 use powerup_core::picture::built_in_picture;
 use powerup_core::profile::{
-    built_in_profile, control_for_element, dualsense_profile, ControlKind, DeviceProfile,
-    DUALSENSE_CONTROL_IDS, XBOX_PROFILE_ID,
+    built_in_profile, control_for_element, dualsense_profile, element_for_control, ControlKind,
+    DeviceProfile, DUALSENSE_CONTROL_IDS, XBOX_PROFILE_ID,
 };
 use powerup_core::slots::select_active_controller;
 use serde_json::Value;
@@ -174,6 +174,15 @@ fn element_control_cases() {
             "{}",
             fail(file, &case.name, &case.reason, &case.expected, &actual)
         );
+        // The inverse (DESIGN v2.61 B): the control found is that element.
+        if let Some(control) = case.expected.as_str() {
+            assert_eq!(
+                element_for_control(text("profileID"), control),
+                Some(text("element")),
+                "{file} case {:?}: element_for_control is not the inverse",
+                case.name
+            );
+        }
     }
 }
 

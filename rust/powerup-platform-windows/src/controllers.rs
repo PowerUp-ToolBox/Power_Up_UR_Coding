@@ -56,6 +56,7 @@ mod imp {
     };
     use powerup_core::platform::{ConnectedDevice, ControllerEvent, ControllerHost};
     use powerup_core::profile::{DUALSENSE_PROFILE_ID, XBOX_PROFILE_ID};
+    use powerup_core::profile_file::DeviceIdentity;
     use powerup_core::slots::connection_identity;
     use windows_sys::Win32::Devices::HumanInterfaceDevice::{
         HidD_FreePreparsedData, HidD_GetFeature, HidD_GetPreparsedData, HidP_GetCaps, HIDP_CAPS,
@@ -226,11 +227,15 @@ mod imp {
             self.pads.iter().map(|pad| pad.device.id.clone()).collect()
         }
 
+        /// A new pad. `ids` are its HID vendor and product ids; an XInput
+        /// pad has none, so a profile file's id rules never match it, only
+        /// its name rule (DESIGN v2.61 E).
         fn add(
             &mut self,
             kind: &str,
             name: &str,
             profile_id: &str,
+            ids: Option<(u16, u16)>,
             link: Link,
             events: &mut Vec<ControllerEvent>,
         ) {
@@ -239,6 +244,12 @@ mod imp {
                 id,
                 profile_id: profile_id.to_owned(),
                 display_name,
+                identity: DeviceIdentity {
+                    vendor_id: ids.map(|(vendor, _)| i64::from(vendor)),
+                    product_id: ids.map(|(_, product)| i64::from(product)),
+                    product_category: None,
+                    name: name.to_owned(),
+                },
             };
             events.push(ControllerEvent::Connected(device.clone()));
             self.pads.insert(
@@ -318,7 +329,14 @@ mod imp {
                     transport,
                     sequence: 0,
                 };
-                self.add("DualSense", name, DUALSENSE_PROFILE_ID, link, events);
+                self.add(
+                    "DualSense",
+                    name,
+                    DUALSENSE_PROFILE_ID,
+                    Some((controller.vendor_id, controller.product_id)),
+                    link,
+                    events,
+                );
             }
         }
 
@@ -341,6 +359,7 @@ mod imp {
                         "Xbox",
                         "Xbox Controller",
                         XBOX_PROFILE_ID,
+                        None,
                         Link::XInput { slot },
                         events,
                     ),

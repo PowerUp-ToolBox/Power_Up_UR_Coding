@@ -407,6 +407,12 @@ access Remote Control uses, asked for with the same **Grant Access** button.
 A device PowerUp doesn't know can get its own names, glyphs and default
 layout from a profile file you write. See [Device profile files](profiles.md).
 
+When a profile file matches a gamepad, its controls and layout replace the
+built-in table above for that gamepad, and Settings → Buttons says so
+("Uses: <profile> — Matched <file> by …"). Its **Profile for this
+controller** menu picks a profile by hand, or goes back to the built-in one.
+See [Which profile a controller uses](profiles.md#which-profile-a-controller-uses).
+
 ## Session control actions
 
 Three actions step through a value instead of sending a fixed message —

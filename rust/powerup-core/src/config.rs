@@ -50,6 +50,11 @@ pub struct AppConfig {
     pub audio_output_uid: Option<String>,
     /// The Controller slot's pin; `None` is Automatic (DESIGN v2.7 B).
     pub controller_device_id: Option<String>,
+    /// The profile the person picked by hand for a controller, by its
+    /// controller device id (the id `controllerDeviceID` stores); a
+    /// controller not here is Automatic (DESIGN v2.61 C). Written only when
+    /// not empty.
+    pub controller_profiles: BTreeMap<String, String>,
     pub haptics_enabled: bool,
     pub light_enabled: bool,
     /// The keyboard profile (F13–F24) as an input source beside the slot;
@@ -127,6 +132,7 @@ impl Default for AppConfig {
             audio_input_uid: None,
             audio_output_uid: None,
             controller_device_id: None,
+            controller_profiles: BTreeMap::new(),
             haptics_enabled: true,
             light_enabled: true,
             keyboard_keys_enabled: false,
@@ -260,6 +266,9 @@ pub fn load_config(bytes: &[u8]) -> ConfigLoad {
         audio_input_uid: optional("audioInputUID"),
         audio_output_uid: optional("audioOutputUID"),
         controller_device_id: optional("controllerDeviceID"),
+        controller_profiles: get("controllerProfiles")
+            .and_then(Decoded::as_string_map)
+            .unwrap_or_default(),
         haptics_enabled: flag("hapticsEnabled", defaults.haptics_enabled),
         light_enabled: flag("lightEnabled", defaults.light_enabled),
         keyboard_keys_enabled: flag("keyboardKeysEnabled", defaults.keyboard_keys_enabled),
@@ -327,6 +336,11 @@ struct ConfigFile<'a> {
     control_mode: &'a str,
     #[serde(rename = "controllerDeviceID", skip_serializing_if = "Option::is_none")]
     controller_device_id: Option<&'a str>,
+    #[serde(
+        rename = "controllerProfiles",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    controller_profiles: &'a BTreeMap<String, String>,
     #[serde(rename = "deviceMappings")]
     device_mappings: &'a DeviceMappings,
     #[serde(
@@ -420,6 +434,7 @@ pub fn encode_config(config: &AppConfig) -> Result<String, CoreError> {
         claude_path: config.claude_path.as_deref(),
         control_mode: &config.control_mode,
         controller_device_id: config.controller_device_id.as_deref(),
+        controller_profiles: &config.controller_profiles,
         device_mappings: &config.device_mappings,
         effort: &config.effort,
         haptics_enabled: config.haptics_enabled,
@@ -514,6 +529,7 @@ mod tests {
             audio_input_uid: Some("i".into()),
             audio_output_uid: Some("o".into()),
             controller_device_id: Some("d".into()),
+            controller_profiles: BTreeMap::from([("d".into(), "acme-pad".into())]),
             remote_cmux_workspace: Some("w".into()),
             remote_cmux_surface: Some("f".into()),
             remote_app_bundle_id: Some("b".into()),
@@ -526,7 +542,7 @@ mod tests {
             .filter(|line| line.starts_with("  \"") && !line.starts_with("   "))
             .filter_map(|line| line.split('"').nth(1))
             .collect();
-        assert_eq!(keys.len(), 35, "{keys:?}");
+        assert_eq!(keys.len(), 36, "{keys:?}");
         let mut sorted = keys.clone();
         sorted.sort_unstable();
         assert_eq!(keys, sorted);
@@ -537,6 +553,7 @@ mod tests {
         let text = encode_config(&AppConfig::default()).unwrap();
         assert_eq!(loaded(&text), (AppConfig::default(), false));
         assert!(!text.contains("controllerDeviceID"));
+        assert!(!text.contains("controllerProfiles"));
         assert!(text.contains("\"ttsRate\" : 0.5\n}"));
     }
 

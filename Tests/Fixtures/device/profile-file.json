@@ -1,8 +1,8 @@
 {
-  "description": "Reading one profile file (spec #108 step 4.3.1, DESIGN v2.24): formatVersion 1, the profile fields of device/profile-decode.json, an optional defaultMapping (control id to action, in config.json's action shape), an optional match object and the reserved report object, kept and ignored. Expected is the file read back in its normalized form, {formatVersion, profile, defaultMapping, match, report}, or {error} with the sentence shown beside the file's name.",
+  "description": "Reading one profile file (spec #108 step 4.3.1, DESIGN v2.24): formatVersion 1, the profile fields of device/profile-decode.json, an optional defaultMapping (control id to action, in config.json's action shape), an optional match object, the reserved report object, kept and ignored, and on each control an optional element key binding it to a standard gamepad element (DESIGN v2.61 A). Expected is the file read back in its normalized form, {formatVersion, profile, defaultMapping, match, report}, with each kept element written back on its control,, or {error} with the sentence shown beside the file's name.",
   "function": "profile_file::parse_profile_file — input the file's text, expected its normalized form or {error}",
   "verifiedBy": "rust/powerup-core/tests/profile_file.rs and Tests/PowerUpTests/ProfileFileFixtureTests.swift",
-  "capturedAgainst": "DESIGN v2.24",
+  "capturedAgainst": "DESIGN v2.24 and v2.61",
   "cases": [
     {
       "name": "a minimal profile file",
@@ -518,6 +518,126 @@
         "error": "It isn't valid JSON (line 3, column 3)."
       },
       "reason": "The person can find the mistake."
+    },
+    {
+      "name": "element keys are read",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pad\", \"displayName\": \"Acme Pad\", \"controls\": [{\"id\": \"jump\", \"kind\": \"button\", \"displayName\": \"Jump\", \"symbolName\": \"circle\", \"element\": \"south\"}, {\"id\": \"dash\", \"kind\": \"button\", \"displayName\": \"Dash\", \"symbolName\": \"circle\", \"element\": \"east\"}, {\"id\": \"pause\", \"kind\": \"button\", \"displayName\": \"Pause\", \"symbolName\": \"circle\"}], \"defaultMapping\": {\"jump\": {\"pushToTalk\": {}}}, \"match\": {\"namePattern\": \"Acme*\"}}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pad",
+          "displayName": "Acme Pad",
+          "controls": [
+            {
+              "id": "jump",
+              "kind": "button",
+              "displayName": "Jump",
+              "symbolName": "circle",
+              "element": "south"
+            },
+            {
+              "id": "dash",
+              "kind": "button",
+              "displayName": "Dash",
+              "symbolName": "circle",
+              "element": "east"
+            },
+            {
+              "id": "pause",
+              "kind": "button",
+              "displayName": "Pause",
+              "symbolName": "circle"
+            }
+          ]
+        },
+        "defaultMapping": {
+          "jump": {
+            "pushToTalk": {}
+          }
+        },
+        "match": {
+          "namePattern": "Acme*"
+        },
+        "report": null
+      },
+      "reason": "A control's element binds it to a standard gamepad element, so a gamepad that uses the file reaches it; a control without one is kept and reached by no element (DESIGN v2.61 A)."
+    },
+    {
+      "name": "an unknown element is ignored",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pad\", \"displayName\": \"Acme Pad\", \"controls\": [{\"id\": \"jump\", \"kind\": \"button\", \"displayName\": \"Jump\", \"symbolName\": \"circle\", \"element\": \"south\"}, {\"id\": \"paddle\", \"kind\": \"button\", \"displayName\": \"Paddle\", \"symbolName\": \"circle\", \"element\": \"paddle-1\"}]}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pad",
+          "displayName": "Acme Pad",
+          "controls": [
+            {
+              "id": "jump",
+              "kind": "button",
+              "displayName": "Jump",
+              "symbolName": "circle",
+              "element": "south"
+            },
+            {
+              "id": "paddle",
+              "kind": "button",
+              "displayName": "Paddle",
+              "symbolName": "circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "An element from a newer build is read past, as an unknown match rule is; the control is kept without it."
+    },
+    {
+      "name": "an element named twice fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pad\", \"displayName\": \"Acme Pad\", \"controls\": [{\"id\": \"jump\", \"kind\": \"button\", \"displayName\": \"Jump\", \"symbolName\": \"circle\", \"element\": \"south\"}, {\"id\": \"hop\", \"kind\": \"button\", \"displayName\": \"Hop\", \"symbolName\": \"circle\", \"element\": \"south\"}]}",
+      "expected": {
+        "error": "The element \"south\" is used twice."
+      },
+      "reason": "One physical button can't be two controls."
+    },
+    {
+      "name": "an element on an axis fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pad\", \"displayName\": \"Acme Pad\", \"controls\": [{\"id\": \"jump\", \"kind\": \"button\", \"displayName\": \"Jump\", \"symbolName\": \"circle\", \"element\": \"south\"}, {\"id\": \"stick\", \"kind\": \"axis\", \"displayName\": \"Stick\", \"symbolName\": \"circle\", \"element\": \"left-trigger\"}]}",
+      "expected": {
+        "error": "The control \"stick\" names an element, so it must be a button."
+      },
+      "reason": "Every gamepad element is a button; triggers are buttons past the press threshold, as on the built-in profiles."
+    },
+    {
+      "name": "an element that is not a string fails",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pad\", \"displayName\": \"Acme Pad\", \"controls\": [{\"id\": \"jump\", \"kind\": \"button\", \"displayName\": \"Jump\", \"symbolName\": \"circle\", \"element\": 1}]}",
+      "expected": {
+        "error": "The control \"jump\" has an element that isn't a string."
+      },
+      "reason": "A mistake that would quietly leave the button dead is reported."
+    },
+    {
+      "name": "a null element is no element",
+      "input": "{\"formatVersion\": 1, \"id\": \"acme-pad\", \"displayName\": \"Acme Pad\", \"controls\": [{\"id\": \"jump\", \"kind\": \"button\", \"displayName\": \"Jump\", \"symbolName\": \"circle\", \"element\": null}]}",
+      "expected": {
+        "formatVersion": 1,
+        "profile": {
+          "id": "acme-pad",
+          "displayName": "Acme Pad",
+          "controls": [
+            {
+              "id": "jump",
+              "kind": "button",
+              "displayName": "Jump",
+              "symbolName": "circle"
+            }
+          ]
+        },
+        "defaultMapping": {},
+        "match": null,
+        "report": null
+      },
+      "reason": "null reads as missing, as it does for the file's other optional keys."
     }
   ]
 }

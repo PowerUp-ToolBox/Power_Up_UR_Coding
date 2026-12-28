@@ -54,12 +54,33 @@ Write a JSON file describing the device and drop it in your profiles folder:
 | Linux | `$XDG_CONFIG_HOME/PowerUp/Profiles/`, or `~/.config/PowerUp/Profiles/` when `XDG_CONFIG_HOME` isn't set |
 
 Then press **Rescan** in Settings → Plugins, where **Show Folder** opens
-the folder (and makes it the first time). On every OS a file profile is
-listed and its layout can be edited, but it doesn't attach to a connected
-device yet: a pad still uses its built-in profile. The format, the match rules
-and a full example are in [Device profile files](profiles.md). The
+the folder (and makes it the first time), on macOS, Windows and Linux.
+When a gamepad connects and a file's `match` holds for it, and the file's
+controls name the gamepad buttons they are (their `element`s), the
+gamepad uses that file's controls and layout instead of the built-in
+ones. A Rescan applies a new or changed file to a gamepad that is already
+connected. The format, the match rules, the element names and a full
+example are in [Device profile files](profiles.md). The
 [JSON Schema](profile-schema.json) lets your editor check the file as you
 type.
+
+#### Picking a controller's profile by hand
+
+**Settings → Buttons** shows, for the controller in use, which profile it
+has and why: "Uses: Acme Pad — Matched acme-pad.json by name "8BitDo*"",
+"Picked by hand" or "Built in for this kind of controller". The **Profile
+for this controller** menu beside it overrides that:
+
+- **Automatic** (the default) uses a matching file, else the built-in
+  profile.
+- **DualSense**, **Xbox** or **Other gamepad** use a built-in profile, for
+  a pad PowerUp guessed wrong.
+- A **profile file** that names its elements uses that file, even with no
+  `match`.
+
+The pick is saved for that controller and comes back when it reconnects.
+See [Which profile a controller uses](profiles.md#which-profile-a-controller-uses)
+for the full order and what each system reports.
 
 ### A script that registers a device
 

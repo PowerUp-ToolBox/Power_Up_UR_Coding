@@ -1,0 +1,544 @@
+{
+  "description": "Which profile a connected gamepad uses (DESIGN v2.61 B): a profile picked by hand for that controller (a gamepad built-in, or a loaded file with element bindings), else the best-matching loaded file with element bindings (profile-match.json's rule), else the adapter's built-in profile. A profile whose plugin key is in disabled is never newly picked or matched, but the one the controller uses now (current) is kept. Input is {builtIn, device, profiles (in load order, each {file, id, match, elements}), disabled, picked, current}; expected is {profile, source (picked, matched or builtIn), file (null for a built-in), reason (the sentence Settings → Buttons shows)}.",
+  "function": "profile_file::pad_profile and profile_file::pad_profile_reason — input the pad, the loaded files and the person's settings, expected the profile it uses and why",
+  "verifiedBy": "rust/powerup-core/tests/profile_file.rs pad_profile_cases and Tests/PowerUpTests/ProfileFileFixtureTests.swift testPadProfileTable",
+  "capturedAgainst": "DESIGN v2.61",
+  "cases": [
+    {
+      "name": "no profile files gives the built-in profile",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "Today's rule, unchanged, when the folder is empty."
+    },
+    {
+      "name": "a name pattern attaches a file",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "pad",
+        "source": "matched",
+        "file": "pad.json",
+        "reason": "Matched pad.json by name \"8BitDo*\""
+      },
+      "reason": "The file's match rule holds for the controller, and the reason names the file and the rule."
+    },
+    {
+      "name": "of equal matches the first in load order wins",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "a.json",
+            "id": "a",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          },
+          {
+            "file": "b.json",
+            "id": "b",
+            "match": {
+              "namePattern": "*Pro 2"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "a",
+        "source": "matched",
+        "file": "a.json",
+        "reason": "Matched a.json by name \"8BitDo*\""
+      },
+      "reason": "matching_profile's tie-break (DESIGN v2.24)."
+    },
+    {
+      "name": "more rules win",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2",
+          "vendorID": 11720,
+          "productID": 24594
+        },
+        "profiles": [
+          {
+            "file": "a.json",
+            "id": "a",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          },
+          {
+            "file": "b.json",
+            "id": "b",
+            "match": {
+              "vendorID": 11720,
+              "productID": 24594,
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "b",
+        "source": "matched",
+        "file": "b.json",
+        "reason": "Matched b.json by vendor ID 11720 (0x2DC8), product ID 24594 (0x6012) and name \"8BitDo*\""
+      },
+      "reason": "The more specific file wins, and every rule that held is named."
+    },
+    {
+      "name": "a category rule is named",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "Pad",
+          "productCategory": "Switch Pro Controller"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "productCategory": "switch pro controller"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "pad",
+        "source": "matched",
+        "file": "pad.json",
+        "reason": "Matched pad.json by category \"switch pro controller\""
+      },
+      "reason": "The rule is named as the file wrote it."
+    },
+    {
+      "name": "a file turned off is not matched",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [
+          "profile:pad"
+        ],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "A profile turned off in Settings → Plugins is hidden from new controllers (DESIGN v2.28 D)."
+    },
+    {
+      "name": "a file turned off keeps the controller already using it",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [
+          "profile:pad"
+        ],
+        "picked": null,
+        "current": "pad"
+      },
+      "expected": {
+        "profile": "pad",
+        "source": "matched",
+        "file": "pad.json",
+        "reason": "Matched pad.json by name \"8BitDo*\""
+      },
+      "reason": "A controller in use keeps working until it reconnects (DESIGN v2.28 D)."
+    },
+    {
+      "name": "a file without element bindings never attaches",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pedal.json",
+            "id": "pedal",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {}
+          }
+        ],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "A pedal file can't take a gamepad and leave it with no reachable control."
+    },
+    {
+      "name": "a pick wins over a match",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": "generic-gamepad",
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "picked",
+        "file": null,
+        "reason": "Picked by hand"
+      },
+      "reason": "The person's pick for this controller comes first."
+    },
+    {
+      "name": "a file can be picked",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": null,
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": "pad",
+        "current": null
+      },
+      "expected": {
+        "profile": "pad",
+        "source": "picked",
+        "file": "pad.json",
+        "reason": "Picked by hand"
+      },
+      "reason": "A file with element bindings can be picked even with no match rule."
+    },
+    {
+      "name": "a pick of a profile that isn't loaded is Automatic",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "namePattern": "8BitDo*"
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": "gone",
+        "current": null
+      },
+      "expected": {
+        "profile": "pad",
+        "source": "matched",
+        "file": "pad.json",
+        "reason": "Matched pad.json by name \"8BitDo*\""
+      },
+      "reason": "A removed file's pick falls back to the match rule."
+    },
+    {
+      "name": "a pick of a profile turned off is Automatic",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": null,
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [
+          "profile:pad"
+        ],
+        "picked": "pad",
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "An off profile is never newly picked."
+    },
+    {
+      "name": "a pick turned off keeps the controller already using it",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": null,
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [
+          "profile:pad"
+        ],
+        "picked": "pad",
+        "current": "pad"
+      },
+      "expected": {
+        "profile": "pad",
+        "source": "picked",
+        "file": "pad.json",
+        "reason": "Picked by hand"
+      },
+      "reason": "As for a match: in use keeps working."
+    },
+    {
+      "name": "a pick of a file without element bindings is Automatic",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [
+          {
+            "file": "pedal.json",
+            "id": "pedal",
+            "match": null,
+            "elements": {}
+          }
+        ],
+        "disabled": [],
+        "picked": "pedal",
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "It would leave the gamepad with nothing to press."
+    },
+    {
+      "name": "a pick of a profile that isn't a gamepad's is Automatic",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [],
+        "disabled": [],
+        "picked": "keyboard",
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "Only the gamepad built-ins and files with element bindings fit a gamepad."
+    },
+    {
+      "name": "a built-in gamepad profile can be picked",
+      "input": {
+        "builtIn": "dualsense",
+        "device": {
+          "name": "8BitDo Pro 2"
+        },
+        "profiles": [],
+        "disabled": [],
+        "picked": "xbox",
+        "current": null
+      },
+      "expected": {
+        "profile": "xbox",
+        "source": "picked",
+        "file": null,
+        "reason": "Picked by hand"
+      },
+      "reason": "Any of the three gamepad built-ins can be picked."
+    },
+    {
+      "name": "a vendor id rule never holds without a vendor id",
+      "input": {
+        "builtIn": "generic-gamepad",
+        "device": {
+          "name": "8BitDo Pro 2",
+          "productCategory": "Gamepad"
+        },
+        "profiles": [
+          {
+            "file": "pad.json",
+            "id": "pad",
+            "match": {
+              "vendorID": 11720
+            },
+            "elements": {
+              "south": "jump"
+            }
+          }
+        ],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "generic-gamepad",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "macOS reports no vendor id, so an id rule can't hold there (DESIGN v2.24 C)."
+    },
+    {
+      "name": "a pad's own built-in profile is kept",
+      "input": {
+        "builtIn": "xbox",
+        "device": {
+          "name": "Xbox Wireless Controller"
+        },
+        "profiles": [],
+        "disabled": [],
+        "picked": null,
+        "current": null
+      },
+      "expected": {
+        "profile": "xbox",
+        "source": "builtIn",
+        "file": null,
+        "reason": "Built in for this kind of controller"
+      },
+      "reason": "The adapter's built-in profile is the last rule."
+    }
+  ]
+}

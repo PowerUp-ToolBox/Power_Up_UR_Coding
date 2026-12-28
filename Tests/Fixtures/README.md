@@ -119,7 +119,12 @@ and media-keys profiles become control phases (autorepeat and ⌘/⌃/⌥ ignore
 DESIGN v2.21). `device/profile-pictures.json` pins the Buttons editor's
 Pictures (DESIGN v2.54): each built-in profile's canvas, how many body parts
 it has and its control ids in drawing order, which are exactly the profile's
-controls; any other id has no picture. `mapping/resolve-or-default.json` pins how a press resolves
+controls; any other id has no picture. `device/profile-file.json`,
+`profile-load.json` and `profile-match.json` pin profile files (DESIGN
+v2.24; the per-control `element` key, v2.61), and `device/pad-profile.json`
+which profile a connected gamepad uses and the reason Settings → Buttons
+gives (a pick, a matching file with element bindings, the built-in one;
+DESIGN v2.61). `mapping/resolve-or-default.json` pins how a press resolves
 when an Xbox, generic, keyboard or media-keys profile has nothing stored (its built-in layout; the DualSense never
 falls back). The
 files are ordinary case tables. Values that are Swift enums in the app and

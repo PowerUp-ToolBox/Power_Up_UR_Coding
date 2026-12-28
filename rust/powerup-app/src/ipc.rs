@@ -90,6 +90,14 @@ pub enum UiCommand {
     /// Settings → Plugins' Show Folder: the profiles folder, made if
     /// missing, opened by the system (DESIGN v2.60).
     ShowProfilesFolder,
+    /// Settings → Buttons' Profile for this controller (DESIGN v2.61): the
+    /// profile picked by hand for the controller with this device id, or
+    /// null for Automatic.
+    SetControllerProfile {
+        device: String,
+        #[serde(default)]
+        profile: Option<String>,
+    },
 }
 
 /// One row of Settings → Plugins: the core's inventory entry (DESIGN
@@ -172,6 +180,34 @@ pub struct UiProfile {
     pub picture: Option<ProfilePicture>,
     /// `builtIn`, or `file` for one from the profiles folder (DESIGN v2.60).
     pub source: &'static str,
+    /// Why the gamepad in the slot uses this profile (DESIGN v2.61): set
+    /// only on the profile in use by a gamepad.
+    pub reason: Option<String>,
+}
+
+/// Settings → Buttons' Profile for this controller menu (DESIGN v2.61),
+/// for the gamepad in the slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPadProfile {
+    /// The controller's device id, which a pick is stored under.
+    pub device: String,
+    /// The profile it uses now.
+    pub profile: String,
+    /// The profile picked by hand; null is Automatic.
+    pub picked: Option<String>,
+    /// What can be picked, after Automatic: the gamepad built-ins, then
+    /// each profile file with element bindings that is on (and the one in
+    /// use, even if off).
+    pub choices: Vec<UiProfileChoice>,
+}
+
+/// One profile a controller can be given by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiProfileChoice {
+    pub id: String,
+    pub display_name: String,
 }
 
 /// Settings → Buttons' test mode (DESIGN v2.55): the test hold's owner,
@@ -396,6 +432,8 @@ pub struct UiSettings {
     pub download: Option<UiDownload>,
     /// The gamepad profiles Settings → Buttons edits, DualSense first.
     pub profiles: Vec<UiProfile>,
+    /// The gamepad in the slot's profile menu; null when the slot is empty.
+    pub pad_profile: Option<UiPadProfile>,
     /// Linux only: what this session allows.
     pub linux: Option<UiLinux>,
     /// Settings → Plugins, in the core's order.
@@ -735,6 +773,28 @@ mod tests {
         assert_eq!(command, UiCommand::RescanProfiles);
         let command: UiCommand = serde_json::from_str(r#"{"type":"showProfilesFolder"}"#).unwrap();
         assert_eq!(command, UiCommand::ShowProfilesFolder);
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"setControllerProfile","device":"Gamepad/Pad","profile":"acme-pad"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::SetControllerProfile {
+                device: String::from("Gamepad/Pad"),
+                profile: Some(String::from("acme-pad")),
+            }
+        );
+        let command: UiCommand = serde_json::from_str(
+            r#"{"type":"setControllerProfile","device":"Gamepad/Pad","profile":null}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            command,
+            UiCommand::SetControllerProfile {
+                device: String::from("Gamepad/Pad"),
+                profile: None,
+            }
+        );
         let command: UiCommand = serde_json::from_str(
             r#"{"type":"updateSettings","changes":[{"key":"remoteAppBundleId","value":"wezterm-gui"},{"key":"remoteCmuxWorkspace","value":null}]}"#,
         )

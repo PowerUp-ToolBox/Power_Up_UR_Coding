@@ -15,11 +15,17 @@
 //! from the same constants ([`json_schema`]); `tests/profile_file.rs` fails
 //! when the committed file differs.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Map, Value};
 
 use crate::action::{Action, WIRE_NAMES};
+use crate::inventory::{plugin_key, PluginKind};
 use crate::mapping::DeviceMapping;
-use crate::profile::{ControlKind, DeviceProfile, BUILT_IN_PROFILE_IDS};
+use crate::profile::{
+    control_for_element, ControlKind, DeviceProfile, BUILT_IN_PROFILE_IDS, GAMEPAD_ELEMENTS,
+    GAMEPAD_PROFILE_IDS,
+};
 
 /// The profile file format this build reads and writes.
 pub const PROFILE_FORMAT_VERSION: i64 = 1;
@@ -95,6 +101,10 @@ pub struct ProfileFile {
     pub match_rule: Option<ProfileMatch>,
     /// Reserved (DESIGN v2.7 D): kept as written, never interpreted.
     pub report: Option<Value>,
+    /// The controls bound to a standard gamepad element by their `element`
+    /// key (DESIGN v2.61 A): element name → control id. Only a file with
+    /// at least one can attach to a gamepad.
+    pub element_controls: BTreeMap<String, String>,
 }
 
 impl ProfileFile {
@@ -122,9 +132,22 @@ impl ProfileFile {
             }
             Value::Object(object)
         });
+        let mut profile = serde_json::to_value(&self.profile).unwrap_or(Value::Null);
+        // Each element binding goes back on its control, as the file has it.
+        if let Some(Value::Array(controls)) = profile.get_mut("controls") {
+            for control in controls.iter_mut() {
+                let Value::Object(fields) = control else {
+                    continue;
+                };
+                let id = fields.get("id").and_then(Value::as_str).unwrap_or_default();
+                if let Some((element, _)) = self.element_controls.iter().find(|(_, c)| *c == id) {
+                    fields.insert("element".into(), json!(element));
+                }
+            }
+        }
         json!({
             "formatVersion": PROFILE_FORMAT_VERSION,
-            "profile": serde_json::to_value(&self.profile).unwrap_or(Value::Null),
+            "profile": profile,
             "defaultMapping": Value::Object(mapping),
             "match": match_value,
             "report": self.report.clone(),
@@ -172,6 +195,7 @@ pub fn parse_profile_file(text: &str) -> Result<ProfileFile, String> {
         }
         seen.push(control.id.as_str());
     }
+    let element_controls = parse_elements(&root, &profile)?;
     let default_mapping = match root.get("defaultMapping") {
         None | Some(Value::Null) => DeviceMapping::new(),
         Some(Value::Object(bindings)) => {
@@ -202,7 +226,47 @@ pub fn parse_profile_file(text: &str) -> Result<ProfileFile, String> {
         default_mapping,
         match_rule,
         report,
+        element_controls,
     })
+}
+
+/// Each control's optional `element` key (DESIGN v2.61 A). An element this
+/// build doesn't know is read past, as an unknown match rule is; one named
+/// twice, or on a control that isn't a button, fails the file.
+fn parse_elements(
+    root: &Map<String, Value>,
+    profile: &DeviceProfile,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut elements = BTreeMap::new();
+    let Some(Value::Array(raw)) = root.get("controls") else {
+        return Ok(elements);
+    };
+    for (control, raw) in profile.controls.iter().zip(raw) {
+        let element = match raw.get("element") {
+            None | Some(Value::Null) => continue,
+            Some(Value::String(element)) => element,
+            Some(_) => {
+                return Err(format!(
+                    "The control \"{}\" has an element that isn't a string.",
+                    control.id
+                ))
+            }
+        };
+        if !GAMEPAD_ELEMENTS.contains(&element.as_str()) {
+            continue;
+        }
+        if control.kind != ControlKind::Button {
+            return Err(format!(
+                "The control \"{}\" names an element, so it must be a button.",
+                control.id
+            ));
+        }
+        if elements.contains_key(element) {
+            return Err(format!("The element \"{element}\" is used twice."));
+        }
+        elements.insert(element.clone(), control.id.clone());
+    }
+    Ok(elements)
 }
 
 fn parse_match(rules: &Map<String, Value>) -> Result<ProfileMatch, String> {
@@ -391,6 +455,13 @@ pub fn matching_profile<'a>(
     profiles: &'a [LoadedProfile],
     device: &DeviceIdentity,
 ) -> Option<&'a LoadedProfile> {
+    best_match(profiles.iter(), device)
+}
+
+fn best_match<'a>(
+    profiles: impl Iterator<Item = &'a LoadedProfile>,
+    device: &DeviceIdentity,
+) -> Option<&'a LoadedProfile> {
     let mut best: Option<(&LoadedProfile, usize)> = None;
     for loaded in profiles {
         let Some(rule) = &loaded.file.match_rule else {
@@ -405,6 +476,135 @@ pub fn matching_profile<'a>(
         }
     }
     best.map(|(loaded, _)| loaded)
+}
+
+/// Why a gamepad uses its profile (DESIGN v2.61 B).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PadProfileSource {
+    /// The person picked it for this controller (`controllerProfiles`).
+    Picked,
+    /// A profile file's match rule holds for the controller; these are the
+    /// rules that held.
+    Matched(ProfileMatch),
+    /// The built-in profile for the kind of controller the adapter saw.
+    BuiltIn,
+}
+
+/// The profile a connected gamepad uses, and how its standard elements
+/// reach that profile's controls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PadProfile {
+    pub profile_id: String,
+    pub source: PadProfileSource,
+    /// The profile file it comes from; `None` for a built-in profile.
+    pub file_name: Option<String>,
+    /// Standard gamepad element → control id on `profile_id`. An element
+    /// that isn't here reaches nothing.
+    pub element_controls: BTreeMap<String, String>,
+}
+
+/// The element map of a built-in gamepad profile (empty for any other id).
+fn built_in_elements(profile_id: &str) -> BTreeMap<String, String> {
+    GAMEPAD_ELEMENTS
+        .iter()
+        .filter_map(|element| {
+            control_for_element(profile_id, element)
+                .map(|control| ((*element).to_owned(), control.to_owned()))
+        })
+        .collect()
+}
+
+/// The profile a connected gamepad uses (DESIGN v2.61 B). In order:
+///
+/// 1. `picked`, the profile the person picked for this controller, when it
+///    is a built-in gamepad profile or a loaded file with element bindings;
+/// 2. the best-matching loaded file ([`matching_profile`]'s rule) among
+///    those with a match and at least one element binding;
+/// 3. `built_in_id`, the adapter's built-in profile for the pad.
+///
+/// A profile turned off in Settings → Plugins (`disabled` holds its
+/// plugin key) is never newly picked or matched, but the one the pad uses
+/// now (`current`) keeps working until it reconnects (DESIGN v2.28 D).
+pub fn pad_profile(
+    built_in_id: &str,
+    device: &DeviceIdentity,
+    profiles: &[LoadedProfile],
+    disabled: &[String],
+    picked: Option<&str>,
+    current: Option<&str>,
+) -> PadProfile {
+    let allowed =
+        |id: &str| current == Some(id) || !disabled.contains(&plugin_key(PluginKind::Profile, id));
+    let attachable = |loaded: &&LoadedProfile| {
+        !loaded.file.element_controls.is_empty() && allowed(&loaded.file.profile.id)
+    };
+    if let Some(picked) = picked.filter(|id| allowed(id)) {
+        if GAMEPAD_PROFILE_IDS.contains(&picked) {
+            return PadProfile {
+                profile_id: picked.to_owned(),
+                source: PadProfileSource::Picked,
+                file_name: None,
+                element_controls: built_in_elements(picked),
+            };
+        }
+        if let Some(loaded) = profiles
+            .iter()
+            .filter(attachable)
+            .find(|loaded| loaded.file.profile.id == picked)
+        {
+            return PadProfile {
+                profile_id: picked.to_owned(),
+                source: PadProfileSource::Picked,
+                file_name: Some(loaded.file_name.clone()),
+                element_controls: loaded.file.element_controls.clone(),
+            };
+        }
+    }
+    if let Some(loaded) = best_match(profiles.iter().filter(attachable), device) {
+        return PadProfile {
+            profile_id: loaded.file.profile.id.clone(),
+            source: PadProfileSource::Matched(loaded.file.match_rule.clone().unwrap_or_default()),
+            file_name: Some(loaded.file_name.clone()),
+            element_controls: loaded.file.element_controls.clone(),
+        };
+    }
+    PadProfile {
+        profile_id: built_in_id.to_owned(),
+        source: PadProfileSource::BuiltIn,
+        file_name: None,
+        element_controls: built_in_elements(built_in_id),
+    }
+}
+
+/// Why a gamepad uses its profile, as Settings → Buttons says it on both
+/// apps: `Matched acme-pad.json by name "8BitDo*"`, `Picked by hand`,
+/// `Built in for this kind of controller`.
+pub fn pad_profile_reason(profile: &PadProfile) -> String {
+    match &profile.source {
+        PadProfileSource::Picked => String::from("Picked by hand"),
+        PadProfileSource::BuiltIn => String::from("Built in for this kind of controller"),
+        PadProfileSource::Matched(rule) => {
+            let mut rules = Vec::new();
+            if let Some(id) = rule.vendor_id {
+                rules.push(format!("vendor ID {id} (0x{id:04X})"));
+            }
+            if let Some(id) = rule.product_id {
+                rules.push(format!("product ID {id} (0x{id:04X})"));
+            }
+            if let Some(category) = &rule.product_category {
+                rules.push(format!("category \"{category}\""));
+            }
+            if let Some(pattern) = &rule.name_pattern {
+                rules.push(format!("name \"{pattern}\""));
+            }
+            let file = profile.file_name.as_deref().unwrap_or("a profile file");
+            match rules.split_last() {
+                None => format!("Matched {file}"),
+                Some((last, [])) => format!("Matched {file} by {last}"),
+                Some((last, rest)) => format!("Matched {file} by {} and {last}", rest.join(", ")),
+            }
+        }
+    }
 }
 
 /// The published JSON schema (draft 2020-12) for format 1, built from the
@@ -464,7 +664,11 @@ pub fn json_schema() -> Value {
                         },
                         "kind": { "enum": kinds },
                         "displayName": { "type": "string" },
-                        "symbolName": { "type": "string" }
+                        "symbolName": { "type": "string" },
+                        "element": {
+                            "description": "The standard gamepad element this button is, so a gamepad that uses this profile reaches it (DESIGN v2.61). A name this PowerUp doesn't know is read past; each element may be named once, on a button.",
+                            "enum": GAMEPAD_ELEMENTS
+                        }
                     }
                 }
             },

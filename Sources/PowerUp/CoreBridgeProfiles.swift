@@ -20,6 +20,9 @@ struct ProfileFile: Equatable {
     var match: ProfileMatch?
     /// The reserved report object's JSON text, kept and never interpreted.
     var reportJSON: String?
+    /// The controls bound to a standard gamepad element (DESIGN v2.61 A):
+    /// element name → control id. Only a file with one fits a gamepad.
+    var elementControls: [String: String] = [:]
 }
 
 /// A profile the loader kept, and a file it skipped.
@@ -36,11 +39,44 @@ struct ProfileProblem: Equatable, Identifiable {
 }
 
 /// What the platform knows about a connected device, for the match rule.
+/// GameController gives a pad's product category and vendor name, never
+/// its vendor or product id, so an id rule can't hold on macOS.
 struct DeviceIdentity: Equatable {
     var vendorID: Int64?
     var productID: Int64?
     var productCategory: String?
     var name: String
+}
+
+/// The profile a connected gamepad uses and why (DESIGN v2.61 B), from the
+/// core's `profile_file::pad_profile`.
+struct PadProfile: Equatable {
+    enum Source: String, Equatable {
+        case picked, matched, builtIn
+    }
+    var profileID: String
+    var source: Source
+    /// The profile file it comes from; nil for a built-in profile.
+    var fileName: String?
+    /// The sentence Settings → Buttons shows: "Matched acme.json by name
+    /// "8BitDo*"", "Picked by hand", "Built in for this kind of controller".
+    var reason: String
+    /// Standard gamepad element → control id on `profileID`; an element
+    /// that isn't here reaches nothing.
+    var elementControls: [String: String]
+
+    /// A built-in profile as today's rule gives it, worked out here: what a
+    /// pad gets when the core can't answer.
+    static func builtIn(_ profileID: String) -> PadProfile {
+        var elements: [String: String] = [:]
+        for element in ControllerService.elementNames {
+            if let control = CoreBridge.control(forElement: element, profileID: profileID) {
+                elements[element] = control
+            }
+        }
+        return PadProfile(profileID: profileID, source: .builtIn, fileName: nil,
+                          reason: "Built in for this kind of controller", elementControls: elements)
+    }
 }
 
 extension CoreBridge {
@@ -81,6 +117,33 @@ extension CoreBridge {
     }
 }
 
+extension CoreBridge {
+    /// The profile a connected gamepad uses (`profile_file::pad_profile`):
+    /// the pick for this controller, else the best-matching file with
+    /// element bindings, else `builtInID`. A profile off in `disabled` is
+    /// never newly chosen, but `current` keeps working. When the core
+    /// fails, the built-in profile.
+    static func padProfile(builtInID: String, device: DeviceIdentity, profiles: [LoadedProfile],
+                           disabled: [String], picked: String?, current: String?) -> PadProfile {
+        call("padProfile", fallback: PadProfile.builtIn(builtInID)) {
+            let resolved = try PowerUpCore.padProfile(
+                builtInId: builtInID,
+                device: CoreDeviceIdentity(vendorId: device.vendorID, productId: device.productID,
+                                           productCategory: device.productCategory, name: device.name),
+                candidates: profiles.map {
+                    CorePadCandidate(fileName: $0.fileName, profileId: $0.file.profile.id,
+                                     matchRule: $0.file.match.map(CoreProfileMatch.init),
+                                     elementControls: $0.file.elementControls)
+                },
+                disabled: disabled, picked: picked, current: current)
+            return PadProfile(profileID: resolved.profileId,
+                              source: PadProfile.Source(rawValue: resolved.source) ?? .builtIn,
+                              fileName: resolved.fileName, reason: resolved.reason,
+                              elementControls: resolved.elementControls)
+        }
+    }
+}
+
 struct ProfileFileError: Error, Equatable {
     var message: String
 }
@@ -91,7 +154,8 @@ extension ProfileFile {
         self.init(profile: DeviceProfile(core.profile),
                   defaultMapping: core.defaultMapping.mapValues(Action.init),
                   match: core.matchRule.map(ProfileMatch.init),
-                  reportJSON: core.reportJson)
+                  reportJSON: core.reportJson,
+                  elementControls: core.elementControls)
     }
 }
 

@@ -275,6 +275,10 @@ struct AppConfig: Equatable {
     var audioInputUID: String?            // STT microphone device UID; nil = system default
     var audioOutputUID: String?           // TTS output device UID; nil = system default
     var controllerDeviceID: String?       // Controller slot pin; nil = Automatic (DESIGN v2.7 B)
+    /// The profile picked by hand for a controller, by its controller
+    /// device id (the id `controllerDeviceID` stores); a controller not
+    /// here is Automatic (DESIGN v2.61 C). Written only when not empty.
+    var controllerProfiles: [String: String] = [:]
     var hapticsEnabled: Bool              // default true
     var lightEnabled: Bool                // default true
     /// F13–F24 from any keyboard, pedal or macropad, beside the Controller
@@ -363,12 +367,22 @@ struct AppConfig: Equatable {
         return AppConfig.defaultMapping(forProfile: profileID) ?? [:]
     }
 
+    /// `effectiveMapping(forProfile:)` for a profile that brings its own
+    /// layout (a profile file's `defaultMapping`, DESIGN v2.61 D): the
+    /// whole stored mapping, else the whole `fallback`; never a mix, as the
+    /// Windows and Linux app's `effective_mapping_with` (v2.60 D).
+    func effectiveMapping(forProfile profileID: String, fallback: DeviceMapping?) -> DeviceMapping {
+        guard let fallback else { return effectiveMapping(forProfile: profileID) }
+        return deviceMappings[profileID] ?? fallback
+    }
+
     /// Binds one control of one profile. The first edit of a profile that had
     /// nothing stored saves its whole effective mapping first, so the other
     /// controls keep the layout they showed instead of becoming unbound.
+    /// `fallback` is a profile file's default layout, which seeds that edit.
     mutating func setAction(_ action: Action, onProfile profileID: String,
-                            control controlID: String) {
-        var mapping = effectiveMapping(forProfile: profileID)
+                            control controlID: String, fallback: DeviceMapping? = nil) {
+        var mapping = effectiveMapping(forProfile: profileID, fallback: fallback)
         mapping[controlID] = action
         deviceMappings[profileID] = mapping
     }

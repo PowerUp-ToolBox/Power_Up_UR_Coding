@@ -34,6 +34,12 @@ struct MappingView: View {
         profile.id == DeviceProfile.keyboardID ? profile.controls.filter(\.isReachableOnMac) : profile.controls
     }
 
+    /// A profile file's default layout, which its controls show and keep
+    /// until one is stored (DESIGN v2.61 D); nil for any other profile.
+    private var fileDefault: DeviceMapping? {
+        appState.profileLibrary.profile(id: profile.id)?.file.defaultMapping
+    }
+
     /// The profile's picture; nil for a registered device, so it gets the list.
     private var picture: ProfilePicture? {
         ProfilePicture.builtIn(forProfileID: profile.id)
@@ -87,6 +93,8 @@ struct MappingView: View {
             .padding(12)
             .background(SettingsPalette.background)
 
+            controllerProfileStrip
+
             testStrip
 
             if editor.mode == .picture, let picture {
@@ -95,6 +103,7 @@ struct MappingView: View {
                 List {
                     ForEach(shownControls) { control in
                         MappingRow(control: control, profileID: profile.id, configStore: configStore,
+                                   fallback: fileDefault,
                                    canAcceptInput: appState.canAcceptInput, sendNow: sendNow,
                                    testing: isTesting, isHeld: isTestHeld(control.id),
                                    ownsHold: ownsTestHold(control.id))
@@ -132,6 +141,52 @@ struct MappingView: View {
         .background(WindowVisibilityObserver { visible in
             if !visible { appState.setButtonsTestMode(false) }
         })
+    }
+
+    // MARK: Profile for this controller (DESIGN v2.61)
+
+    /// The menu's name for a profile: its tab title, else its own name.
+    private func profileName(_ id: String) -> String {
+        Self.tabs.first { $0.id == id }?.title ?? DeviceProfile.shown(forProfileID: id).displayName
+    }
+
+    /// Which profile the GameController pad in the slot uses and why, and
+    /// the menu that picks one by hand for that controller; hidden for an
+    /// empty slot and for a registered device.
+    @ViewBuilder
+    private var controllerProfileStrip: some View {
+        if let pad = controller.active, let padProfile = controller.activeProfile,
+           let line = ViewLogic.controllerProfileLine(padProfile, profileName: profileName(padProfile.profileID)) {
+            let choices = ViewLogic.controllerProfileChoices(files: appState.profileLibrary.profiles,
+                                                             inUse: padProfile.profileID,
+                                                             config: configStore.config)
+            let picked = configStore.config.controllerProfiles[pad.id]
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Spacer(minLength: 0)
+                Picker("Profile for this controller", selection: Binding(
+                    get: { picked ?? "" },
+                    set: { appState.setControllerProfile($0.isEmpty ? nil : $0, forController: pad.id) }
+                )) {
+                    Text("Automatic").tag("")
+                    if let picked, !choices.contains(picked) {
+                        Text("\(picked) — not available, so Automatic").tag(picked)
+                    }
+                    ForEach(choices, id: \.self) { id in
+                        Text(profileName(id)).tag(id)
+                    }
+                }
+                .controlSize(.small)
+                .frame(maxWidth: 320)
+                .help("Automatic uses a profile file that matches this controller, else the built-in profile for its kind.")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(SettingsPalette.background)
+        }
     }
 
     // MARK: Test mode (DESIGN v2.55)
@@ -197,7 +252,7 @@ struct MappingView: View {
 
     /// The picture beside the selected control's name and editor.
     private func pictureEditor(_ picture: ProfilePicture, selectedID: String?) -> some View {
-        let mapping = configStore.config.effectiveMapping(forProfile: profile.id)
+        let mapping = configStore.config.effectiveMapping(forProfile: profile.id, fallback: fileDefault)
         return ScrollView {
             HStack(alignment: .top, spacing: 16) {
                 DevicePictureView(picture: picture, controls: shownControls, selectedID: selectedID,
@@ -217,6 +272,7 @@ struct MappingView: View {
                                 .font(.headline)
                         }
                         ControlActionEditor(control: control, profileID: profile.id, configStore: configStore,
+                                            fallback: fileDefault,
                                             canAcceptInput: appState.canAcceptInput, sendNow: sendNow,
                                             testing: isTesting)
                     }
@@ -250,6 +306,8 @@ private struct MappingRow: View {
     let control: ControlDescriptor
     let profileID: String
     @ObservedObject var configStore: ConfigStore
+    /// A profile file's default layout (DESIGN v2.61 D).
+    var fallback: DeviceMapping?
     let canAcceptInput: Bool
     let sendNow: (String) -> Void
     /// Test mode is on: Send now is off (DESIGN v2.55).
@@ -261,6 +319,7 @@ private struct MappingRow: View {
 
     var body: some View {
         ControlActionEditor(control: control, profileID: profileID, configStore: configStore,
+                            fallback: fallback,
                             canAcceptInput: canAcceptInput, sendNow: sendNow, testing: testing,
                             promptIndent: 40) {
             Image(systemName: Theme.symbol(for: control, profileID: profileID))
@@ -298,6 +357,9 @@ private struct ControlActionEditor<Header: View>: View {
     let control: ControlDescriptor
     let profileID: String
     @ObservedObject var configStore: ConfigStore
+    /// A profile file's default layout: shown until a mapping is stored,
+    /// and the seed of the first edit (DESIGN v2.61 D).
+    var fallback: DeviceMapping?
     let canAcceptInput: Bool
     let sendNow: (String) -> Void
     /// Test mode is on: it says nothing is sent, so Send now is off.
@@ -307,8 +369,8 @@ private struct ControlActionEditor<Header: View>: View {
 
     private var actionBinding: Binding<Action> {
         Binding(
-            get: { configStore.config.effectiveMapping(forProfile: profileID)[control.id] ?? .none },
-            set: { configStore.config.setAction($0, onProfile: profileID, control: control.id) }
+            get: { configStore.config.effectiveMapping(forProfile: profileID, fallback: fallback)[control.id] ?? .none },
+            set: { configStore.config.setAction($0, onProfile: profileID, control: control.id, fallback: fallback) }
         )
     }
 
@@ -414,8 +476,9 @@ private struct ControlActionEditor<Header: View>: View {
 
 extension ControlActionEditor where Header == EmptyView {
     init(control: ControlDescriptor, profileID: String, configStore: ConfigStore,
+         fallback: DeviceMapping? = nil,
          canAcceptInput: Bool, sendNow: @escaping (String) -> Void, testing: Bool = false) {
-        self.init(control: control, profileID: profileID, configStore: configStore,
+        self.init(control: control, profileID: profileID, configStore: configStore, fallback: fallback,
                   canAcceptInput: canAcceptInput, sendNow: sendNow, testing: testing,
                   header: { EmptyView() })
     }

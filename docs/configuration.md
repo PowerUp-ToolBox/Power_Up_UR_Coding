@@ -45,6 +45,16 @@ connected in). An id that matches no connected controller leaves the
 Controller slot empty until that controller connects; delete the key, or
 pick **Automatic**, to go back to the default. An empty string is read as absent.
 
+`controllerProfiles` holds the profile you picked by hand for a
+controller in **Settings → Buttons → Profile for this controller**, by the
+controller's id (the same id `controllerDeviceID` stores), for example
+`{"Gamepad/8BitDo Pro 2": "acme-pad"}`. A controller not listed is
+**Automatic**: a matching [profile file](profiles.md#which-profile-a-controller-uses),
+else its built-in profile. A pick of a profile that isn't loaded, is turned
+off, or doesn't fit a gamepad is read as Automatic. The keys are sorted, and
+the object is written only when it isn't empty; one that holds anything but
+strings is read as empty, which leaves every controller on Automatic.
+
 `keyboardKeysEnabled` turns on the [F13–F20 pedal and macro keys](controls.md#foot-pedals-and-macro-pads-f13f20).
 It is `false` by default and written only when it is `true`. The keys'
 mappings live under `deviceMappings.keyboard`.

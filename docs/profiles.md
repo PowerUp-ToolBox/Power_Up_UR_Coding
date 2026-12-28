@@ -24,9 +24,10 @@ OS. Files are read in name order.
 
 In the Windows and Linux app each file profile also gets its own tab in
 **Settings → Buttons**, showing its `defaultMapping` until you change it.
-**Reset to Defaults** brings the file's layout back. As on macOS, a file
-profile doesn't attach to a connected device yet, so its layout isn't
-pressed by anything for now.
+**Reset to Defaults** brings the file's layout back. On macOS a file
+profile gets a tab while a controller uses it. A file attaches to a
+gamepad when its `match` holds and its controls name their `element`s; see
+[Which profile a controller uses](#which-profile-a-controller-uses).
 
 If a file doesn't load, PowerUp skips it and lists it by name in
 **Settings → Plugins** with the reason. The other files still load. A profile whose id is already taken is
@@ -62,7 +63,7 @@ also skipped:
 | `formatVersion` | yes | The number `1`. A file made for a newer PowerUp says so instead of half-loading. |
 | `id` | yes | 1–64 lowercase letters, digits and dashes, starting and ending with a letter or digit. Your mappings are stored under it. |
 | `displayName` | yes | The name PowerUp shows. |
-| `controls` | yes | At least one control: `id` (no spaces or `/`, unique in the file), `kind` (`button`, `axis` or `key`), `displayName`, and `symbolName` (an SF Symbol name on macOS). |
+| `controls` | yes | At least one control: `id` (no spaces or `/`, unique in the file), `kind` (`button`, `axis` or `key`), `displayName`, and `symbolName` (an SF Symbol name on macOS). A button may also name its `element`; see below. |
 | `defaultMapping` | no | Control id to action, in the same shape `config.json` uses. It is used until you change the mapping in Settings. Every key must be one of the file's controls. An action this PowerUp doesn't know drops only that one binding. |
 | `match` | no | How to recognise the hardware. Every rule you give must hold. See the rules table below. |
 | `report` | no | Reserved for a raw HID report layout. It is kept and ignored by this version. |
@@ -83,6 +84,79 @@ macOS doesn't give PowerUp a gamepad's vendor id.
 
 Keys PowerUp doesn't know are skipped, so a file written for a newer
 version still loads.
+
+### Element bindings
+
+A gamepad tells PowerUp which of its standard buttons was pressed, by
+position. For a file to drive a gamepad, each control it wants reached
+names that button in its `element` key:
+
+```json
+{
+  "formatVersion": 1,
+  "id": "acme-pad",
+  "displayName": "Acme Pad",
+  "controls": [
+    { "id": "jump", "kind": "button", "displayName": "Jump", "symbolName": "j.circle", "element": "south" },
+    { "id": "dash", "kind": "button", "displayName": "Dash", "symbolName": "d.circle", "element": "east" }
+  ],
+  "defaultMapping": { "jump": { "pushToTalk": {} } },
+  "match": { "namePattern": "8BitDo*" }
+}
+```
+
+| Element | The button |
+|---|---|
+| `south`, `east`, `west`, `north` | The four face buttons by position (✕ ○ □ △ on a DualSense, A B X Y on an Xbox pad). |
+| `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right` | The D-pad. |
+| `left-shoulder`, `right-shoulder` | L1/R1, LB/RB. |
+| `left-trigger`, `right-trigger` | L2/R2, LT/RT, pressed past the threshold. |
+| `left-stick`, `right-stick` | The stick clicks. |
+| `back` | The small button left of centre (Create, View, Select). |
+| `start` | The small button right of centre (Options, Menu, Start). |
+| `guide` | The logo button (PS, Xbox, Home). |
+| `touchpad` | The DualSense touchpad click. |
+
+- Only a `button` can name an element, and each element only once.
+- A control without an element is still listed in Settings → Buttons, but
+  no gamepad button reaches it.
+- An element name this PowerUp doesn't know is skipped, so a file written
+  for a newer version still loads.
+- Older versions of PowerUp read the file and ignore `element`, so the file
+  just doesn't attach to a gamepad there.
+
+## Which profile a controller uses
+
+When a gamepad connects, PowerUp picks its profile in this order:
+
+1. **The profile you picked by hand** for that controller, in **Settings →
+   Buttons → Profile for this controller**. Automatic is the default.
+2. **The best-matching profile file**: of the files whose `match` holds and
+   that have at least one element binding, the one with the most rules,
+   and of equals the first in name order.
+3. **The built-in profile** for the kind of controller: DualSense, Xbox
+   controller, or another gamepad.
+
+Settings → Buttons says which profile the controller in use has and why,
+for example "Uses: Acme Pad — Matched acme-pad.json by name "8BitDo*"",
+"Picked by hand" or "Built in for this kind of controller".
+
+- **Files without element bindings never attach to a gamepad**, so a
+  pedal's file can't take over your controller.
+- **A profile you turn off** in Settings → Plugins isn't given to a
+  controller that connects after that, and can't be picked. A controller
+  already using it keeps it until it reconnects.
+- **What each system reports.** macOS reports a gamepad's product category
+  and name, but no vendor or product id, so a `vendorID` or `productID`
+  rule never holds there. Linux reports both ids and the name. On Windows,
+  PowerUp drives DualSense pads (with their ids) and Xbox pads through
+  XInput (name only, "Xbox Controller"), so an id rule can only match a
+  DualSense there.
+- **A pick follows the controller's id**, as the Controller pin does. Two
+  identical controllers are told apart by the order they connected in, so
+  after you reconnect them the other way round, a pick can move to the
+  other one.
+- A file that matches a DualSense keeps its light bar and rumble.
 
 ## Registered devices
 

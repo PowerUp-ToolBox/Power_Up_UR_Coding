@@ -402,6 +402,7 @@ final class AppState: ObservableObject {
         if sideEffects.contains(.scanProfiles) {
             self.profileLibrary.rescan()
         }
+        syncControllerProfiles()
         syncControllerSlot()
         syncKeySources()
         if sideEffects.contains(.startController) {
@@ -451,6 +452,17 @@ final class AppState: ObservableObject {
     // MARK: - Wiring
 
     private func wireController() {
+        // Which profile each pad uses (DESIGN v2.61): its pick, else the
+        // best-matching profile file, else its built-in profile; the rule
+        // is the core's, so the Windows and Linux app says the same.
+        controller.profileResolver = { [weak self] padID, identity, builtInID, current in
+            guard let self else { return PadProfile.builtIn(builtInID) }
+            let config = self.configStore.config
+            return CoreBridge.padProfile(builtInID: builtInID, device: identity,
+                                         profiles: self.profileLibrary.profiles,
+                                         disabled: config.disabledPlugins,
+                                         picked: config.controllerProfiles[padID], current: current)
+        }
         controller.onControlDown = { [weak self] control in
             self?.handleControlDown(control)
         }
@@ -716,6 +728,7 @@ final class AppState: ObservableObject {
             claude.objectWillChange,
             speech.objectWillChange,
             configStore.objectWillChange,
+            profileLibrary.objectWillChange,
             remote.objectWillChange,
             listener.objectWillChange,
             audioDevices.objectWillChange
@@ -893,7 +906,9 @@ final class AppState: ObservableObject {
 
     /// The action of a control of the controller in the slot: the stored
     /// mapping, or for a registered device's control with none stored, the
-    /// default layout its profile brought (DESIGN v2.26).
+    /// default layout its profile brought (DESIGN v2.26); for a pad on a
+    /// profile file, the whole stored mapping else the file's default
+    /// layout, the rule the Buttons editor shows (DESIGN v2.61 D).
     private func activeAction(for control: String) -> Action {
         let profileID = activeProfileID
         if let connection = controller.activeRegisteredConnection,
@@ -901,7 +916,33 @@ final class AppState: ObservableObject {
             return configStore.config.deviceMappings[profileID]?[control]
                 ?? file.defaultMapping[control] ?? .none
         }
+        if let file = profileLibrary.profile(id: profileID) {
+            return configStore.config.effectiveMapping(forProfile: profileID,
+                                                       fallback: file.file.defaultMapping)[control] ?? .none
+        }
         return configStore.config.action(onProfile: profileID, control: control)
+    }
+
+    /// Settings → Buttons' Profile for this controller (DESIGN v2.61 F):
+    /// the profile picked by hand for the controller with this id, or nil
+    /// for Automatic. It is saved under the controller's id, so it follows
+    /// the controller across a reconnect, and applies at once.
+    func setControllerProfile(_ profileID: String?, forController controllerID: String) {
+        configStore.config.controllerProfiles[controllerID] = profileID
+        syncControllerProfiles()
+    }
+
+    /// The profile files' profiles are named in the window as registered
+    /// devices' are (`DeviceProfile.shown(forProfileID:)`), and each pad's
+    /// profile is worked out again: after a Rescan, a Plugins toggle or a
+    /// pick (DESIGN v2.61 D). A no-op when nothing changed.
+    private func syncControllerProfiles() {
+        // A connected registered device with the same id keeps its own.
+        for loaded in profileLibrary.profiles
+        where !registeredDevices.values.contains(where: { $0.profile.id == loaded.id }) {
+            DeviceProfile.registered[loaded.id] = loaded.file.profile
+        }
+        controller.reapplyProfiles()
     }
 
     /// The profile of the controller in the slot (the DualSense when empty).
@@ -1933,6 +1974,7 @@ final class AppState: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.statusUpdateScheduled = false
+            self.syncControllerProfiles()
             self.syncControllerSlot()
             self.syncKeySources()
             self.syncSpeechConfiguration()

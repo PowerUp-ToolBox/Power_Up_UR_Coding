@@ -36,7 +36,7 @@ final class CoreConfigBridgeTests: XCTestCase {
             ttsRate: fresh.ttsRate, ttsVoiceId: nil, maxSpokenChars: fresh.maxSpokenChars,
             speakSummaries: fresh.speakSummaries, summaryModel: fresh.summaryModel,
             localeId: fresh.localeId, onDeviceRecognition: fresh.onDeviceRecognition,
-            audioInputUid: nil, audioOutputUid: nil, controllerDeviceId: nil,
+            audioInputUid: nil, audioOutputUid: nil, controllerDeviceId: nil, controllerProfiles: [:],
             hapticsEnabled: fresh.hapticsEnabled, lightEnabled: fresh.lightEnabled,
             keyboardKeysEnabled: fresh.keyboardKeysEnabled, mediaKeysEnabled: fresh.mediaKeysEnabled,
             effort: fresh.effort, modelCycle: fresh.modelCycle, harnessKind: fresh.harnessKind,

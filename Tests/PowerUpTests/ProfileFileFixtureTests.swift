@@ -1,9 +1,10 @@
 import XCTest
 @testable import PowerUp
 
-/// Plays `Tests/Fixtures/device/profile-file.json`, `profile-load.json` and
-/// `profile-match.json` (DESIGN v2.24) through the bridge; the Rust core
-/// plays the same files (`rust/powerup-core/tests/profile_file.rs`).
+/// Plays `Tests/Fixtures/device/profile-file.json`, `profile-load.json`,
+/// `profile-match.json` and `pad-profile.json` (DESIGN v2.24, v2.61)
+/// through the bridge; the Rust core plays the same files
+/// (`rust/powerup-core/tests/profile_file.rs`).
 final class ProfileFileFixtureTests: XCTestCase {
 
     private static let area = "device"
@@ -22,9 +23,20 @@ final class ProfileFileFixtureTests: XCTestCase {
         let report: JSONValue = try file.reportJSON.map {
             try JSONDecoder().decode(JSONValue.self, from: Data($0.utf8))
         } ?? .null
+        // Each element binding is written back on its control.
+        var profile = try JSONValue(encoding: file.profile)
+        if case .object(var fields) = profile, case .array(let controls)? = fields["controls"] {
+            fields["controls"] = .array(controls.map { control in
+                guard case .object(var object) = control, let id = control["id"]?.stringValue,
+                      let element = file.elementControls.first(where: { $0.value == id })?.key else { return control }
+                object["element"] = .string(element)
+                return .object(object)
+            })
+            profile = .object(fields)
+        }
         return .object([
             "formatVersion": .integer(1),
-            "profile": try JSONValue(encoding: file.profile),
+            "profile": profile,
             "defaultMapping": .object(try file.defaultMapping.mapValues { action in
                 try JSONDecoder().decode(JSONValue.self, from: Data((CoreBridge.wireJSON(of: action) ?? "null").utf8))
             }),
@@ -112,6 +124,71 @@ final class ProfileFileFixtureTests: XCTestCase {
             let actual: JSONValue = CoreBridge.matchingProfileID(profiles, device: identity).map { .string($0) } ?? .null
             if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
                 XCTFail(failure)
+            }
+        }
+    }
+}
+
+extension ProfileFileFixtureTests {
+
+    private struct PadInput: Decodable {
+        struct Candidate: Decodable {
+            let file: String
+            let id: String
+            let match: JSONValue
+            let elements: [String: String]
+        }
+        let builtIn: String
+        let device: JSONValue
+        let profiles: [Candidate]
+        let disabled: [String]
+        let picked: String?
+        let current: String?
+    }
+
+    func testPadProfileTable() throws {
+        let fileName = "pad-profile.json"
+        let table = try TextSafetyFixtures.load(fileName, area: "device", input: PadInput.self, expected: JSONValue.self)
+        TextSafetyFixtures.assertWellFormed(table, fileName)
+        func integer(_ value: JSONValue?) -> Int64? {
+            if case .integer(let n)? = value { return n }
+            return nil
+        }
+        for fixtureCase in table.cases {
+            let input = fixtureCase.input
+            let profiles = input.profiles.map { candidate -> LoadedProfile in
+                var match: ProfileMatch?
+                if case .object = candidate.match {
+                    match = ProfileMatch(vendorID: integer(candidate.match["vendorID"]),
+                                         productID: integer(candidate.match["productID"]),
+                                         productCategory: candidate.match["productCategory"]?.stringValue,
+                                         namePattern: candidate.match["namePattern"]?.stringValue)
+                }
+                return LoadedProfile(fileName: candidate.file, file: ProfileFile(
+                    profile: DeviceProfile(id: candidate.id, displayName: "", controls: []),
+                    defaultMapping: [:], match: match, reportJSON: nil, elementControls: candidate.elements))
+            }
+            let identity = DeviceIdentity(vendorID: integer(input.device["vendorID"]),
+                                          productID: integer(input.device["productID"]),
+                                          productCategory: input.device["productCategory"]?.stringValue,
+                                          name: input.device["name"]?.stringValue ?? "")
+            let resolved = CoreBridge.padProfile(builtInID: input.builtIn, device: identity, profiles: profiles,
+                                                 disabled: input.disabled, picked: input.picked,
+                                                 current: input.current)
+            let actual: JSONValue = .object([
+                "profile": .string(resolved.profileID),
+                "source": .string(resolved.source.rawValue),
+                "file": resolved.fileName.map(JSONValue.string) ?? .null,
+                "reason": .string(resolved.reason),
+            ])
+            if let failure = TextSafetyFixtures.mismatch(in: fileName, fixtureCase, actual: actual) {
+                XCTFail(failure)
+            }
+            if let file = input.profiles.first(where: { $0.file == resolved.fileName }) {
+                XCTAssertEqual(resolved.elementControls, file.elements, fixtureCase.name)
+            } else {
+                XCTAssertEqual(resolved.elementControls, PadProfile.builtIn(resolved.profileID).elementControls,
+                               fixtureCase.name)
             }
         }
     }

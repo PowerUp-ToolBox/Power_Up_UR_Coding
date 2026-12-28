@@ -64,6 +64,7 @@ mod imp {
     };
     use powerup_core::platform::{ConnectedDevice, ControllerEvent, ControllerHost};
     use powerup_core::profile::DUALSENSE_PROFILE_ID;
+    use powerup_core::profile_file::DeviceIdentity;
     use powerup_core::slots::connection_identity;
 
     use crate::evdev::{
@@ -425,6 +426,12 @@ mod imp {
                         id: String::new(),
                         profile_id: DUALSENSE_PROFILE_ID.to_owned(),
                         display_name: String::new(),
+                        identity: DeviceIdentity {
+                            vendor_id: Some(i64::from(ids.vendor)),
+                            product_id: Some(i64::from(ids.product)),
+                            product_category: None,
+                            name: name.clone(),
+                        },
                     },
                     path: node,
                     hid_parent: hid_parent(&class_dir),
@@ -460,10 +467,10 @@ mod imp {
                 if through_hidraw {
                     continue;
                 }
-                let hex = |file: &str| {
-                    u16::from_str_radix(read_text(&device.join(file)).trim(), 16).unwrap_or(0)
-                };
-                let (vendor, product) = (hex("id/vendor"), hex("id/product"));
+                let hex =
+                    |file: &str| u16::from_str_radix(read_text(&device.join(file)).trim(), 16).ok();
+                let (vendor_id, product_id) = (hex("id/vendor"), hex("id/product"));
+                let (vendor, product) = (vendor_id.unwrap_or(0), product_id.unwrap_or(0));
                 let profile = profile_for(vendor, product);
                 let reader = match File::open(&node) {
                     Ok(file) => file,
@@ -487,6 +494,13 @@ mod imp {
                     self.sender.clone(),
                 );
                 let shown = read_text(&device.join("name")).trim().to_owned();
+                // What a profile file's match rule sees (DESIGN v2.61 E).
+                let identity = DeviceIdentity {
+                    vendor_id: vendor_id.map(i64::from),
+                    product_id: product_id.map(i64::from),
+                    product_category: None,
+                    name: shown.clone(),
+                };
                 let kind = match Layout::for_profile(profile) {
                     Layout::DualSense => "DualSense",
                     Layout::Xbox => "Xbox",
@@ -502,6 +516,7 @@ mod imp {
                         id: String::new(),
                         profile_id: profile.to_owned(),
                         display_name: String::new(),
+                        identity,
                     },
                     path: node,
                     hid_parent: parent,
