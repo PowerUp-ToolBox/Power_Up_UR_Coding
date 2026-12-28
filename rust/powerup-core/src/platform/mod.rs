@@ -6,6 +6,7 @@
 //! tests never touch hardware; [`drive`] holds the core rules that run on
 //! top of them.
 
+pub mod acp_driver;
 pub mod claude_driver;
 pub mod drive;
 pub mod gamepad;
@@ -229,6 +230,11 @@ pub struct ProcessSpec {
     pub program: PathBuf,
     pub arguments: Vec<String>,
     pub working_directory: Option<PathBuf>,
+    /// Taken out of the inherited environment before `environment` is
+    /// applied (DESIGN v2.67 A): the ACP agent's Claude-nesting markers
+    /// (HK-127). On Windows a name matches in any casing, as Windows
+    /// compares names (`std`'s `env_remove` does so there).
+    pub remove_environment: Vec<String>,
     /// Added to the inherited environment.
     pub environment: Vec<(String, String)>,
     /// Start it through the command interpreter (Windows npm shims).
@@ -254,6 +260,18 @@ pub enum ProcessEvent {
     },
 }
 
+impl ProcessEvent {
+    /// The process it is about, so a runtime with two drivers on one host
+    /// hands it to the one that owns that process (DESIGN v2.67 F).
+    pub fn process(&self) -> ProcessId {
+        match self {
+            ProcessEvent::Stdout { process, .. }
+            | ProcessEvent::Stderr { process, .. }
+            | ProcessEvent::Exited { process, .. } => *process,
+        }
+    }
+}
+
 /// The harness's subprocess (macOS: `Process` with pipes). Stdout and
 /// stderr are drained at once so neither fills; a write to a child that
 /// is gone is an error, never a signal (no SIGPIPE).
@@ -266,6 +284,9 @@ pub trait ProcessHost {
     /// Closes the child's stdin, so a CLI reading it sees the end.
     fn close_stdin(&mut self, process: ProcessId);
     fn terminate(&mut self, process: ProcessId);
+    /// What every process of this host did since the last call. A poll
+    /// drains them all: two drivers sharing one host must poll it once and
+    /// hand each event to the driver that owns its process (HK-445).
     fn poll(&mut self) -> Vec<ProcessEvent>;
 }
 

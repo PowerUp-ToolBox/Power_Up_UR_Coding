@@ -13,6 +13,9 @@
 //!   its last lines always come first.
 //! - Rust ignores SIGPIPE, so a write to a gone child is an error, never a
 //!   signal.
+//! - A spec's `remove_environment` names leave the inherited environment
+//!   before its `environment` is added (DESIGN v2.67 A); on Windows `std`
+//!   matches them in any casing.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -21,6 +24,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use powerup_core::platform::acp_driver::{platform_extras, AgentEnvironment};
 use powerup_core::platform::resolve::{program_candidates, SearchEnvironment};
 use powerup_core::platform::{
     PlatformError, PlatformResult, ProcessEvent, ProcessHost, ProcessId, ProcessSpec,
@@ -76,7 +80,27 @@ pub fn current_environment() -> SearchEnvironment {
     }
 }
 
-fn runnable(path: &Path) -> bool {
+/// What this process's ACP agents' environment is built from (DESIGN
+/// v2.67 B): the names it inherited, its PATH, its home folder and the
+/// platform's install folders.
+pub fn current_agent_environment() -> AgentEnvironment {
+    let windows = cfg!(windows);
+    let home = std::env::var_os(if windows { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    AgentEnvironment {
+        inherited_names: std::env::vars_os()
+            .filter_map(|(name, _)| name.into_string().ok())
+            .collect(),
+        path: std::env::var("PATH").ok(),
+        extras: platform_extras(home.as_deref(), appdata.as_deref(), windows),
+        home,
+        windows,
+    }
+}
+
+/// Whether `path` is a file this host could run: on Unix it must also be
+/// executable.
+pub fn runnable(path: &Path) -> bool {
     if !path.is_file() {
         return false;
     }
@@ -148,6 +172,11 @@ impl ProcessHost for StdProcesses {
 
     fn spawn(&mut self, spec: &ProcessSpec) -> PlatformResult<ProcessId> {
         let mut command = Command::new(&spec.program);
+        // Removed first, then added (DESIGN v2.67 A). `std` compares names
+        // without case on Windows, so `ClaudeCode` goes with `CLAUDECODE`.
+        for name in &spec.remove_environment {
+            command.env_remove(name);
+        }
         command
             .args(&spec.arguments)
             .envs(spec.environment.iter().map(|(name, value)| (name, value)))

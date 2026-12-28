@@ -128,12 +128,54 @@ export function costChip({ reportsCostUSD, totalCostUSD, totalTokens }) {
   return { label: tokenString(totalTokens), help: "Tokens this session — this harness doesn't report dollar cost" };
 }
 
-const ACP_AGENT_NAMES = {
+/** The ACP agents' names, as the core's `acp_agent_display_name` gives
+ * them, in the core's `ACP_AGENTS` order. */
+export const ACP_AGENT_NAMES = {
   opencode: 'opencode',
   claudeBridge: 'Claude Code (ACP bridge)',
   codexBridge: 'Codex (ACP bridge)',
   custom: 'Custom command',
 };
+
+/** Settings → General → Harness's note while an ACP agent is chosen
+ * (macOS SettingsView's words). */
+export const ACP_HARNESS_NOTE = "ACP (Agent Client Protocol) drives other coding agents with the same controller and voice. Notes: Model and Model Cycle must use the agent's own model ids (e.g. openai/gpt-5.3-chat-latest, or leave Default), the effort setting doesn't apply, and cost isn't reported. Switching takes effect with your next message.";
+
+/** The custom command field's placeholder (macOS). */
+export const ACP_CUSTOM_PLACEHOLDER = '/path/to/agent acp';
+
+/** Whether a harness plugin is on: a row Settings → Plugins doesn't list
+ * (no inventory yet) counts as on. */
+function harnessOn(plugins, id) {
+  const row = (plugins ?? []).find((plugin) => plugin.kind === 'harness' && plugin.id === id);
+  return !row || row.state === 'on';
+}
+
+/** Settings → General → Harness (DESIGN v2.67 G, macOS
+ * `ViewLogic.shownHarnessKinds`/`shownACPAgents`): the kind picker's rows
+ * (Claude Code while its plugin is on, ACP agent while any agent is on,
+ * the chosen kind always), and while ACP is chosen the agent picker's
+ * rows (the agents that are on, the chosen one always) and whether the
+ * custom command field shows. */
+export function harnessRows(values, plugins) {
+  const kind = values?.harnessKind === 'acp' ? 'acp' : 'claude';
+  const agent = values?.acpAgent ?? '';
+  const agents = Object.keys(ACP_AGENT_NAMES)
+    .filter((id) => id === agent || harnessOn(plugins, `acp:${id}`))
+    .map((id) => ({ value: id, label: ACP_AGENT_NAMES[id] }));
+  const kinds = [
+    { value: 'claude', label: 'Claude Code' },
+    { value: 'acp', label: 'ACP agent' },
+  ].filter((row) => row.value === kind
+    || (row.value === 'claude'
+      ? harnessOn(plugins, 'claude')
+      : Object.keys(ACP_AGENT_NAMES).some((id) => harnessOn(plugins, `acp:${id}`))));
+  return {
+    kinds,
+    agents: kind === 'acp' ? agents : [],
+    showsCustom: kind === 'acp' && agent === 'custom',
+  };
+}
 
 /** The first chip: the control mode, an ACP agent's name, or the remote
  * target (ViewLogic.modeChip). Its tooltip is its label. */

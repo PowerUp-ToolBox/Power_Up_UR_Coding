@@ -1,5 +1,6 @@
 //! The app's runtime (DESIGN v2.37): the core's session rules
-//! (`SessionMachine`) driving the Claude adapter over a process host, with
+//! (`SessionMachine`) driving the Claude adapter, and the ACP adapter once
+//! an ACP agent is chosen (DESIGN v2.67), over one process host, with
 //! the transcript and the header state the window shows. This is
 //! AppState's `execute` for the Tauri app: each effect is carried out in
 //! order, and an effect that makes the adapter report events at once feeds
@@ -22,6 +23,7 @@ use powerup_core::activity::{
     PROMPT_BOX_EMPTY, STILL_TRANSCRIBING,
 };
 use powerup_core::config::AppConfig;
+use powerup_core::harness::acp::agents::agent_launch;
 use powerup_core::harness::{HarnessEvent, HarnessKind, HarnessState};
 use powerup_core::hold::{HoldEffect, HoldState, TestModeState};
 use powerup_core::intent::{ControlPhase, Intent};
@@ -29,6 +31,7 @@ use powerup_core::mapping::{
     built_in_default_mapping, default_mapping, resolve_action_or_default, DeviceMapping,
 };
 use powerup_core::picture::built_in_picture;
+use powerup_core::platform::acp_driver::{agent_command, AcpDriver, AgentEnvironment};
 use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{light_color, rumble_active, show_status};
 use powerup_core::platform::speaking::pick_voice;
@@ -171,11 +174,6 @@ pub const REMOTE_ENTER_SENT: &str = "Sent the remote input (Enter).";
 /// `stopRemoteDraftDictation`).
 pub const REMOTE_DICTATED: &str =
     "Dictated into the remote session — send it with L1, ✕, or Enter there:";
-
-/// Why Settings → Plugins shows the ACP harnesses unavailable: this app
-/// refuses to start them (DESIGN v2.52). The web view puts "Unavailable
-/// here: " in front.
-const ACP_UNAVAILABLE: &str = "the Windows and Linux app runs Claude Code only for now.";
 
 /// Why Settings → Plugins shows the media keys unavailable: Wayland, or no
 /// display (DESIGN v2.62 C).
@@ -348,8 +346,25 @@ pub fn apply_setting(config: &mut AppConfig, setting: Setting) {
         }
         // Stored as given, as macOS does; `sanitized_port` reads it.
         Setting::ListenerPort(port) => config.listener_port = port,
+        // DESIGN v2.67 G: one of the core's agents; the custom command is
+        // stored as typed (macOS binds the field as is).
+        Setting::AcpAgent(agent) if powerup_core::config::ACP_AGENTS.contains(&agent.as_str()) => {
+            config.acp_agent = agent
+        }
+        Setting::AcpCustomCommand(command) => config.acp_custom_command = command,
         _ => {}
     }
+}
+
+/// The chosen harness's published facts, whichever adapter it is.
+struct ActiveHarness {
+    state: HarnessState,
+    session_id: Option<String>,
+    model_name: Option<String>,
+    cost_usd: f64,
+    /// Claude reports dollars; an ACP agent only tokens (HK-142).
+    reports_cost_usd: bool,
+    total_tokens: i64,
 }
 
 fn harness_state_name(state: HarnessState) -> &'static str {
@@ -454,6 +469,14 @@ pub struct Platform<P, A, C, S, M = NoMeter> {
     pub speech: S,
     /// Settings → Devices' input level meter (DESIGN v2.53).
     pub meter: M,
+}
+
+/// `Runtime::agent_command_cache`'s entry: the lookup's answer and what
+/// it was found for.
+struct AgentCommandCache {
+    agent: String,
+    custom_command: String,
+    command: Option<Vec<String>>,
 }
 
 /// The session, the Claude driver, the microphone, the Controller slot,
@@ -616,6 +639,19 @@ pub struct Runtime<
     store: Option<Store>,
     session: SessionMachine,
     driver: ClaudeDriver,
+    /// The ACP harness (DESIGN v2.67): created the first time the ACP kind
+    /// starts, then kept across launches, as macOS keeps its `ACPAdapter`.
+    acp: Option<AcpDriver>,
+    /// What an ACP agent's environment and lookup read: the app sets the
+    /// process's own; tests leave it empty, so nothing depends on the
+    /// machine.
+    agent_environment: AgentEnvironment,
+    /// The ACP agent's command as the last harness event's context found
+    /// it, keyed on the agent and custom command it was found for, so a
+    /// streaming reply doesn't walk PATH for every chunk. Only `feed`
+    /// reads it; every other context looks again, and an ACP start or a
+    /// new environment clears it.
+    agent_command_cache: Option<AgentCommandCache>,
     entries: Vec<UiEntry>,
     live: String,
     pending: Option<PendingPermission>,
@@ -730,6 +766,9 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             store,
             session,
             driver: ClaudeDriver::new(format!("powerup-app-{}", std::process::id())),
+            acp: None,
+            agent_environment: AgentEnvironment::default(),
+            agent_command_cache: None,
             entries: Vec::new(),
             live: String::new(),
             pending: None,
@@ -872,7 +911,63 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.read_back.as_ref()
     }
 
+    /// What an ACP agent's environment is built from and where its
+    /// program is looked for (DESIGN v2.67 B, C). The app sets this
+    /// process's own before `launch`.
+    pub fn set_agent_environment(&mut self, environment: AgentEnvironment) {
+        self.agent_environment = environment;
+        self.agent_command_cache = None;
+    }
+
+    /// The harness kind Settings chose.
+    fn active_kind(&self) -> HarnessKind {
+        HarnessKind::from_setting(&self.config.harness_kind)
+    }
+
+    /// The ACP agent's command line while the ACP kind is chosen (DESIGN
+    /// v2.67 C); `None` then means its program wasn't found.
+    fn acp_agent_command(&self) -> Option<Vec<String>> {
+        if self.active_kind() != HarnessKind::Acp {
+            return None;
+        }
+        let launch = agent_launch(&self.config.acp_agent, &self.config.acp_custom_command)?;
+        let environment = &self.agent_environment;
+        agent_command(
+            &launch,
+            &|program| self.host.resolve(program),
+            &|path| path.is_file(),
+            environment.home.as_deref(),
+            environment.windows,
+        )
+    }
+
+    /// `acp_agent_command`, from the cache when it was found for the same
+    /// agent and custom command (`feed` only).
+    fn cached_acp_agent_command(&mut self) -> Option<Vec<String>> {
+        if self.active_kind() != HarnessKind::Acp {
+            return None;
+        }
+        if let Some(cache) = &self.agent_command_cache {
+            if cache.agent == self.config.acp_agent
+                && cache.custom_command == self.config.acp_custom_command
+            {
+                return cache.command.clone();
+            }
+        }
+        let command = self.acp_agent_command();
+        self.agent_command_cache = Some(AgentCommandCache {
+            agent: self.config.acp_agent.clone(),
+            custom_command: self.config.acp_custom_command.clone(),
+            command: command.clone(),
+        });
+        command
+    }
+
     fn context(&self) -> SessionContext {
+        self.context_with(self.acp_agent_command())
+    }
+
+    fn context_with(&self, acp_agent_command: Option<Vec<String>>) -> SessionContext {
         let claude = self.driver.snapshot();
         SessionContext {
             settings: session_settings(&self.config),
@@ -882,9 +977,53 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 model_name: claude.model_name.clone(),
                 supports_effort: true,
             },
-            acp: None,
-            acp_agent_command: None,
+            acp: self.acp.as_ref().map(|acp| {
+                let snapshot = acp.snapshot();
+                HarnessSnapshot {
+                    state: snapshot.state,
+                    session_id: snapshot.session_id.clone(),
+                    model_name: snapshot.model_name.clone(),
+                    supports_effort: false,
+                }
+            }),
+            acp_agent_command,
             now: seconds_since_1970() - SECONDS_FROM_1970_TO_2001,
+        }
+    }
+
+    /// The chosen harness as the header and protocol clients see it.
+    fn active_harness(&self) -> ActiveHarness {
+        match self.active_kind() {
+            HarnessKind::Claude => {
+                let claude = self.driver.snapshot();
+                ActiveHarness {
+                    state: claude.state,
+                    session_id: claude.session_id.clone(),
+                    model_name: claude.model_name.clone(),
+                    cost_usd: claude.total_cost_usd,
+                    reports_cost_usd: true,
+                    total_tokens: 0,
+                }
+            }
+            // ACP reports tokens, never dollars (HK-142).
+            HarnessKind::Acp => match self.acp.as_ref().map(AcpDriver::snapshot) {
+                Some(acp) => ActiveHarness {
+                    state: acp.state,
+                    session_id: acp.session_id.clone(),
+                    model_name: acp.model_name.clone(),
+                    cost_usd: 0.0,
+                    reports_cost_usd: false,
+                    total_tokens: acp.total_tokens,
+                },
+                None => ActiveHarness {
+                    state: HarnessState::Stopped,
+                    session_id: None,
+                    model_name: None,
+                    cost_usd: 0.0,
+                    reports_cost_usd: false,
+                    total_tokens: 0,
+                },
+            },
         }
     }
 
@@ -1297,8 +1436,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             self.carry_out(effects, &mut out);
         }
         self.drain_read_back(&mut out);
-        let events = self.driver.poll(&mut self.host);
-        self.feed(events, &mut out);
+        self.poll_harnesses(&mut out);
         self.finish(&mut out);
         self.read_meter(&mut out);
         // Settings → Devices on screen keeps the speakers fresh.
@@ -1308,13 +1446,34 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         out
     }
 
-    /// One event from the harness, delivered as `poll` delivers the
-    /// driver's. The ACP adapter's events will come this way; today it is
-    /// how the tests reach a permission request, which the Claude adapter
-    /// never emits.
+    /// The process host, polled once for both drivers (DESIGN v2.67 F):
+    /// their timers first, then each event goes to the driver that owns its
+    /// process. `ClaudeDriver::poll` would drain the host and drop the
+    /// agent's events (HK-445). An event nobody owns is dropped.
+    fn poll_harnesses(&mut self, out: &mut Vec<UiEvent>) {
+        let now = Instant::now();
+        self.driver.tick(&mut self.host, now);
+        if let Some(acp) = self.acp.as_mut() {
+            let events = acp.tick(&mut self.host, now);
+            self.feed(HarnessKind::Acp, events, out);
+        }
+        for event in self.host.poll() {
+            let process = event.process();
+            if self.driver.owns(process) {
+                let events = self.driver.handle(&mut self.host, event);
+                self.feed(HarnessKind::Claude, events, out);
+            } else if let Some(acp) = self.acp.as_mut().filter(|acp| acp.owns(process)) {
+                let events = acp.handle(&mut self.host, event);
+                self.feed(HarnessKind::Acp, events, out);
+            }
+        }
+    }
+
+    /// One event from the chosen harness, delivered as `poll` delivers the
+    /// drivers'. It is how the tests reach the session without a process.
     pub fn harness_event(&mut self, event: HarnessEvent) -> Vec<UiEvent> {
         let mut out = Vec::new();
-        self.feed(vec![event], &mut out);
+        self.feed(self.active_kind(), vec![event], &mut out);
         self.finish(&mut out);
         out
     }
@@ -1353,7 +1512,7 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     /// The status pill's state (the core's `derived_status`).
     fn app_status(&self) -> AppStatus {
         let working = derived_is_working(
-            self.driver.snapshot().state,
+            self.active_harness().state,
             self.is_remote(),
             self.remote_turn_active,
         );
@@ -1366,18 +1525,18 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     pub fn status(&self) -> UiStatus {
-        let claude = self.driver.snapshot();
+        let harness = self.active_harness();
         UiStatus {
             status: self.app_status().name(),
-            harness_state: harness_state_name(claude.state),
-            model: model_chip_label(&self.config.model, claude.model_name.as_deref()),
+            harness_state: harness_state_name(harness.state),
+            model: model_chip_label(&self.config.model, harness.model_name.as_deref()),
             effort: self.config.effort.clone(),
             permission_mode: self.config.permission_mode.clone(),
             control_mode: self.config.control_mode.clone(),
-            session_id: claude.session_id.clone(),
-            cost_usd: claude.total_cost_usd,
-            reports_cost_usd: true,
-            total_tokens: 0,
+            session_id: harness.session_id.clone(),
+            cost_usd: harness.cost_usd,
+            reports_cost_usd: harness.reports_cost_usd,
+            total_tokens: u64::try_from(harness.total_tokens).unwrap_or(0),
             project_dir: self.config.project_dir.clone(),
             harness_kind: self.config.harness_kind.clone(),
             acp_agent: self.config.acp_agent.clone(),
@@ -1927,73 +2086,133 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
         self.send_device_states(None);
     }
 
-    fn feed(&mut self, events: Vec<HarnessEvent>, out: &mut Vec<UiEvent>) {
+    /// The events one harness reported, each into the session as that
+    /// harness's.
+    fn feed(&mut self, kind: HarnessKind, events: Vec<HarnessEvent>, out: &mut Vec<UiEvent>) {
         for event in events {
-            let effects = self
-                .session
-                .harness_event(&self.context(), HarnessKind::Claude, event);
+            let command = self.cached_acp_agent_command();
+            let context = self.context_with(command);
+            let effects = self.session.harness_event(&context, kind, event);
             self.carry_out(effects, out);
+        }
+    }
+
+    /// Runs `call` on the ACP driver when there is one; before the first
+    /// ACP start there is no agent to tell.
+    fn acp_driver_run(
+        &mut self,
+        call: impl FnOnce(&mut AcpDriver, &mut P) -> Vec<HarnessEvent>,
+    ) -> Vec<HarnessEvent> {
+        match self.acp.as_mut() {
+            Some(acp) => call(acp, &mut self.host),
+            None => Vec::new(),
         }
     }
 
     fn carry_out(&mut self, effects: Vec<SessionEffect>, out: &mut Vec<UiEvent>) {
         for effect in effects {
             match effect {
-                SessionEffect::StartHarness { harness: HarnessKind::Claude, configuration } => {
+                SessionEffect::StartHarness {
+                    harness: HarnessKind::Claude,
+                    configuration,
+                } => {
                     let events = self.driver.start(&mut self.host, &configuration);
-                    self.feed(events, out);
+                    self.feed(HarnessKind::Claude, events, out);
                 }
-                // This app doesn't run ACP agents yet, so `plugins()` marks
-                // every `harness:acp:*` unavailable (DESIGN v2.52). The change
-                // that starts ACP agents here removes that mark too.
-                SessionEffect::StartHarness { harness: HarnessKind::Acp, .. } => self.append(
-                    TranscriptKind::Error,
-                    "ACP agents aren't in this version of the app yet. Choose Claude Code in Settings.",
-                    out,
-                ),
+                // DESIGN v2.67 F: the ACP agent runs through the core's
+                // driver on the same host, so `plugins()` no longer marks
+                // it unavailable (v2.52 is superseded).
+                SessionEffect::StartHarness {
+                    harness: HarnessKind::Acp,
+                    configuration,
+                } => {
+                    // A fresh session: its own events look the command up again.
+                    self.agent_command_cache = None;
+                    let environment = self.agent_environment.clone();
+                    let acp = self.acp.get_or_insert_with(AcpDriver::new);
+                    let events = acp.start(&mut self.host, &configuration, &environment);
+                    self.feed(HarnessKind::Acp, events, out);
+                }
+                // Checked again now: a harness whose start failed at once
+                // has nothing to send to.
                 SessionEffect::SendToHarness { harness, text } => {
-                    if harness == HarnessKind::Claude && self.driver.is_running() {
+                    let running = match harness {
+                        HarnessKind::Claude => self.driver.is_running(),
+                        HarnessKind::Acp => self
+                            .acp
+                            .as_ref()
+                            .is_some_and(|acp| acp.snapshot().state != HarnessState::Stopped),
+                    };
+                    if running {
                         self.gather(ActivityStep::SentToHarness { text: text.clone() });
-                        let events = self.driver.send(&mut self.host, &text);
-                        self.feed(events, out);
+                        let events = match harness {
+                            HarnessKind::Claude => self.driver.send(&mut self.host, &text),
+                            HarnessKind::Acp => {
+                                self.acp_driver_run(|acp, host| acp.send(host, &text))
+                            }
+                        };
+                        self.feed(harness, events, out);
                     } else {
                         let effects = self.session.send_refused(&self.context());
                         self.carry_out(effects, out);
                     }
                 }
-                SessionEffect::InterruptHarness { harness: HarnessKind::Claude } => {
+                SessionEffect::InterruptHarness { harness } => {
                     self.gather(ActivityStep::Interrupted);
-                    let events = self.driver.interrupt(&mut self.host);
-                    self.feed(events, out);
+                    let events = match harness {
+                        HarnessKind::Claude => self.driver.interrupt(&mut self.host),
+                        HarnessKind::Acp => self.acp_driver_run(|acp, host| acp.interrupt(host)),
+                    };
+                    self.feed(harness, events, out);
                 }
-                SessionEffect::SetHarnessModel { harness: HarnessKind::Claude, model } => {
-                    let events = self.driver.set_model(&mut self.host, &model);
-                    self.feed(events, out);
+                SessionEffect::SetHarnessModel { harness, model } => {
+                    let events = match harness {
+                        HarnessKind::Claude => self.driver.set_model(&mut self.host, &model),
+                        HarnessKind::Acp => {
+                            self.acp_driver_run(|acp, host| acp.set_model(host, &model))
+                        }
+                    };
+                    self.feed(harness, events, out);
                 }
-                SessionEffect::SetHarnessPermissionMode { harness: HarnessKind::Claude, mode } => {
-                    let events = self.driver.set_permission_mode(&mut self.host, &mode);
-                    self.feed(events, out);
+                SessionEffect::SetHarnessPermissionMode { harness, mode } => {
+                    let events = match harness {
+                        HarnessKind::Claude => {
+                            self.driver.set_permission_mode(&mut self.host, &mode)
+                        }
+                        HarnessKind::Acp => {
+                            self.acp_driver_run(|acp, host| acp.set_permission_mode(host, &mode))
+                        }
+                    };
+                    self.feed(harness, events, out);
                 }
-                SessionEffect::StopHarness { harness: HarnessKind::Claude } => {
-                    let events = self.driver.stop(&mut self.host);
-                    self.feed(events, out);
+                SessionEffect::StopHarness { harness } => {
+                    let events = match harness {
+                        HarnessKind::Claude => self.driver.stop(&mut self.host),
+                        HarnessKind::Acp => self.acp_driver_run(|acp, host| acp.stop(host)),
+                    };
+                    self.feed(harness, events, out);
                 }
                 SessionEffect::ChangeConfig(change) => {
                     apply_change(&mut self.config, change);
                     self.save_config(out);
                 }
                 SessionEffect::AppendTranscript { kind, text } => self.append(kind, &text, out),
-                SessionEffect::ShowProjectTranscript { project_dir, restore_history } => {
-                    self.show_project(&project_dir, restore_history, out)
-                }
+                SessionEffect::ShowProjectTranscript {
+                    project_dir,
+                    restore_history,
+                } => self.show_project(&project_dir, restore_history, out),
                 SessionEffect::AppendLiveReply(text) => {
                     self.live.push_str(&text);
-                    out.push(UiEvent::Live { text: self.live.clone() });
+                    out.push(UiEvent::Live {
+                        text: self.live.clone(),
+                    });
                 }
                 SessionEffect::ClearLiveReply => {
                     if !self.live.is_empty() {
                         self.live.clear();
-                        out.push(UiEvent::Live { text: String::new() });
+                        out.push(UiEvent::Live {
+                            text: String::new(),
+                        });
                     }
                 }
                 SessionEffect::SetLastReply(text) => {
@@ -2014,9 +2233,10 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 }
                 SessionEffect::DeferEffortRestart => self.effort_restart_due = true,
                 SessionEffect::UpdateStatus => self.update_status(out),
-                SessionEffect::Haptic { intensity, duration } => {
-                    self.haptic((f64::from(intensity), duration))
-                }
+                SessionEffect::Haptic {
+                    intensity,
+                    duration,
+                } => self.haptic((f64::from(intensity), duration)),
                 SessionEffect::ErrorHaptic => self.error_haptic(),
                 SessionEffect::Announce(phrase) => {
                     let phrase = phrase.trim().to_owned();
@@ -2034,11 +2254,19 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 // a summary still being made belongs to a moment that's
                 // over (DESIGN v2.65 D).
                 SessionEffect::CancelSummary => self.cancel_pending_summary(),
-                // The Claude adapter never asks, so there is nothing to
-                // answer; a permission request reaches the session only in
-                // the tests (`harness_event`). The feed still says so.
-                SessionEffect::AnswerPermission { allow, .. } => {
-                    self.gather(ActivityStep::Answered { allow })
+                // An ACP agent's request is answered on its stdin (DESIGN
+                // v2.67 F). The Claude adapter never asks, so there is
+                // nothing to answer; such a request reaches the session
+                // only in the tests (`harness_event`). The feed says so
+                // either way.
+                SessionEffect::AnswerPermission { harness, id, allow } => {
+                    self.gather(ActivityStep::Answered { allow });
+                    if harness == HarnessKind::Acp {
+                        let events = self.acp_driver_run(|acp, host| {
+                            acp.respond_to_permission(host, &id, allow)
+                        });
+                        self.feed(harness, events, out);
+                    }
                 }
                 // Remote mode (DESIGN v2.56): the keys and text go to the
                 // worker with the target as it is now.
@@ -2052,11 +2280,6 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                         .unwrap_or(Duration::ZERO);
                     self.remote_turn_check_due = Some(Instant::now() + after);
                 }
-                // Left out on purpose: the ACP harness's own effects
-                // (`StartHarness`, `SendToHarness` and the rest for
-                // `HarnessKind::Acp`, refused above or never emitted for the
-                // Claude kind).
-                _ => {}
             }
         }
     }
@@ -2825,6 +3048,8 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
             project_dir: config.project_dir.clone(),
             recent_project_dirs: config.recent_project_dirs.clone(),
             harness_kind: config.harness_kind.clone(),
+            acp_agent: config.acp_agent.clone(),
+            acp_custom_command: config.acp_custom_command.clone(),
             model: config.model.clone(),
             effort: config.effort.clone(),
             model_cycle: config.model_cycle.clone(),
@@ -3293,19 +3518,19 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
     }
 
     /// The session facts a `session` message carries (macOS
-    /// `currentSessionMessage`), with `tokens: 0` and the config's control
-    /// mode.
+    /// `currentSessionMessage`): the chosen harness's, with an ACP agent's
+    /// tokens (DESIGN v2.67 F), and the config's control mode.
     fn session_message(&self) -> SessionMessage {
-        let claude = self.driver.snapshot();
+        let harness = self.active_harness();
         SessionMessage {
             model: self.config.model.clone(),
-            live_model: claude.model_name.clone(),
+            live_model: harness.model_name,
             effort: self.config.effort.clone(),
             permission_mode: self.config.permission_mode.clone(),
             control_mode: self.config.control_mode.clone(),
-            session_id: claude.session_id.clone(),
-            cost_usd: claude.total_cost_usd,
-            tokens: 0,
+            session_id: harness.session_id,
+            cost_usd: harness.cost_usd,
+            tokens: harness.total_tokens,
         }
     }
 
@@ -3548,15 +3773,15 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
 
     /// Settings → Plugins: the core's inventory (DESIGN v2.28) with what
     /// this app can't run marked unavailable (DESIGN v2.51): media keys
-    /// where they can't be taken (Wayland or no display, v2.62 C), the
-    /// keyboard profile where no keys source works, and every ACP
-    /// harness, because `carry_out` refuses to start them (DESIGN v2.52).
+    /// where they can't be taken (Wayland or no display, v2.62 C) and the
+    /// keyboard profile where no keys source works. The ACP harnesses run
+    /// here (DESIGN v2.67), so they are on or off as `disabledPlugins`
+    /// says, as every harness is.
     /// The profiles folder's files and problems are in it (DESIGN v2.60),
     /// and the devices protocol clients registered (DESIGN v2.63 E).
     pub fn plugins(&self) -> Vec<crate::ipc::UiPlugin> {
         use powerup_core::inventory::{
-            harness_ids, inventory, plugin_key, InventoryInput, PluginKind, PluginSource,
-            PluginState,
+            inventory, plugin_key, InventoryInput, PluginKind, PluginSource, PluginState,
         };
         let mut unavailable = std::collections::BTreeMap::new();
         if !self.media_keys_available() {
@@ -3571,12 +3796,6 @@ impl<P: ProcessHost, A: AudioInput, C: ControllerHost, S: SpeechSynthesizer, M: 
                 String::from(
                     "this desktop doesn't let apps hear the F13–F24 keys from the background.",
                 ),
-            );
-        }
-        for id in harness_ids().iter().filter(|id| id.starts_with("acp:")) {
-            unavailable.insert(
-                plugin_key(PluginKind::Harness, id),
-                String::from(ACP_UNAVAILABLE),
             );
         }
         let input = InventoryInput {

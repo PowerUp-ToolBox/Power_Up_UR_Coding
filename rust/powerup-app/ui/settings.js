@@ -14,6 +14,7 @@ import {
   remoteTargetRows, remoteWorkspaceRows, readBackRows, profilesFolderView, showsPairing,
   padProfileLine, padProfileRows, registeredDeviceRows, showsPairController,
   REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
+  harnessRows, ACP_HARNESS_NOTE, ACP_CUSTOM_PLACEHOLDER,
 } from './view.js';
 
 const TABS = [
@@ -124,7 +125,9 @@ function button(label, action, className = 'secondary') {
   return node;
 }
 
-function general(values) {
+function general(settings) {
+  const { values } = settings;
+  const harness = harnessRows(values, settings.plugins);
   const choose = async () => {
     const picked = await tauri.dialog?.open({ directory: true, multiple: false, title: 'Choose the project folder' });
     if (typeof picked === 'string' && picked) send({ type: 'adoptProject', path: picked });
@@ -156,13 +159,12 @@ function general(values) {
   return [
     section('Project', project, recents.length ? recentList : null),
     section('Harness',
-      row('Harness', select('harnessKind', [
-        { value: 'claude', label: 'Claude Code' },
-        { value: 'acp', label: 'ACP agent (coming to this app)', disabled: true },
-      ], values.harnessKind)),
-      values.harnessKind === 'acp'
-        ? note("ACP agents aren't in this version of the app yet. Choose Claude Code to start a session.")
-        : null),
+      row('Harness', select('harnessKind', harness.kinds, values.harnessKind)),
+      harness.agents.length ? row('Agent', select('acpAgent', harness.agents, values.acpAgent)) : null,
+      harness.showsCustom
+        ? row('Custom command', text('acpCustomCommand', values.acpCustomCommand, ACP_CUSTOM_PLACEHOLDER))
+        : null,
+      harness.agents.length ? note(ACP_HARNESS_NOTE) : null),
     section('Model', row('Model', select('model', withCurrent(MODEL_ROWS, values.model), values.model))),
     section('Effort', row('Effort', select('effort', withCurrent(EFFORT_ROWS, values.effort), values.effort),
       values.effort === 'max'
@@ -808,7 +810,7 @@ function render() {
     return node;
   }));
   const panes = {
-    general: () => general(current.values),
+    general: () => general(current),
     devices: () => devices(current),
     plugins: () => plugins(current),
     voice: () => voice(current),

@@ -238,6 +238,7 @@ fn a_write_to_a_gone_child_is_an_error_not_a_signal() {
         program: "claude".into(),
         arguments: vec!["-p".into()],
         working_directory: None,
+        remove_environment: Vec::new(),
         environment: Vec::new(),
         through_shell: false,
     };

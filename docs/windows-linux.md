@@ -55,9 +55,13 @@ here, and is the checklist to run before a release.
   over it. On Linux this needs `xdg-open` or `gio`, which every desktop has.
 - The controller chip's battery gauge for a DualSense (on Linux through
   the udev rule below). An Xbox pad or another gamepad shows "--%".
-- The permission banner, when an agent asks: Allow becomes Confirm for a
-  destructive request, which takes a second press. Only ACP agents ask
-  this way, and they reach this app in a later step.
+- The permission banner, when an ACP agent asks: Allow becomes Confirm for
+  a destructive request, which takes a second press. On the controller, ✕
+  (Approve) allows it, pressed twice for a destructive request. ○ is
+  Interrupt by default: it cancels the request and the agent's whole turn
+  rather than denying just that tool. To deny one request and let the agent
+  carry on, click Deny, or map a button to Reject in Settings → Buttons.
+  Claude Code asks in its reply instead.
 - The Activity feed under the Last reply card, always open: the last 20
   controller and key presses, what each did and where it went ("D-Pad Up ·
   Send prompt → sent … to Claude Code", "PS Button · has no job yet"), and
@@ -115,9 +119,10 @@ here, and is the checklist to run before a release.
   can't start the microphone until you allow it in Settings → Devices →
   Registered Devices ([A script that registers a device](devices.md#a-script-that-registers-a-device)).
 
-Not here yet:
-- ACP agents. Settings → Plugins lists them as unavailable.
-
+- ACP agents (Settings → General → Harness → ACP agent): opencode, the
+  Claude Code and Codex bridges through `npx`, or a custom command, as on a
+  Mac. Where PowerUp looks for them, and what it does to their PATH, is in
+  [Harnesses on Windows and Linux](harnesses.md#windows-and-linux).
 - Controllers on Linux: a DualSense (light bar and rumble need the udev
   rule below), an Xbox pad or another gamepad. If PowerUp isn't allowed to
   open a controller, Settings → Devices says so and points at the rule.

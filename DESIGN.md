@@ -6430,6 +6430,8 @@ Spec #109 step 4.4.3. It builds on v2.28 and v2.29.
 - Buttons' tabs drop a profile that is off, except the one in use or
   picked (`shownProfiles`, v2.28 D).
 - The harness picker is unchanged: it lists harness kinds, not agents.
+  (Superseded by v2.67 G: it offers ACP agents and filters by plugin, as
+  macOS does.)
 
 **D. Tests.**
 
@@ -6443,6 +6445,9 @@ Spec #109 step 4.4.3. It builds on v2.28 and v2.29.
 2. Media Keys shows why it is unavailable.
 
 # v2.52 addendum — ACP harnesses unavailable in the Tauri Plugins tab (#253)
+
+(Superseded by v2.67, #277: this app runs ACP agents, and the mark is
+gone.)
 
 Issue #253; no spec step. It amends v2.51 A's list of plugins this app
 can't run. No cross-module API changes: `UiPlugin`, `InventoryInput`,
@@ -9497,3 +9502,247 @@ default speaker." `audioRows` still adds "(Disconnected device)".
    it plays on the default, not silently.
 5. Linux: the first reply after picking a speaker may still come from the
    default speaker if the daemon was slow to start. Note how often.
+
+# v2.67 addendum — ACP agents in the Windows and Linux app (#277)
+
+Issue #277; no spec step. It builds on v2.13 (the ACP adapter's rules in
+the core and its executor contract), v2.30 (the platform adapter traits),
+v2.34 (the process host and the Claude driver) and ADR 0004 (ACP-first
+harnesses). **It supersedes v2.52** and amends v2.30 A (`ProcessSpec`),
+v2.34 C and D, and v2.51 C. No ADR: there is no new crate, dependency or
+protocol change, and `platform::acp_driver` is a file of the existing core
+`platform` module, as `claude_driver` was in v2.34 (#168, which had none).
+The ACP wire is v2.13's adapter, unchanged. The macOS app doesn't change.
+**The change:** the Windows and Linux app runs opencode, the Claude and
+Codex bridges and a custom command through the core's adapter, answers
+their permission requests from the banner or the controller, and lists the
+ACP harnesses in Settings → Plugins as on or off like any other.
+
+**A. `ProcessSpec` (core `platform/mod.rs`, amends v2.30 A).**
+
+- New field `remove_environment: Vec<String>`: names taken out of the
+  inherited environment before `environment` is added. On Windows a name
+  matches in any casing, as Windows compares names; `std`'s
+  `Command::env_remove` already does so there, so the host needs no rule of
+  its own.
+- `StdProcesses::spawn` calls `env_remove` for each name, then adds
+  `environment` (amends v2.34 C). `MockProcesses` records the field through
+  `Call::Spawn(spec)`.
+- `ClaudeDriver` passes an empty list, so Claude launches are unchanged.
+- `ProcessEvent::process()` names the process an event is about, so a
+  runtime can route it (F).
+
+**B. The agent's environment (core `harness/acp/environment.rs`).**
+
+- `is_scrubbed` stays the macOS rule, case-sensitive (the Swift parity
+  test). The new pure `is_scrubbed_on(name, windows)` uppercases ASCII
+  first when `windows` is set, so `ClaudeCode` and `claude_code_x` are
+  scrubbed there. That answers the module's old "slice 3.1 decides" note.
+  It is needed even though `env_remove` ignores case on Windows: the
+  `CLAUDE_CODE_*` prefix rule must see a differently cased inherited name
+  as a marker before it is removed.
+- The pure `agent_path(existing, program_dir, extras, windows)` is HK-128
+  on these platforms: the inherited PATH (macOS's fallback
+  `/usr/bin:/bin:/usr/sbin:/sbin` when there is none, nothing on Windows),
+  then the resolved program's own folder, then the extras, each appended
+  only when missing (ASCII case-insensitively on Windows), joined with `;`
+  on Windows and `:` elsewhere. The program's folder puts the `node` beside
+  `npx` on PATH, which matters for nvm and `%APPDATA%\npm` installs started
+  from a launcher with a short PATH.
+- `platform::acp_driver::platform_extras(home, appdata, windows)`:
+  `%APPDATA%\npm` on Windows; `/usr/local/bin` and `~/.local/bin`
+  elsewhere.
+- `AgentEnvironment { inherited_names, path, home, extras, windows }` is
+  what a spawn reads: `removed()` (the inherited names `is_scrubbed_on`
+  matches) and `path_for(program)`. The Windows crate's
+  `processes::current_agent_environment()` reads it from the process; the
+  runtime holds an empty one until the app sets it
+  (`Runtime::set_agent_environment`, called in `main.rs` before launch), so
+  tests never depend on the machine.
+
+**C. Finding the agent (`acp_driver::agent_command`, pure).**
+`agent_command(launch, resolve, installed, home, windows)` turns the core's
+`AgentLaunch` (HK-129, HK-130) into a command line, or `None`, which the
+session already reports as "Couldn't find the {agent} command — install
+it, or pick another harness in Settings → General.":
+
+- opencode: `~/.opencode/bin/opencode` (`opencode.exe` on Windows) when
+  `installed` says it is there, as macOS's `opencodeCandidates` looks
+  first; then `resolve("opencode")`.
+- npx: `resolve("npx")`. On Windows the host's rules (v2.34 A) find npm's
+  `npx.cmd` through PATHEXT and `%APPDATA%\npm`.
+- A custom command with a path separator (`/`, and `\` on Windows) is used
+  as typed. A bare name goes through `resolve`, so an npm `.cmd` shim
+  works, and is used as typed when it isn't found, so the spawn error names
+  it. **A stated difference from macOS**, where HK-286 always uses it as
+  typed. The command still splits on spaces with no quoting (HK-130).
+
+`resolve` is the host's lookup and `installed` a file check, so the rule is
+tested without touching the disk.
+
+**D. `platform::acp_driver::AcpDriver`** is `ACPAdapter.swift`'s job for
+every platform but macOS, the twin of `ClaudeDriver`. It wraps one
+`AcpAdapter` for its whole life (the JSON-RPC ids keep counting, HK-401)
+and keeps the v2.13 C executor contract:
+
+- Effects run in order through a queue. A `Spawn` runs at once, and its
+  `spawned` or `spawn_failed` effects run nested, before the rest.
+- `Spawn` builds a `ProcessSpec`: `through_shell` from `is_batch_file`, the
+  project folder as working directory, `environment` =
+  `[("PATH", path_for(program))]` and `remove_environment` = `removed()`.
+- Writes go to the current process. A failed write is skipped, as Swift
+  skips writes once stdin closes; the adapter has no `stdin_write_failed`.
+- `TerminateAfterGrace` captures the current process with a deadline.
+  `ArmStartWatchdog` stores (generation, deadline) and is never cancelled;
+  `tick` calls `start_watchdog_fired`, and the adapter decides (HK-134).
+- Stdout goes through a per-process `LineBuffer`, one `stdout_line` call
+  per line (HK-408). At an exit the unterminated last line is **not**
+  flushed (v2.13 C.6, unlike the Claude driver), then `terminated(generation,
+  code.unwrap_or(-1), tail)` with the trimmed last 500 characters of stderr,
+  at most 64 KiB kept.
+
+The API, each call taking `host: &mut dyn ProcessHost` where it acts:
+`new()`, `snapshot()`, `is_running()`, `owns(ProcessId)`, `start(host,
+&HarnessConfiguration, &AgentEnvironment)`, `send`, `interrupt`,
+`respond_to_permission(host, id, allow)`, `set_model`,
+`set_permission_mode`, `stop`, `tick(host, now: Instant)` (due kills, then
+due watchdogs), `handle(host, ProcessEvent)` (an event of a process it
+doesn't own is ignored) and `poll(host)` (tick, then `host.poll()`, then
+handle), for a host it has to itself (`powerup-dev acp`).
+
+**E. `ClaudeDriver` (amends v2.34 D)** gains `owns(ProcessId)`,
+`tick(host, now)` and `handle(host, ProcessEvent)`. `poll()` keeps its
+behaviour on top of them, so `powerup-dev claude`, `tests/claude_driver.rs`
+and `claude_session.rs` don't change. **HK-445:** `poll()` drains the host
+and drops events of processes it doesn't own, so two drivers on one host
+must not each call it: the host is polled once and each event goes to the
+driver that owns its process.
+
+**F. The runtime (`powerup-app/src/runtime.rs`).**
+
+- `acp: Option<AcpDriver>`, created at the first `StartHarness { Acp }`
+  and kept across launches.
+- `context()` fills `acp` from the driver's snapshot (`supports_effort:
+  false`), and, while `harnessKind` is `acp`, `acp_agent_command` from
+  `agent_launch(acpAgent, acpCustomCommand)` and C with `host.resolve`.
+  Only `feed`'s contexts reuse the last answer, kept for the same
+  `acpAgent` and `acpCustomCommand` and cleared by an ACP start or a new
+  agent environment, so a streaming reply doesn't walk PATH (PATH ×
+  PATHEXT on Windows) for every chunk under the runtime's lock. Every
+  other context (a command, an intent, a hook) looks again, so an agent
+  installed while PowerUp runs is found by the next message. `tests/acp.rs`
+  `a_streaming_reply_doesnt_look_the_agent_up_for_every_chunk` pins it.
+- `poll()` keeps the order the earlier tickets set (controllers, the slot,
+  timers, read-back) and then `poll_harnesses`: both drivers `tick`, the
+  host is polled once, and each event goes to the driver that `owns()` it.
+  An event nobody owns is dropped.
+- `feed(kind, events)` hands the session each event as its own harness's;
+  the Claude kind is no longer assumed.
+- `carry_out` runs every harness effect on the harness it names:
+  `StartHarness`, `SendToHarness` (only while that harness isn't stopped,
+  else `send_refused`; gathers `SentToHarness`), `InterruptHarness`
+  (gathers `Interrupted`), `SetHarnessModel`, `SetHarnessPermissionMode`,
+  `StopHarness`, and `AnswerPermission { Acp, id, allow }`, which calls
+  `respond_to_permission` (it gathers `Answered` for either kind; the
+  Claude adapter never asks). The refusal arm and the `_ => {}` fallback
+  are gone: the match is exhaustive.
+- `status()`, `app_status()` and `session_message()` read the chosen
+  harness: for ACP `reportsCostUsd` is false and `totalTokens` (and the
+  protocol's `tokens`) is the snapshot's, so view.js `costChip` shows
+  tokens and protocol clients hear the agent's session (v2.63).
+- `plugins()` drops the ACP loop and `ACP_UNAVAILABLE` (**supersedes
+  v2.52**). ACP rows are on or off as `disabledPlugins` says, and a key
+  saved while they were unavailable applies again, as v2.52 B promised.
+- `harness_event()`, the test seam, feeds as the chosen kind.
+- Quitting stops the chosen harness as before (`session.shutdown`). The
+  2 s kill grace isn't waited for: `StdProcesses`' `Drop` kills what is
+  left.
+
+**G. IPC and the Settings window (amends v2.51 C).**
+
+- `Setting::AcpAgent(String)`, kept only when it is one of
+  `config::ACP_AGENTS`, and `Setting::AcpCustomCommand(String)`, stored as
+  typed (macOS binds the field as is). `UiSettingValues` gains `acpAgent`
+  and `acpCustomCommand`.
+- view.js `harnessRows(values, plugins)` is macOS's
+  `shownHarnessKinds`/`shownACPAgents`: Claude Code while its plugin is
+  on, ACP agent while any agent is on, the chosen kind always; while ACP
+  is chosen, the agents that are on (the chosen one always), named by the
+  exported `ACP_AGENT_NAMES`, and the custom command field (placeholder
+  `/path/to/agent acp`) only for `custom`. Under them, macOS's note
+  (`ACP_HARNESS_NOTE`). "ACP agent (coming to this app)" and the "aren't
+  in this version" note are gone.
+- The permission banner is unchanged: it lights up because ACP requests
+  now reach the session. Allow on a destructive request still arms first
+  (v2.39).
+
+**H. `powerup-dev acp [--agent A] [--command CMD] [--cwd DIR]`** runs an
+agent with the app's lookup and environment: each line is a prompt,
+`/allow` and `/deny` answer a request, `/model NAME`, `/interrupt` and
+`/quit` as for `claude` (v2.34 F).
+
+**I. Tests.**
+
+- Core units: `environment.rs`
+  `windows_scrubs_any_casing_and_elsewhere_only_the_exact_one`,
+  `the_path_gains_the_program_folder_and_the_extras_once`; `acp_driver.rs`
+  `opencode_is_found_in_its_own_folder_first_then_on_the_path`,
+  `the_bridges_run_the_npx_the_host_finds`,
+  `a_custom_path_is_used_as_typed_and_a_bare_name_is_looked_up`,
+  `the_environment_drops_the_nesting_markers_and_extends_path`.
+- Core `tests/acp_driver.rs` (mocks): the spawn's program, folder,
+  `through_shell` for `npx.cmd`, PATH and scrubbed names, and `initialize`
+  first; the handshake split mid-line reaches Ready; a permission request
+  answered once with allow-once; stop cancels, closes stdin and kills only
+  after 2 s, with a silent exit; the 30 s watchdog, and a replaced launch's
+  output, exit and watchdog doing nothing; an unexpected exit's stderr tail
+  (500 characters) and no flush of an unterminated line; a failed spawn;
+  and `two_drivers_share_one_host_when_events_are_routed_by_owner` (HK-445).
+- Windows crate (every OS, Python, never a real agent or npx):
+  `tests/acp_session.rs` runs `acp-mock-agent.py` in place through
+  `StdProcesses` with the command passed as a list (the repository path may
+  hold spaces): Ready, the chunk, tool and request, Allow giving
+  `choice=allow-once` and 150 tokens, `set_model` confirmed, and a stop
+  with no `Ended`. `tests/process_environment.rs`, a binary of its own:
+  a removed variable (on Windows named in another casing) is gone in the
+  child, and `current_agent_environment()` scrubs a `CLAUDE_CODE_*` marker
+  (on Windows cased differently).
+- App `tests/acp.rs` (`Runtime<MockProcesses>`, no store): the agent
+  spawns at launch with its command, folder and scrubbed environment; the
+  handshake gives `ready`, the model and `reportsCostUsd: false`; a prompt
+  is written; usage reaches `totalTokens`; the banner shows a request and
+  Allow and Deny answer it on stdin; a destructive request takes two Allows
+  from the banner or two presses of the pad; New Session restarts the
+  agent, Harness → Claude Code stops it and Claude starts with the next
+  message; the settings round-trip; a missing opencode gives the core's
+  line and nothing is spawned; quitting and an unexpected exit.
+  `tests/devices.rs` `acp_harnesses_are_on_or_off_as_saved` replaces the
+  v2.52 test. `tests/protocol.rs`
+  `a_protocol_client_hears_an_acp_agents_session`. `tests/activity.rs`'s
+  launch-error test keeps passing with the core's not-found line.
+- Node `view.test.js`: the ACP plugin row can be switched, and
+  `harnessRows`.
+- Ledger: HK-445.
+
+**J. Left for the maintainer**, on Windows and on Linux (X11 and Wayland):
+
+1. With opencode installed, choose Settings → General → Harness → ACP agent
+   → opencode. A prompt streams a reply, and the header shows the model and
+   tokens.
+2. The Claude bridge through npx (node from the installer, and from nvm): a
+   tool call raises the banner. Answer it once from the banner and once
+   from the controller. A destructive request takes Confirm. Start PowerUp
+   from a Claude Code terminal too: the bridge still starts (HK-127).
+3. The Codex bridge's handshake reaches ready.
+4. A custom command works, by full path and by a bare name on PATH (on
+   Windows an npm `.cmd` shim).
+5. Stop and New Session leave no agent or node process running (Task
+   Manager, `ps`). npx on Windows runs node as a grandchild through
+   `cmd.exe`, and the grace kill ends only the direct child; the bridges
+   exit when stdin closes. Note any orphan.
+6. With opencode renamed out of the way, the friendly not-found line
+   appears.
+7. Settings → Plugins shows the four ACP rows with their switches enabled.
+8. Linux AppImage: the agent inherits the AppImage's `APPDIR`, `APPIMAGE`
+   and `LD_LIBRARY_PATH`, as the Claude spawn already does. Check that node
+   and opencode still start.

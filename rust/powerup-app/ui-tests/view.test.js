@@ -15,6 +15,7 @@ import {
   activityRows, ACTIVITY_EMPTY,
   focusChip, readBackRows, hookStatusLabel, READ_BACK_UNSUPPORTED,
   registeredDeviceRows, showsPairController, REGISTERED_DEVICES_NOTE, NO_REGISTERED_DEVICE,
+  harnessRows, ACP_AGENT_NAMES, ACP_HARNESS_NOTE,
 } from '../ui/view.js';
 
 const entry = (id, kind = 'user', text = id) => ({ id, kind, text, date: 1 });
@@ -382,12 +383,12 @@ test('Plugins: groups, problems, and off profiles leaving the Buttons tabs', () 
     { kind: 'profile', id: 'xbox', state: 'off' },
     { kind: 'profile', id: 'media-keys', state: 'unavailable', problem: 'this desktop doesn\'t let apps take the media keys.' },
     { kind: 'harness', id: 'claude', state: 'on' },
-    { kind: 'harness', id: 'acp:opencode', state: 'unavailable', problem: 'the Windows and Linux app runs Claude Code only for now.' },
+    { kind: 'harness', id: 'acp:opencode', state: 'on' },
   ];
   assert.deepEqual(pluginGroups(plugins).map(([title, rows]) => [title, rows.length]), [['Profiles', 3], ['Harnesses', 2]]);
   assert.deepEqual(pluginGroups([{ kind: 'harness', id: 'claude', state: 'on' }]).map(([title]) => title), ['Harnesses']);
   assert.equal(pluginProblem(plugins[2]), 'Unavailable here: this desktop doesn\'t let apps take the media keys.', 'Wayland (v2.62 C)');
-  assert.equal(pluginProblem(plugins[4]), 'Unavailable here: the Windows and Linux app runs Claude Code only for now.', 'ACP harnesses (v2.52)');
+  assert.equal(pluginProblem(plugins[4]), '', 'an ACP harness can be switched here (v2.67, superseding v2.52)');
   assert.equal(pluginProblem({ state: 'failed', problem: 'bad JSON' }), 'Didn’t load: bad JSON');
   assert.equal(pluginProblem(plugins[1]), '', 'off can be switched back on');
   const profiles = [{ id: 'dualsense' }, { id: 'xbox' }, { id: 'keyboard' }];
@@ -670,4 +671,35 @@ test('Settings → Devices → Registered Devices (DESIGN v2.63 E)', () => {
   assert.equal(showsPairController([{ ...pad, connected: false }]), true);
   assert.equal(showsPairController(undefined), true);
   assert.deepEqual(controllerRows([pedal]).map((row) => row.label), ['Automatic', 'Fake Pedal']);
+});
+
+test('General → Harness: the kinds and agents that are on, the chosen ones always (v2.67 G)', () => {
+  const on = (id) => ({ kind: 'harness', id, state: 'on' });
+  const off = (id) => ({ kind: 'harness', id, state: 'off' });
+  const all = [on('claude'), on('acp:opencode'), on('acp:claudeBridge'), on('acp:codexBridge'), on('acp:custom')];
+  const claude = harnessRows({ harnessKind: 'claude', acpAgent: 'opencode' }, all);
+  assert.deepEqual(claude.kinds.map((row) => row.value), ['claude', 'acp']);
+  assert.ok(claude.kinds.every((row) => !row.disabled), 'ACP is no longer "coming to this app"');
+  assert.deepEqual(claude.agents, [], 'no agent picker while Claude Code is chosen');
+  assert.equal(claude.showsCustom, false);
+
+  const acp = harnessRows({ harnessKind: 'acp', acpAgent: 'opencode' }, all);
+  assert.deepEqual(acp.agents.map((row) => [row.value, row.label]), [
+    ['opencode', 'opencode'],
+    ['claudeBridge', 'Claude Code (ACP bridge)'],
+    ['codexBridge', 'Codex (ACP bridge)'],
+    ['custom', 'Custom command'],
+  ]);
+  assert.equal(acp.showsCustom, false, 'the command field only for custom');
+  assert.equal(harnessRows({ harnessKind: 'acp', acpAgent: 'custom' }, all).showsCustom, true);
+
+  const some = [off('claude'), off('acp:opencode'), on('acp:codexBridge'), off('acp:claudeBridge'), off('acp:custom')];
+  const picked = harnessRows({ harnessKind: 'acp', acpAgent: 'opencode' }, some);
+  assert.deepEqual(picked.kinds.map((row) => row.value), ['acp'], 'Claude Code off and not chosen');
+  assert.deepEqual(picked.agents.map((row) => row.value), ['opencode', 'codexBridge'], 'an agent that is off stays while chosen');
+  const none = [on('claude'), off('acp:opencode'), off('acp:claudeBridge'), off('acp:codexBridge'), off('acp:custom')];
+  assert.deepEqual(harnessRows({ harnessKind: 'claude', acpAgent: 'opencode' }, none).kinds.map((row) => row.value), ['claude'], 'no agent on: no ACP kind');
+  assert.deepEqual(harnessRows({ harnessKind: 'claude', acpAgent: 'opencode' }, undefined).kinds.map((row) => row.value), ['claude', 'acp'], 'no inventory yet: everything');
+  assert.equal(Object.keys(ACP_AGENT_NAMES).length, 4);
+  assert.match(ACP_HARNESS_NOTE, /cost isn't reported/);
 });

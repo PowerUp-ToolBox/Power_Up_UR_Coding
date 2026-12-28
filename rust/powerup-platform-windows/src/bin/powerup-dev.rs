@@ -21,6 +21,13 @@
 //!                                  line typed is a prompt, `/model NAME`
 //!                                  changes the model live, `/interrupt`
 //!                                  stops the turn, `/quit` ends it
+//!     powerup-dev acp [--agent A] [--command CMD] [--cwd DIR]
+//!                                  an ACP agent through the core (opencode
+//!                                  by default; claudeBridge, codexBridge,
+//!                                  or custom with --command): each line is
+//!                                  a prompt, `/allow` and `/deny` answer a
+//!                                  permission request, `/model NAME`,
+//!                                  `/interrupt` and `/quit` as for claude
 //!     powerup-dev models [download ID]
 //!                                  the speech models; a download shows the
 //!                                  size and asks first
@@ -46,8 +53,10 @@ use powerup_core::mapping::{default_mapping, resolve_action_or_default, DeviceMa
 use std::path::PathBuf;
 
 use powerup_core::config::DEFAULT_LISTENER_PORT;
+use powerup_core::harness::acp::agents::agent_launch;
 use powerup_core::harness::{HarnessConfiguration, HarnessEvent};
 use powerup_core::hooks::{parse_relay_config, InstallState};
+use powerup_core::platform::acp_driver::{agent_command, AcpDriver};
 use powerup_core::platform::claude_driver::ClaudeDriver;
 use powerup_core::platform::drive::{
     carry_out_listener_effects, listener_step, rumble_active, show_status, type_text,
@@ -536,6 +545,114 @@ fn claude(arguments: &[String]) -> ExitCode {
     }
 }
 
+/// An ACP agent session through the core's adapter and the process host,
+/// with the app's agent lookup and environment (DESIGN v2.67).
+fn acp(arguments: &[String]) -> ExitCode {
+    let mut host = StdProcesses::new();
+    let agent = option(arguments, "--agent").unwrap_or_else(|| String::from("opencode"));
+    let custom = option(arguments, "--command").unwrap_or_default();
+    let environment = powerup_platform_windows::processes::current_agent_environment();
+    let command = agent_launch(&agent, &custom).and_then(|launch| {
+        agent_command(
+            &launch,
+            &|program| host.resolve(program),
+            &powerup_platform_windows::processes::runnable,
+            environment.home.as_deref(),
+            environment.windows,
+        )
+    });
+    let Some(command) = command else {
+        eprintln!("Couldn't find the {agent} command.");
+        return ExitCode::FAILURE;
+    };
+    println!("[running {}]", command.join(" "));
+    let configuration = HarnessConfiguration {
+        project_dir: option(arguments, "--cwd").unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|folder| folder.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        }),
+        model: String::from("default"),
+        permission_mode: String::from("default"),
+        effort: String::from("default"),
+        resume_session_id: None,
+        binary_path_override: None,
+        agent_command: Some(command),
+    };
+    let (lines, typed) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let mut driver = AcpDriver::new();
+    let started = driver.start(&mut host, &configuration, &environment);
+    started.into_iter().for_each(show);
+    if !driver.is_running() {
+        return ExitCode::FAILURE;
+    }
+    println!(
+        "Type a prompt and press Enter. /allow or /deny answers a request, /model NAME, /interrupt, /quit."
+    );
+    let mut asking: Vec<String> = Vec::new();
+    let mut quitting = false;
+    loop {
+        let mut events = driver.poll(&mut host);
+        while let Ok(line) = typed.try_recv() {
+            let line = line.trim().to_owned();
+            if line == "/quit" {
+                quitting = true;
+                events.extend(driver.stop(&mut host));
+            } else if line == "/allow" || line == "/deny" {
+                if let Some(id) = asking.pop() {
+                    events.extend(driver.respond_to_permission(&mut host, &id, line == "/allow"));
+                }
+            } else if line == "/interrupt" {
+                events.extend(driver.interrupt(&mut host));
+            } else if let Some(model) = line.strip_prefix("/model ") {
+                events.extend(driver.set_model(&mut host, model.trim()));
+            } else if !line.is_empty() {
+                events.extend(driver.send(&mut host, &line));
+            }
+        }
+        let ended = events
+            .iter()
+            .any(|event| matches!(event, HarnessEvent::Ended { .. }));
+        if quitting && !ended {
+            // A stop's exit is silent: give the agent the kill grace to
+            // leave on its own, then the grace kill, before quitting.
+            events.into_iter().for_each(show);
+            let deadline = Instant::now() + Duration::from_millis(2500);
+            while Instant::now() < deadline {
+                driver.poll(&mut host).into_iter().for_each(show);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            return ExitCode::SUCCESS;
+        }
+        for event in events {
+            if let HarnessEvent::PermissionRequest {
+                id, name, detail, ..
+            } = &event
+            {
+                println!("[asks {name}: {detail}] /allow or /deny");
+                asking.push(id.clone());
+            } else {
+                show(event);
+            }
+        }
+        if ended {
+            return if quitting {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn megabytes(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_000_000.0)
 }
@@ -787,6 +904,7 @@ fn main() -> ExitCode {
         Some("models") => models(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("dictate") => dictate(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("claude") => claude(&std::env::args().skip(2).collect::<Vec<_>>()),
+        Some("acp") => acp(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("listen") => listen(
             std::env::args()
                 .nth(2)
@@ -811,6 +929,7 @@ fn main() -> ExitCode {
             println!("powerup-dev hooks install|uninstall|status [--settings PATH] [--port N]");
             println!("powerup-dev listen [s]       print every hook event for s seconds (300)");
             println!("powerup-dev claude [--model M] [--claude PATH] [--cwd DIR]   a session through the core");
+            println!("powerup-dev acp [--agent A] [--command CMD] [--cwd DIR]   an ACP agent through the core");
             println!("powerup-dev models [download ID]   the speech models");
             println!(
                 "powerup-dev say [--voice NAME] [--rate R] [--output ID] TEXT | --demo   speak; Enter stops"

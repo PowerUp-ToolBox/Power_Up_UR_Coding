@@ -118,6 +118,14 @@ installer's `%USERPROFILE%\.local\bin`. Open a new PowerShell window and
 run `claude --version`. If that works but PowerUp still can't find it,
 set the path in Settings → General.
 
+**"Couldn't find the opencode command" (or npx).** With an ACP agent
+chosen, PowerUp looks for opencode in `%USERPROFILE%\.opencode\bin` and
+on your PATH, and for npm's `npx.cmd` on your PATH and in
+`%APPDATA%\npm`. Open a new PowerShell window and run `opencode --version`
+or `npx --version`. If a bridge starts and stops at once, `node` isn't
+beside `npx`: reinstall Node.js. [Harnesses on Windows and
+Linux](harnesses.md#windows-and-linux) has the details.
+
 ## Linux
 
 **The DualSense's buttons work but its light bar and rumble don't, or
@@ -136,6 +144,16 @@ repository.
 **"a recorder for the microphone" when I dictate.** PowerUp records with
 `parecord`, `pw-record` or `arecord`, and none was found. On Ubuntu:
 `sudo apt install pulseaudio-utils`.
+
+**"Couldn't find the opencode command" (or npx).** With an ACP agent
+chosen, PowerUp looks for opencode in `~/.opencode/bin` and on your PATH,
+and for `npx` on your PATH (then `/usr/local/bin` and `~/.local/bin`). A
+desktop menu may start PowerUp with a shorter PATH than your terminal's,
+without nvm's folder. Then choose *Custom command* with npx's full path,
+for example `/home/you/.nvm/versions/node/v22.12.0/bin/npx -y
+@agentclientprotocol/claude-agent-acp`: the `node` beside it is found too.
+[Harnesses on Windows and Linux](harnesses.md#windows-and-linux) has the
+details.
 
 **Replies aren't spoken.** PowerUp speaks through speech-dispatcher. Check
 that `spd-say "hello"` speaks in a terminal; if the command is missing,
